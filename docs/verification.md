@@ -1,13 +1,14 @@
-# Persistence acceptance checks
+# Onboarding and persistence acceptance checks
 
-Local mocks and Python requests cannot establish browser CORS support. See
-the recorded live results below for the checks actually completed.
+Local fixtures and Python requests cannot establish browser CORS or a working
+published interface. Keep current onboarding outcomes separate from the
+historical storage-only results at the end of this document.
 
 ## Offline checks
 
 ```bash
 python3 -m unittest discover -s tests -p 'test_*.py'
-node --test tests/backend.test.cjs tests/frontend.test.mjs
+node --test tests/backend.test.cjs tests/frontend.test.mjs tests/branding.test.mjs tests/ui.test.mjs
 git diff --check
 ```
 
@@ -15,72 +16,101 @@ Node is only a developer-test dependency. This computer's bundled runtime can
 be used without installing anything:
 
 ```bash
-/Applications/ChatGPT.app/Contents/Resources/node --test tests/backend.test.cjs tests/frontend.test.mjs
+/Applications/ChatGPT.app/Contents/Resources/node --test tests/backend.test.cjs tests/frontend.test.mjs tests/branding.test.mjs tests/ui.test.mjs
 ```
 
-Tests use temporary fixtures. They exercise authentication boundaries,
-projections, strict fields, versions, idempotent retries, unavailable storage,
-lock cleanup, redirects, file permissions and unconfirmed client saves.
+These suites exercise strict projections, legacy save normalization, branding
+validation, finalization, instructor reset/backup, request replay, conflicts,
+authentication boundaries, UI transitions, transport failures, and private-file
+handling using temporary fictional fixtures. They do not prove Google behavior.
 
-## Live Google/Python checks
+## Safe live inspection
 
-After [Google setup](google-setup.md):
+After updating the existing backend using the [instructor migration procedure](instructor.md#migrate-existing-saves-with-a-private-backup):
 
 ```bash
 python3 tools/instructor.py health
-python3 tools/instructor.py init
-python3 tools/instructor.py verify --confirm-fictional
 python3 tools/instructor.py list
+python3 tools/instructor.py backup
 ```
 
-The integration command changes the first fictional league. It tests two-code
-record isolation, invalid credentials, student/instructor separation, repeated
-initialization, save/replay/stale-version behavior, two concurrent saves, and
-instructor updates visible to student readback. The second league must remain
-unchanged. BUSY or unreadable responses make a test inconclusive, not passed.
+Keep raw snapshots and code files private. The sport-only
+`verify --confirm-fictional` command changes the first game in its chosen local
+fixture set; use a separate nonfinalized fictional test set, not the class code
+list or a created team. BUSY or unreadable outcomes make a check inconclusive.
 
-## Live Pages browser and cross-device checks
+## Live onboarding acceptance
 
-Use https://robertvandermolen.github.io/game/ after configuring the endpoint
-and waiting for the Pages deployment to succeed.
+Use the updated frontend with the existing Google API deployment. Repeat the
+browser checks at https://robertvandermolen.github.io/game/ after the new
+Pages workflow succeeds; a locally served frontend is not published-site proof.
 
-1. In a signed-out/private browser, select **Check connection**. The page must
-   report that it read JSON from Google, not merely sent a request.
-2. In Developer Tools → Network, check the POST to `/exec` and Google's response
-   redirect. Confirm no OPTIONS preflight, CORS failure or Google login redirect.
-   Access codes and instructor tokens must never appear in request URLs.
-3. Enter an invalid 43-character test code. The browser must display the server's
-   authentication rejection. A generic network failure does not pass this test.
-4. Use league-001's generated code. Confirm its league ID, sport and version,
-   with no other league or private fields returned.
-5. Select a sport and save. Wait for **Saved and confirmed by the private
-   Google Sheet** and an incremented server version.
-6. Log out. On another browser or device enter the same code. Confirm the
-   persisted sport and version are retrieved from Google.
-7. Use league-002's code separately; its record must remain unchanged.
-8. Load league-001 in two tabs. Save in one, then save in the second without
-   reloading. The second must report a conflict rather than overwrite the first.
-9. Run Python `list`, then `update` with the current version. On the website
-   choose **Reload server record** and verify the instructor's value/version.
-10. Test each browser/device family the class uses, including mobile Safari if
-    applicable. Record actual results rather than inferring universal support.
-11. After loading a record, turn on the browser's offline mode and attempt a
-    save. It must show **Save not confirmed** and keep the prior confirmed
-    record separate. Reconnect, choose **Retry same save**, and confirm readback
-    with exactly one version increment.
-12. Recheck Sheet sharing (**Restricted**), code storage (hashes only), public
-    configuration (`apiUrl` only), and Git tracking (no `.local/` files).
+1. Enter a designated fictional code and choose **Enter Game**. Confirm a real
+   Google response selects the saved stage. An invalid 43-character code must
+   show a readable authentication rejection, not a generic network failure.
+2. In browser Network tools inspect POST `/exec` and its Google response
+   redirect. Check for readable JSON, no OPTIONS preflight or login redirect,
+   and no access code or instructor token in request URLs.
+3. For an unfinalized game, select a sport and **Continue**. Check the server
+   version and team-creation stage. All six sports, including football, should
+   use their supplied icons and appropriate jersey preview.
+4. Enter fictional city/nickname, colors, and logo. Wait for **Progress saved**
+   before leaving. Log out and re-enter the same code; the confirmed draft
+   must load from Google, including its sport and branding.
+5. Choose **Create Team**. Review the confirmation, then confirm creation.
+   Wait for a server-confirmed team home. Verify an organization ID exists and
+   the stored sport and branding match the confirmation.
+6. Log out and re-enter in another browser session/device. Confirm the same
+   organization is retrieved, with no sport/team editor exposed. A duplicate
+   click or same-request retry must not create a second organization.
+7. Use another issued code: it must load its independent game. Confirm no code
+   hashes, receipts, other records, or server-only attributes are in student
+   responses.
+8. For a designated unfinalized test game, save from two stale browser sessions.
+   The later stale change must report a conflict and require **Reload saved
+   progress**, rather than overwrite the first change.
+9. Attempt a draft save while offline. It must show **Save not confirmed**.
+   Reconnect and use **Retry save**; verify the same request applies at most
+   once. Never infer persistence from a local preview.
+10. With instructor permissions, attempt a sport-only update to a created test
+    team; it must receive `FINALIZED`. Back up and deliberately test a versioned
+    reset of that test game. The same issued code must return to sport selection,
+    with other games unchanged. See [reset commands](instructor.md#reset-one-game).
+11. Check keyboard/focus navigation, narrow/mobile layout, each logo's color
+    preview, and sport-specific jerseys. Record actual browser/device results;
+    include Safari/Firefox and a second physical device where available.
+12. Recheck restricted Sheet sharing, hashes instead of plaintext codes,
+    `apiUrl`-only public configuration, ignored `.local/` files, and unchanged
+    project-site Pages workflow/base path.
 
-No localStorage, sessionStorage, IndexedDB or fixture record replaces Google
-storage. Closing a page discards its in-memory code and pending request;
-logging in again reads the persisted result.
+Browser sessions and unconfirmed edits use memory; they are not persistent
+browser-storage substitutes. Re-entering a code retrieves confirmed Google
+state. Record the final Pages commit/workflow, Google deployment version,
+browsers/devices, test date, and outcomes without credentials or Sheet contents.
 
-Record the commit/workflow URL, Apps Script deployment version, test date,
-browsers/devices and outcomes. Keep codes, tokens, live Sheet contents and
-student identity data out of public logs/screenshots/issues. If browser CORS
-fails, evaluate the documented free alternative before changing architecture.
+## Onboarding rollout acceptance
+
+Current verified milestones against the upgraded Google backend:
+
+| Check | Current result |
+| --- | --- |
+| Apps Script backend | Deployment version 2 deployed using the existing `/exec` URL |
+| Original-data backup | Complete Games tab copied privately before schema migration |
+| Migration preservation | All three issued code hashes and record versions preserved; no code replacement |
+| Live browser login | Passed against the upgraded backend |
+| Live draft roundtrip | Saved draft retrieved from Google after login roundtrip |
+| Final creation and locked team home | Passed locally against Google; organization creation confirmed by Python at version 15 |
+| Newly published Pages interface | Pending deployment/published-site acceptance |
+| Additional browser/device families | Pending; no new universal compatibility claim |
+
+The milestones above do not claim that final creation, the newly published
+Pages build, or another physical device has passed. Add those results only
+after completing the corresponding live checks.
 
 ## Recorded live results
+
+These are historical results for the original storage-only proof of concept,
+not acceptance results for the new onboarding interface.
 
 Tested 2026-12-19 against Apps Script deployment version 1 and Pages commit
 `a809464`. The [Pages deployment succeeded](https://github.com/robertvandermolen/game/actions/runs/50525038863).
@@ -104,8 +134,9 @@ Sheet/project identifiers and credentials remain in ignored local files.
 | Offline save failure and retry | Displayed unconfirmed save while retaining baseball/version 5; after reconnection, exact retry saved basketball/version 6 |
 | Privacy and deployment configuration | No `.local/` files tracked; only `site/` deployed; existing Pages workflow unchanged |
 
-The first fictional league now has basketball at version 6. The other two
-fixtures remain unselected. This proves real server persistence across
-independent browser contexts; a second physical device, Safari and Firefox
-were not available for this run and are not claimed as tested. Free-service
-quota exhaustion and large synchronized classroom load were not stress-tested.
+At the end of that original test, the first fictional league had basketball
+at version 6 and the other two were unselected. This is historical state, not
+a current record inventory. It demonstrated persistence across independent
+browser contexts. A second physical device, Safari, and Firefox were not
+available for that run; quota exhaustion and synchronized classroom load
+were not stress-tested.

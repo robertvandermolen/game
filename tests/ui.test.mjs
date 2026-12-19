@@ -1,0 +1,365 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import vm from "node:vm";
+import { ApiError, createSession, DEFAULT_BRANDING } from "../site/assets/api.js";
+import { SPORTS, LOGOS } from "../site/assets/catalog.js";
+import { colorsHaveLowContrast } from "../site/assets/branding.js";
+import { renderJersey } from "../site/assets/jerseys.js";
+import { athleticText, escapeText } from "../site/assets/athletic-type.js";
+import { stageForRecord, normalizeTeamName, validTeamName } from "../site/assets/progression.js";
+
+// Exercise the real UI functions and event handlers without a browser dependency.
+// Only module imports and the network bootstrap are replaced. Layout, Google
+// transport, and real-browser accessibility remain separate acceptance checks.
+const source = await readFile(new URL("../site/assets/app.js", import.meta.url), "utf8");
+const bootstrap = source.lastIndexOf("\nshowWelcome();\ntry {");
+assert.ok(bootstrap > 0, "Locate the application bootstrap without replacing UI behavior");
+const uiSource = source.slice(0, bootstrap).replace(/^import .+;\n/gm, "");
+const clone = (value) => structuredClone(value);
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+const decode = (value) => value.replace(/&(?:amp|lt|gt|quot|#39);/g,
+  (entity) => ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" })[entity]);
+const voidTags = new Set(["input", "br", "hr", "img", "meta", "link"]);
+
+class Element {
+  constructor(document, tagName, attributes = {}) {
+    this.document = document;
+    this.tagName = tagName;
+    this.attributes = { ...attributes };
+    this.dataset = {};
+    for (const [name, value] of Object.entries(attributes)) {
+      if (name.startsWith("data-")) this.dataset[name.slice(5).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())] = value;
+    }
+    this.value = attributes.value || "";
+    this.disabled = false;
+    this.hidden = false;
+    this.inert = false;
+    this.open = false;
+    this.style = {};
+    this.children = [];
+    this.listeners = new Map();
+    this.classList = {
+      toggle: (name, force) => {
+        const classes = new Set((this.attributes.class || "").split(/\s+/).filter(Boolean));
+        const enabled = force ?? !classes.has(name);
+        if (enabled) classes.add(name); else classes.delete(name);
+        this.attributes.class = [...classes].join(" ");
+        return enabled;
+      },
+    };
+  }
+
+  set innerHTML(markup) {
+    this.markup = String(markup);
+    this.children = [];
+    const stack = [this];
+    const tags = /<(\/)?([A-Za-z][\w:-]*)([^>]*)>/g;
+    let end = 0;
+    for (const match of this.markup.matchAll(tags)) {
+      if (match.index > end) stack.at(-1).children.push(decode(this.markup.slice(end, match.index)));
+      end = match.index + match[0].length;
+      if (match[1]) { if (stack.length > 1) stack.pop(); continue; }
+      const attributes = Object.fromEntries([...match[3].matchAll(/([\w:-]+)\s*=\s*"([^"]*)"/g)]
+        .map((attribute) => [attribute[1], decode(attribute[2])]));
+      const child = new Element(this.document, match[2], attributes);
+      child.parentElement = stack.at(-1);
+      child.parentElement.children.push(child);
+      if (!voidTags.has(match[2]) && !/\/\s*$/.test(match[3])) stack.push(child);
+    }
+    if (end < this.markup.length) stack.at(-1).children.push(decode(this.markup.slice(end)));
+  }
+
+  get innerHTML() { return this.markup || ""; }
+  set textContent(value) { this.children = [String(value)]; }
+  get textContent() { return this.children.map((child) => typeof child === "string" ? child : child.textContent).join(""); }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return this.attributes[name] ?? null; }
+  addEventListener(name, listener) {
+    if (!this.listeners.has(name)) this.listeners.set(name, []);
+    this.listeners.get(name).push(listener);
+  }
+  async trigger(name, fields = {}) {
+    const event = { preventDefault() { this.defaultPrevented = true; }, ...fields };
+    await Promise.all((this.listeners.get(name) || []).map((listener) => listener(event)));
+  }
+  focus() { this.document.activeElement = this; }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  matches(selector) {
+    const tag = selector.match(/^[a-z][\w-]*/i)?.[0];
+    if (tag && tag !== this.tagName) return false;
+    const id = selector.match(/#([\w-]+)/)?.[1];
+    if (id && this.attributes.id !== id) return false;
+    for (const [, className] of selector.matchAll(/\.([\w-]+)/g)) {
+      if (!(this.attributes.class || "").split(/\s+/).includes(className)) return false;
+    }
+    for (const [, name, value] of selector.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)) {
+      if (!(name in this.attributes) || (value !== undefined && this.attributes[name] !== value)) return false;
+    }
+    return true;
+  }
+  querySelectorAll(selector) {
+    const selectors = selector.split(/\s+/);
+    const result = [];
+    const visit = (node) => {
+      for (const child of node.children) {
+        if (typeof child === "string") continue;
+        let ancestor = child;
+        let index = selectors.length - 1;
+        if (child.matches(selectors[index--])) {
+          while (index >= 0 && ancestor.parentElement) {
+            ancestor = ancestor.parentElement;
+            if (ancestor.matches(selectors[index])) index -= 1;
+          }
+          if (index < 0) result.push(child);
+        }
+        visit(child);
+      }
+    };
+    visit(this);
+    return result;
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+}
+
+function makeDocument() {
+  const document = { activeElement: null };
+  document.body = new Element(document, "body");
+  document.body.innerHTML = '<div id="app"></div><dialog id="team-confirmation"></dialog>';
+  document.querySelectorAll = (selector) => document.body.querySelectorAll(selector);
+  document.querySelector = (selector) => document.body.querySelector(selector);
+  document.getElementById = (id) => document.querySelector(`#${id}`);
+  return document;
+}
+
+function record(overrides = {}) {
+  return {
+    gameId: "league-001", sport: "basketball", version: 3,
+    updatedAt: "2026-12-19T18:00:00.000Z", saveSchemaVersion: 2,
+    stage: "team-creation", teamDraft: { ...DEFAULT_BRANDING, homeCity: "Terre Haute", nickname: "Mustangs" },
+    organization: null, ...overrides,
+  };
+}
+
+function finalRecord(gameId, nickname, logoId) {
+  const branding = { ...DEFAULT_BRANDING, homeCity: `${nickname} City`, nickname, logoId };
+  return record({ gameId, stage: "team-home", teamDraft: branding,
+    organization: { ...branding, organizationId: `fixture-${gameId}`, sport: "basketball", creationStatus: "created", createdAt: "2026-12-19T18:00:00.000Z" } });
+}
+
+async function sessionFixture(initial = record(), onMutation) {
+  const requests = [];
+  let current = clone(initial);
+  const session = createSession({
+    makeRequest: (action, fields) => ({ apiVersion: 1, action, requestId: crypto.randomUUID(), ...fields }),
+    async send(request) {
+      requests.push(clone(request));
+      if (request.action === "student.get") return { record: clone(current) };
+      if (onMutation) return onMutation(request);
+      current = { ...current, sport: request.sport, version: request.expectedVersion + 1,
+        teamDraft: { ...request.branding } };
+      return { record: clone(current), replayed: false };
+    },
+  });
+  await session.login("A".repeat(43)); // Non-production fixture only.
+  return { session, requests, draftRequests: () => requests.filter(({ action }) => action === "student.draft") };
+}
+
+const logoSvg = (id, colors = DEFAULT_BRANDING) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-label="${id}"><path fill="${colors.primaryColor}" d="M0 0H100V100H0Z"/></svg>`;
+
+function harness(session) {
+  const document = makeDocument();
+  const timers = new Map();
+  let timerId = 0;
+  let logoRenderer = async (id, colors) => logoSvg(id, colors);
+  const context = vm.createContext({
+    document, window: { addEventListener() {} }, structuredClone, console,
+    setTimeout(callback) { timers.set(++timerId, callback); return timerId; },
+    clearTimeout(id) { timers.delete(id); },
+    ApiError, DEFAULT_BRANDING, SPORTS, LOGOS, colorsHaveLowContrast, renderJersey,
+    athleticText, esc: escapeText, stageForRecord, normalizeTeamName, validTeamName,
+    renderLogo: (...args) => logoRenderer(...args),
+    renderSportIcon: async (id) => logoSvg(id),
+  });
+  vm.runInContext(uiSource, context, { filename: "site/assets/app.js" });
+  const ui = vm.runInContext("({showTeam, showHome, showWelcome, logout, openConfirmation, flushDraft, paintBranding, setColor})", context);
+  const adopt = (next) => {
+    context.fixtureSession = next;
+    vm.runInContext("session = fixtureSession; api = {}; adoptRecord();", context);
+  };
+  adopt(session);
+  return {
+    document, ui, adopt,
+    element: (id) => document.getElementById(id),
+    renderLogosWith(renderer) { logoRenderer = renderer; },
+    state: () => vm.runInContext("({view, preparingConfirmation, loggingOut, statusMessage})", context),
+    async edit(id, value) {
+      const input = document.getElementById(id);
+      input.value = value;
+      await input.trigger("input");
+    },
+  };
+}
+
+test("Enter during a logout save cannot open confirmation, duplicate the save, or retain the session", async () => {
+  const gate = deferred();
+  const fixture = await sessionFixture(record(), (request) => gate.promise.then(() => ({
+    record: record({ version: 4, teamDraft: request.branding }),
+  })));
+  const h = harness(fixture.session);
+  h.ui.showTeam();
+  await tick();
+  await h.edit("nickname", "Comets");
+  const form = h.element("team-form");
+  const leaving = h.ui.logout();
+  assert.equal(form.inert, true);
+  assert.equal(fixture.draftRequests().length, 1);
+  await form.trigger("submit");
+  const overlappingFlush = h.ui.flushDraft();
+  gate.resolve();
+  await Promise.all([leaving, overlappingFlush]);
+  await tick();
+  assert.equal(fixture.draftRequests().length, 1);
+  assert.equal(fixture.session.record, null);
+  assert.equal(h.document.body.dataset.screen, "welcome");
+  assert.equal(h.element("team-confirmation").open, false);
+});
+
+test("overlapping draft flushes save each latest edit once with increasing server versions", async () => {
+  const gates = [deferred(), deferred()];
+  let count = 0;
+  const fixture = await sessionFixture(record(), (request) => gates[count++].promise.then(() => ({
+    record: record({ version: request.expectedVersion + 1, teamDraft: request.branding }),
+  })));
+  const h = harness(fixture.session);
+  h.ui.showTeam();
+  await tick();
+  await h.edit("nickname", "First Draft");
+  const first = h.ui.flushDraft();
+  await h.edit("nickname", "Latest Draft");
+  const second = h.ui.flushDraft();
+  gates[0].resolve();
+  await tick();
+  assert.equal(fixture.draftRequests().length, 2);
+  gates[1].resolve();
+  assert.deepEqual(await Promise.all([first, second]), [true, true]);
+  assert.equal(fixture.session.record.teamDraft.nickname, "Latest Draft");
+  assert.deepEqual(fixture.draftRequests().map(({ expectedVersion }) => expectedVersion), [3, 4]);
+  assert.equal(await h.ui.flushDraft(), true);
+  assert.equal(fixture.draftRequests().length, 2, "confirmed draft metadata must be shared by all flush callers");
+});
+
+test("an invalid local draft does not prevent secure logout", async () => {
+  const fixture = await sessionFixture();
+  const h = harness(fixture.session);
+  h.ui.showTeam();
+  await tick();
+  await h.edit("home-city", "<invalid>");
+  await h.ui.logout();
+  assert.equal(fixture.session.record, null);
+  assert.equal(fixture.draftRequests().length, 0);
+  assert.equal(h.document.body.dataset.screen, "welcome");
+  assert.match(h.element("login-feedback").textContent, /Unsaved changes were not confirmed/);
+});
+
+test("an unreadable save response still permits logout and reports the uncertain progress", async () => {
+  const fixture = await sessionFixture(record(), async () => {
+    throw new ApiError("TRANSPORT", "Fixture response lost", { uncertain: true });
+  });
+  const h = harness(fixture.session);
+  h.ui.showTeam();
+  await tick();
+  await h.edit("nickname", "Unsure Comets");
+  await h.ui.logout();
+  assert.equal(fixture.session.record, null);
+  assert.equal(fixture.draftRequests().length, 1);
+  assert.match(h.element("login-feedback").textContent, /Unsaved changes were not confirmed/);
+});
+
+test("a failed confirmation artwork request can be retried without submitting creation", async () => {
+  const fixture = await sessionFixture();
+  const h = harness(fixture.session);
+  h.ui.showTeam();
+  await tick();
+  h.renderLogosWith(async () => { throw new Error("Fixture artwork unavailable"); });
+  await h.ui.openConfirmation();
+  assert.equal(h.state().preparingConfirmation, false);
+  assert.equal(h.element("create-team").disabled, false);
+  assert.equal(h.element("team-confirmation").open, false);
+  assert.match(h.element("save-status").textContent, /artwork could not load/);
+  h.renderLogosWith(async (id, colors) => logoSvg(id, colors));
+  await h.ui.openConfirmation();
+  assert.equal(h.element("team-confirmation").open, true);
+  assert.equal(fixture.requests.filter(({ action }) => action === "student.createTeam").length, 0);
+});
+
+test("delayed home artwork cannot overwrite a different student's home after logout", async () => {
+  const first = await sessionFixture(finalRecord("league-001", "Alpha Foxes", "foxes"));
+  const second = await sessionFixture(finalRecord("league-002", "Beta Comets", "comets"));
+  const h = harness(first.session);
+  const oldArtwork = deferred();
+  h.renderLogosWith((id, colors) => id === "foxes" ? oldArtwork.promise : Promise.resolve(logoSvg(id, colors)));
+  const oldHome = h.ui.showHome();
+  await h.ui.logout();
+  h.adopt(second.session);
+  await h.ui.showHome();
+  const correctLogo = h.element("home-logo").innerHTML;
+  const correctJersey = h.element("home-jersey").innerHTML;
+  assert.match(correctJersey, /BETA COMETS/);
+  oldArtwork.resolve(logoSvg("foxes"));
+  await oldHome;
+  assert.equal(h.element("home-logo").innerHTML, correctLogo);
+  assert.equal(h.element("home-jersey").innerHTML, correctJersey);
+  assert.doesNotMatch(h.element("home-jersey").innerHTML, /ALPHA FOXES/);
+});
+
+test("delayed confirmation artwork cannot open an old student's dialog after logout", async () => {
+  const first = await sessionFixture();
+  const second = await sessionFixture(record({ gameId: "league-002", teamDraft: { ...DEFAULT_BRANDING, homeCity: "Beta City", nickname: "Beta Comets", logoId: "comets" } }));
+  const h = harness(first.session);
+  h.ui.showTeam();
+  await tick();
+  const oldArtwork = deferred();
+  h.renderLogosWith((id, colors) => id === "mustangs" ? oldArtwork.promise : Promise.resolve(logoSvg(id, colors)));
+  const oldConfirmation = h.ui.openConfirmation();
+  await tick();
+  assert.equal(h.state().preparingConfirmation, true);
+  await h.ui.logout();
+  h.adopt(second.session);
+  h.ui.showTeam();
+  await tick();
+  oldArtwork.resolve(logoSvg("mustangs"));
+  await oldConfirmation;
+  assert.equal(h.element("team-confirmation").open, false);
+  assert.equal(h.element("nickname").value, "Beta Comets");
+  assert.equal(second.session.record.organization, null);
+});
+
+test("typing while artwork loads still fills all twelve logos in the latest team colors", async () => {
+  const fixture = await sessionFixture();
+  const h = harness(fixture.session);
+  const artwork = deferred();
+  h.renderLogosWith(async (id, colors) => { await artwork.promise; return logoSvg(id, colors); });
+  h.ui.showTeam();
+  h.ui.setColor("primaryColor", "#123456");
+  await h.edit("nickname", "Newest Name");
+  artwork.resolve();
+  await tick();
+  const logos = h.document.querySelectorAll("[data-logo] span");
+  assert.equal(logos.length, 12);
+  for (const logo of logos) {
+    assert.match(logo.innerHTML, /fill="#123456"/);
+    assert.doesNotMatch(logo.innerHTML, /#0D2C6C/);
+  }
+  assert.equal(h.element("preview-city").textContent, "Terre Haute");
+  assert.match(h.element("preview-nickname").innerHTML, /NEWEST NAME|Newest Name/);
+});

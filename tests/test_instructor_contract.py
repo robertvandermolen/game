@@ -6,6 +6,7 @@ browser CORS, or real cross-device persistence.
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import os
@@ -28,7 +29,7 @@ if not NODE and Path("/Applications/ChatGPT.app/Contents/Resources/node").is_fil
 
 RUNNER = r"""
 const core = require(process.argv[1]);
-const {createHash} = require('node:crypto');
+const {createHash, randomUUID} = require('node:crypto');
 const {createInterface} = require('node:readline');
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const hash = (value) => createHash('sha256').update(value).digest('hex');
@@ -49,6 +50,7 @@ createInterface({input: process.stdin}).on('line', (line) => {
       adminTokenHash: config.adminHash,
       hash,
       now: () => '2026-12-19T00:00:00.000Z',
+      newId: () => randomUUID(),
       lock: {tryLock: () => true, releaseLock: () => {}},
       flush: () => {},
     });
@@ -78,11 +80,13 @@ class CoreOpener:
     def __init__(self, process):
         self.process = process
         self.lock = threading.Lock()
+        self.requests = []
 
     def open(self, request, timeout):
         # Serialize pipe I/O exactly as the backend's script lock serializes its
         # critical section; the CLI still submits its race on two worker threads.
         with self.lock:
+            self.requests.append(json.loads(request.data))
             self.process.stdin.write(request.data.decode() + "\n")
             self.process.stdin.flush()
             response = self.process.stdout.readline()
@@ -107,9 +111,10 @@ class PythonAppsScriptContractTests(unittest.TestCase):
                 process.stdin.write(json.dumps({"adminHash": hashlib.sha256(config["adminToken"].encode()).hexdigest()}) + "\n")
                 process.stdin.flush()
                 self.assertEqual(process.stdout.readline(), "ready\n")
+                opener = CoreOpener(process)
                 client = storage_client.ApiClient(
                     "https://script.google.com/macros/s/OFFLINE_TEST_DEPLOYMENT/exec",
-                    opener=CoreOpener(process),
+                    opener=opener,
                 )
                 messages = instructor.verify_integration(client, config, directory)
                 self.assertEqual(len(messages), 8)
@@ -123,6 +128,40 @@ class PythonAppsScriptContractTests(unittest.TestCase):
                 result = instructor.initialize(client, config, directory)
                 self.assertEqual(result, {"created": 0, "existing": 3})
                 self.assertEqual(instructor.list_records(client, config["adminToken"]), records)
+                self.assertEqual(records[0]["saveSchemaVersion"], 2)
+                self.assertEqual(records[0]["stage"], "team-creation")
+                with (directory / "access-codes.csv").open(newline="") as stream:
+                    first_code = next(csv.DictReader(stream))["accessCode"]
+                created = storage_client.validate_record(client.send(storage_client.new_request(
+                    "student.createTeam", accessCode=first_code, sport="football",
+                    expectedVersion=records[0]["version"], branding={
+                        "homeCity": "Fictional City", "nickname": "Mustangs",
+                        "primaryColor": "#0D2C6C", "secondaryColor": "#61AEE1", "logoId": "mustangs",
+                    },
+                ))["record"])
+                self.assertEqual(created["stage"], "team-home")
+                self.assertEqual(created["organization"]["sport"], "football")
+                with self.assertRaises(storage_client.ApiError) as finalized:
+                    instructor.mutation(client, directory, storage_client.new_request(
+                        "admin.save", adminToken=config["adminToken"], gameId="league-001",
+                        sport="soccer", expectedVersion=created["version"],
+                    ))
+                self.assertEqual(finalized.exception.code, "FINALIZED")
+                self.assertFalse(instructor.pending_paths(directory))
+                backup = instructor.backup_records(client, config, directory)
+                snapshot = json.loads(backup.read_text())
+                self.assertEqual(snapshot["rows"][0]["state"]["organization"], created["organization"])
+                reset = instructor.reset_team(client, config, directory, "league-001", created["version"])
+                reset_request = opener.requests[-1]
+                self.assertEqual(reset["record"]["stage"], "sport-selection")
+                self.assertIsNone(reset["record"]["organization"])
+                self.assertIsNone(reset["record"]["sport"])
+                self.assertEqual(reset["record"]["version"], created["version"] + 1)
+                self.assertEqual(reset["record"]["teamDraft"]["homeCity"], "")
+                replayed = client.send(reset_request)
+                self.assertTrue(replayed["replayed"])
+                self.assertEqual(replayed["record"], reset["record"])
+                self.assertEqual(instructor.student_record(client, first_code), reset["record"])
             finally:
                 process.stdin.close()
                 try:

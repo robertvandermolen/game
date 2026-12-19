@@ -6,3 +6,10 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# Supplied source collections and visual references; production copies live in site/.
+/SM400-Assets/
+/mockups/
+/SMWC-horse.jpg
+/field.jpeg
+/127.0.0.1_8765_game_*.png

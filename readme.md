@@ -1,39 +1,73 @@
-# Sports Analytics: persistent storage proof of concept
+# SM 400 Sports Analytics
 
-Website: https://robertvandermolen.github.io/game/
+Project site: https://robertvandermolen.github.io/game/
 
-This is a storage test for independent fictional leagues, not the sports
-management game. It supports code-based record retrieval, sport selection,
-confirmed saves, logout, and instructor management through local Python.
+This project provides code-based onboarding for independent fictional sports
+organizations: enter an existing access code, select a sport, create a team
+identity, and return to its saved team home. Current work covers onboarding
+and secure persistence. Recruiting, gameplay, simulation, and grading systems
+are outside this implementation.
 
-**Deployment status:** the private Google backend is deployed and connected.
-Live Python and normal/Incognito Chrome tests passed, including persistent
-readback and instructor updates. See the [recorded results](docs/verification.md#recorded-live-results).
-Other browser families and a second physical device have not been tested.
-The website never substitutes browser-only storage.
+**Current onboarding status:** Apps Script deployment version 2 is live at the
+existing API URL. The complete Games tab was backed up before schema migration;
+all three issued codes and their record versions were preserved. Browser login
+and draft save/retrieval have passed against the upgraded backend. Final team
+creation and the published Pages flow are still being verified; see the
+[current rollout checks](docs/verification.md#onboarding-rollout-in-progress).
 
-Start with the [architecture assessment](docs/architecture.md), then follow
-the [Google setup instructions](docs/google-setup.md) and the
-[live verification checklist](docs/verification.md). Browser CORS and
-cross-device persistence require the actual anonymous Google deployment.
+## Onboarding and storage
 
-| Directory | Purpose |
+The website uses existing issued access codes. Server-confirmed progress
+determines the next screen: sport selection, team creation, or team home.
+Drafts and confirmed teams are stored in the restricted Google Sheet through
+the owner-executed Apps Script API; browser-only storage is never a fallback.
+Once **Create Team** is confirmed, its sport and identity are locked for the
+student. An instructor can reset one game while preserving its access code.
+
+Local Python provides instructor listing, private backups, versioned changes,
+and individual resets. See the [instructor guide](docs/instructor.md) for
+commands and the backed-up migration procedure, [Google setup](docs/google-setup.md)
+for account configuration, and the [architecture assessment](docs/architecture.md)
+for service constraints.
+
+## Modular layout
+
+| Path | Purpose |
 | --- | --- |
-| `site/` | Public frontend; only this directory is deployed by Pages |
-| `backend/apps_script/` | Backend source to deploy in your private Google project |
+| `site/index.html`, `site/assets/app.js` | Login and onboarding screen coordination |
+| `site/assets/api.js` | Google API transport and response validation |
+| `site/assets/progression.js` | Saved onboarding stages and transitions |
+| `site/assets/branding.js`, `catalog.js`, `jerseys.js` | Team identity, sport/logo catalog, and jersey previews |
+| `site/assets/styles.css`, `athletic-type.js` | Shared visual styling and athletic headings |
+| `site/assets/images/`, `site/assets/sports/`, `site/assets/logos/` | Authorized public photo, sport icons, and team logos |
+| `backend/apps_script/` | Server validation, authorization, storage, migration, and private backup actions |
 | `tools/` | Dependency-free local Python instructor management |
-| `tests/` | Offline backend, frontend and Python checks |
-| `.local/` | Ignored private credentials, fictional codes and retry journals |
+| `tests/` | Offline backend, frontend, and Python checks with fictional fixtures |
+| `mockups/`, `SM400-Assets/` | Design references and supplied asset originals/manifest |
+| `docs/` | Setup, instructor procedures, architecture, and verification records |
+| `.local/` | Ignored private credentials, fictional codes, backups, and retry journals |
 
-Student codes and the instructor token are generated locally. Only hashes are
-stored in Google. Student actions use the row matched by their code; instructor
-actions require a separate token. Server validation, script locks, versions
-and durable mutation receipts protect updates. No student names, emails, IDs,
-grades or grade conversion data are part of this schema. Live hidden simulation
-data must never be added to public files.
+Only `site/` is deployed by Pages. The supplied photo, icons, and logos are
+authorized for the public frontend. Private state and future hidden simulation
+attributes stay outside public files.
+
+## Privacy, authorization, and deployment
+
+Student codes and the independent instructor token are generated locally.
+Google stores their hashes, and the server derives each student's game from
+its code. Student responses contain only the public game projection; instructor
+raw backups remain private. No student names, emails, student IDs, grades,
+or grade conversion data belong here. Keep any association between codes and
+real people outside the application.
+
+Server validation, script locks, expected record versions, and durable request
+receipts protect changes. Failed responses remain unconfirmed and can be
+retried with the same request ID. Migration to `saveSchemaVersion: 2` preserves
+existing code hashes and unrelated server state; the request API remains
+version 1.
 
 The remote is `https://github.com/robertvandermolen/game.git`; the project base
-path is `/game/`. HTML, assets, modules and configuration support that path.
-The public repository retains its existing GitHub Actions deployment on pushes
-to `main`. The separate personal Pages site is unchanged. Google setup needs
-no paid plan or billing account. No alternative backend has been implemented.
+path is `/game/`. The existing GitHub Actions deployment remains configured
+for pushes to `main`. This public repository's standard Pages hosting requires
+no Pro subscription; Google storage uses a free personal account without a
+billing account. The separate personal Pages site is unchanged.

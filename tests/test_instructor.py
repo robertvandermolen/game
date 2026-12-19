@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+from copy import deepcopy
 import hashlib
 import io
 import json
@@ -24,6 +25,14 @@ import storage_client
 
 API_URL = "https://script.google.com/macros/s/TEST_DEPLOYMENT/exec"
 RECORD = {"gameId": "league-001", "sport": "soccer", "version": 1, "updatedAt": "2026-12-19T00:00:00.000Z"}
+TEAM_DRAFT = {
+    "homeCity": "", "nickname": "", "primaryColor": "#0D2C6C",
+    "secondaryColor": "#61AEE1", "logoId": "mustangs",
+}
+ONBOARDING_RECORD = {
+    **RECORD, "saveSchemaVersion": 2, "stage": "team-creation",
+    "teamDraft": TEAM_DRAFT, "organization": None,
+}
 
 
 class Response:
@@ -214,6 +223,42 @@ class TransportTests(unittest.TestCase):
         with self.assertRaises(storage_client.TransportError):
             storage_client.validate_record({**RECORD, "codeHash": "must-not-be-returned"})
 
+    def test_legacy_and_onboarding_projections_are_both_supported(self):
+        self.assertEqual(storage_client.validate_record(RECORD), RECORD)
+        self.assertEqual(storage_client.validate_record(ONBOARDING_RECORD), ONBOARDING_RECORD)
+        selection = {**ONBOARDING_RECORD, "sport": None, "stage": "sport-selection"}
+        self.assertEqual(storage_client.validate_record(selection), selection)
+
+    def test_created_organization_and_football_are_supported(self):
+        organization = {
+            **TEAM_DRAFT, "homeCity": "Fictional City", "nickname": "Mustangs",
+            "organizationId": "7a35f5d6-1018-4ea2-9657-25775c9d937c",
+            "sport": "football", "creationStatus": "created", "createdAt": RECORD["updatedAt"],
+        }
+        record = {**ONBOARDING_RECORD, "sport": "football", "stage": "team-home", "organization": organization}
+        self.assertEqual(storage_client.validate_record(record), record)
+
+    def test_onboarding_projection_rejects_inconsistent_or_private_data(self):
+        invalid = []
+        extra = deepcopy(ONBOARDING_RECORD)
+        extra["teamDraft"]["privateField"] = "not-public"
+        invalid.append(extra)
+        wrong_logo = deepcopy(ONBOARDING_RECORD)
+        wrong_logo["teamDraft"]["logoId"] = ["mustangs"]
+        invalid.append(wrong_logo)
+        wrong_color = deepcopy(ONBOARDING_RECORD)
+        wrong_color["teamDraft"]["primaryColor"] = "not-a-color"
+        invalid.append(wrong_color)
+        invalid.extend([
+            {**ONBOARDING_RECORD, "stage": "team-home"},
+            {**ONBOARDING_RECORD, "saveSchemaVersion": 99},
+            {**ONBOARDING_RECORD, "organization": {"organizationId": "untrusted"}},
+            {**ONBOARDING_RECORD, "codeHash": "not-public"},
+        ])
+        for record in invalid:
+            with self.subTest(record=record), self.assertRaises(storage_client.TransportError):
+                storage_client.validate_record(record)
+
 
 class DurableRetryTests(unittest.TestCase):
     def setUp(self):
@@ -263,6 +308,132 @@ class DurableRetryTests(unittest.TestCase):
         self.assertTrue(pending.exists())
         self.assertEqual(json.loads(pending.read_text()), self.payload)
         self.assertEqual(len(client.requests), 1)
+
+    def test_reset_uses_same_durable_request_and_checks_target(self):
+        config = {"adminToken": "a" * 43}
+        reset_record = {**ONBOARDING_RECORD, "sport": None, "stage": "sport-selection", "version": 8}
+        client = ScriptedClient([storage_client.TransportError("uncertain"), {"record": reset_record, "replayed": True}])
+        with self.assertRaises(storage_client.TransportError):
+            instructor.reset_team(client, config, self.directory, "league-001", 7)
+        pending = self.directory / "pending-request.json"
+        stored = json.loads(pending.read_text())
+        self.assertEqual(stored["action"], "admin.resetTeam")
+        self.assertEqual(stored["gameId"], "league-001")
+        self.assertEqual(stored["expectedVersion"], 7)
+        self.assertNotIn("accessCode", stored)
+        instructor.send_pending(client, pending, stored)
+        self.assertEqual(client.requests[0], client.requests[1])
+        self.assertFalse(pending.exists())
+        wrong = ScriptedClient([{"record": {**reset_record, "gameId": "league-002"}}])
+        with self.assertRaisesRegex(storage_client.TransportError, "different game"):
+            instructor.reset_team(wrong, config, self.directory, "league-001", 7)
+        self.assertTrue(pending.exists())
+
+    def test_finalized_sport_save_is_definite_rejection(self):
+        client = ScriptedClient([storage_client.ApiError("FINALIZED", "Created teams cannot change sport.", False)])
+        with self.assertRaises(storage_client.ApiError):
+            instructor.mutation(client, self.directory, self.payload)
+        self.assertFalse(instructor.pending_paths(self.directory))
+
+
+class InstructorOnboardingTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.directory = Path(self.temporary.name) / "private"
+        instructor.setup_files(self.directory, 2)
+        self.config = instructor.load_config(self.directory)
+        with (self.directory / "access-codes.csv").open(newline="") as stream:
+            self.codes = list(csv.DictReader(stream))
+        self.snapshot = {
+            "saveSchemaVersion": 2, "exportedAt": RECORD["updatedAt"],
+            "rows": [{"gameId": "league-001", "codeHash": "0" * 64, "enabled": True, "state": {"version": 0, "sport": None}}],
+        }
+
+    def test_prompted_code_is_resolved_only_through_local_mapping(self):
+        code = self.codes[1]["accessCode"]
+        self.assertEqual(instructor.game_id_for_code(self.directory, code), "league-002")
+        with self.assertRaises(storage_client.ConfigurationError) as raised:
+            instructor.game_id_for_code(self.directory, "x" * 43)
+        self.assertNotIn("x" * 43, str(raised.exception))
+
+    def test_reset_cli_prompts_secretly_and_never_prints_code(self):
+        code = self.codes[0]["accessCode"]
+        record = {**ONBOARDING_RECORD, "sport": None, "stage": "sport-selection", "version": 2}
+        client = ScriptedClient([{"record": record, "replayed": False}])
+        output = io.StringIO()
+        with patch.object(instructor, "client_and_config", return_value=(client, self.config)), patch.object(instructor.getpass, "getpass", return_value=code), patch("sys.stdout", output):
+            status = instructor.main(["--local-dir", str(self.directory), "reset-team", "--prompt-code", "--expected-version", "1"])
+        self.assertEqual(status, 0)
+        self.assertNotIn(code, output.getvalue())
+        self.assertNotIn(self.config["adminToken"], output.getvalue())
+        self.assertEqual(client.requests[0]["gameId"], "league-001")
+        self.assertNotIn("accessCode", client.requests[0])
+
+    def test_reset_cli_requires_one_target_and_current_version(self):
+        with patch("sys.stderr", io.StringIO()):
+            for arguments in (
+                ["reset-team", "--game-id", "league-001"],
+                ["reset-team", "--prompt-code", "--game-id", "league-001", "--expected-version", "0"],
+                ["reset-team", "--expected-version", "0"],
+            ):
+                with self.subTest(arguments=arguments), self.assertRaises(SystemExit):
+                    instructor.parser().parse_args(arguments)
+
+    def test_reset_retry_command_reuses_existing_request_id(self):
+        stored = storage_client.new_request("admin.resetTeam", adminToken=self.config["adminToken"], gameId="league-001", expectedVersion=1)
+        instructor.write_json(self.directory / "pending-request.json", stored, exclusive=True)
+        record = {**ONBOARDING_RECORD, "sport": None, "stage": "sport-selection", "version": 2}
+        client = ScriptedClient([{"record": record, "replayed": True}])
+        with patch.object(instructor, "client_and_config", return_value=(client, self.config)), patch("sys.stdout", io.StringIO()):
+            status = instructor.main(["--local-dir", str(self.directory), "retry"])
+        self.assertEqual(status, 0)
+        self.assertEqual(client.requests, [stored])
+
+    def test_backup_is_private_exclusive_and_preserves_raw_snapshot(self):
+        client = ScriptedClient([{"snapshot": self.snapshot}, {"snapshot": self.snapshot}])
+        with patch.object(instructor, "datetime") as clock:
+            clock.now.return_value.strftime.return_value = "FIXED_UTC_TIME"
+            path = instructor.backup_records(client, self.config, self.directory)
+            with self.assertRaises(FileExistsError):
+                instructor.backup_records(client, self.config, self.directory)
+        self.assertEqual(json.loads(path.read_text()), self.snapshot)
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
+        self.assertEqual(client.requests[0]["action"], "admin.backup")
+
+    def test_backup_cli_prints_only_destination_not_snapshot_or_credentials(self):
+        client = ScriptedClient([{"snapshot": self.snapshot}])
+        output = io.StringIO()
+        with patch.object(instructor, "client_and_config", return_value=(client, self.config)), patch("sys.stdout", output):
+            status = instructor.main(["--local-dir", str(self.directory), "backup"])
+        self.assertEqual(status, 0)
+        self.assertIn("Private backup saved to", output.getvalue())
+        self.assertNotIn("codeHash", output.getvalue())
+        self.assertNotIn("0" * 64, output.getvalue())
+        self.assertNotIn(self.config["adminToken"], output.getvalue())
+
+    def test_backup_invalid_response_does_not_write_snapshot(self):
+        client = ScriptedClient([{"snapshot": {**self.snapshot, "rows": [{"unexpected": "shape"}]}}])
+        with self.assertRaises(storage_client.TransportError):
+            instructor.backup_records(client, self.config, self.directory)
+        self.assertFalse((self.directory / "backups").exists())
+
+    def test_sport_only_verification_refuses_to_change_created_team(self):
+        organization = {
+            **TEAM_DRAFT, "homeCity": "Fictional City", "nickname": "Mustangs",
+            "organizationId": "7a35f5d6-1018-4ea2-9657-25775c9d937c", "sport": "soccer",
+            "creationStatus": "created", "createdAt": RECORD["updatedAt"],
+        }
+        created = {**ONBOARDING_RECORD, "stage": "team-home", "organization": organization}
+        second = {**ONBOARDING_RECORD, "gameId": "league-002"}
+        client = ScriptedClient([
+            {"service": "sports-storage", "storageReady": True},
+            {"created": 0, "existing": 2}, {"record": created}, {"record": second},
+        ])
+        with self.assertRaisesRegex(storage_client.ConfigurationError, "will not reset"):
+            instructor.verify_integration(client, self.config, self.directory)
+        self.assertFalse(any(request["action"] in {"student.save", "admin.save", "admin.resetTeam"} for request in client.requests))
 
     def test_concurrent_check_has_one_winner_and_one_conflict(self):
         barrier = threading.Barrier(2)

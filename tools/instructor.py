@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import csv
+from datetime import datetime, timezone
 import getpass
 import hashlib
 import io
@@ -162,13 +163,13 @@ def send_pending(client: ApiClient, pending: Path, request: dict[str, Any]) -> d
     except ApiError as error:
         # A definite rejection did not change the record. A retryable/server
         # failure remains pending because its outcome may be ambiguous.
-        if not error.retryable and error.code in {"AUTH", "VALIDATION", "CONFLICT", "NOT_FOUND"}:
+        if not error.retryable and error.code in {"AUTH", "VALIDATION", "CONFLICT", "NOT_FOUND", "FINALIZED"}:
             pending.unlink(missing_ok=True)
         raise
     # Validate the confirmation before discarding the durable retry request.
-    if request["action"] in {"admin.save", "student.save"}:
+    if request["action"] in {"admin.save", "student.save", "admin.resetTeam"}:
         record = validate_record(result.get("record"))
-        if request["action"] == "admin.save" and record["gameId"] != request["gameId"]:
+        if request["action"] in {"admin.save", "admin.resetTeam"} and record["gameId"] != request["gameId"]:
             raise TransportError("The save confirmation refers to a different game. The request remains pending.")
     elif request["action"] == "admin.initialize":
         if any(type(result.get(key)) is not int for key in ("created", "existing")):
@@ -210,6 +211,73 @@ def student_record(client: ApiClient, code: str) -> dict[str, Any]:
     return validate_record(client.send(new_request("student.get", accessCode=validate_code(code))).get("record"))
 
 
+def game_id_for_code(directory: Path, code: str) -> str:
+    """Resolve an instructor-supplied code using only the private local mapping."""
+    validate_code(code)
+    path = directory / "access-codes.csv"
+    if path.is_symlink():
+        raise ConfigurationError("The access-code file must not be a symbolic link.")
+    with path.open(encoding="utf-8", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if reader.fieldnames != ["gameId", "accessCode"]:
+            raise ConfigurationError("The private access-code file has invalid columns.")
+        matches = []
+        for row in reader:
+            validate_game_id(row["gameId"])
+            validate_code(row["accessCode"])
+            if secrets.compare_digest(code, row["accessCode"]):
+                matches.append(row["gameId"])
+    if len(matches) != 1:
+        raise ConfigurationError("No unique fictional game matches that code in the private local file.")
+    return matches[0]
+
+
+def reset_team(
+    client: ApiClient, config: dict[str, str], directory: Path,
+    game_id: str, expected_version: int,
+) -> dict[str, Any]:
+    validate_game_id(game_id)
+    if type(expected_version) is not int or expected_version < 0:
+        raise ConfigurationError("The expected version must be nonnegative.")
+    return mutation(client, directory, new_request(
+        "admin.resetTeam", adminToken=config["adminToken"], gameId=game_id,
+        expectedVersion=expected_version,
+    ))
+
+
+def backup_records(client: ApiClient, config: dict[str, str], directory: Path) -> Path:
+    """Write a raw instructor-only snapshot privately; never return it for printing."""
+    result = client.send(new_request("admin.backup", adminToken=config["adminToken"]))
+    snapshot = result.get("snapshot")
+    if (
+        not isinstance(snapshot, dict)
+        or set(snapshot) != {"saveSchemaVersion", "exportedAt", "rows"}
+        or snapshot["saveSchemaVersion"] != 2
+        or not isinstance(snapshot["exportedAt"], str)
+        or not snapshot["exportedAt"]
+        or not isinstance(snapshot["rows"], list)
+        or len(snapshot["rows"]) > 50
+    ):
+        raise TransportError("The private backup response has an invalid shape.")
+    for row in snapshot["rows"]:
+        if not isinstance(row, dict) or set(row) != {"gameId", "codeHash", "enabled", "state"}:
+            raise TransportError("The private backup contains an invalid row shape.")
+        validate_game_id(row["gameId"])
+        if (
+            not isinstance(row["codeHash"], str)
+            or len(row["codeHash"]) != 64
+            or any(character not in "0123456789abcdef" for character in row["codeHash"])
+            or type(row["enabled"]) is not bool
+            or not isinstance(row["state"], dict)
+        ):
+            raise TransportError("The private backup contains an invalid row.")
+    ensure_private_directory(directory)
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    path = directory / "backups" / f"snapshot-{timestamp}.json"
+    write_json(path, snapshot, exclusive=True)
+    return path
+
+
 def verify_concurrency(client: ApiClient, directory: Path, code: str) -> str:
     """Journal two real concurrent test writes before sending either one."""
     if pending_paths(directory):
@@ -248,7 +316,7 @@ def verify_concurrency(client: ApiClient, directory: Path, code: str) -> str:
 
 
 def verify_integration(client: ApiClient, config: dict[str, str], directory: Path) -> list[str]:
-    """Run only when authorized: this changes the first fictional fixture record."""
+    """Run only when authorized: changes the first nonfinalized fictional fixture."""
     messages = []
     health = client.send(new_request("health"))
     if health.get("service") != "sports-storage" or health.get("storageReady") is not True:
@@ -268,6 +336,11 @@ def verify_integration(client: ApiClient, config: dict[str, str], directory: Pat
     right = student_record(client, second["accessCode"])
     if left["gameId"] != first["gameId"] or right["gameId"] != second["gameId"] or left["gameId"] == right["gameId"]:
         raise TransportError("Student record isolation did not pass.")
+    if left.get("organization") is not None:
+        raise ConfigurationError(
+            "The first fixture already has a created team. This sport-only verification "
+            "will not reset it; use separate nonfinalized fictional test records."
+        )
     messages.append("Two access codes retrieve their separate, explicitly projected records.")
     try:
         student_record(client, secrets.token_urlsafe(32))
@@ -339,9 +412,15 @@ def parser() -> argparse.ArgumentParser:
     update.add_argument("--game-id", required=True)
     update.add_argument("--sport", choices=SPORTS, required=True)
     update.add_argument("--expected-version", type=int, required=True, help="Current version from list; stale versions are rejected")
+    reset = commands.add_parser("reset-team", help="Reset one game's sport, draft, and created team using instructor permissions")
+    target = reset.add_mutually_exclusive_group(required=True)
+    target.add_argument("--game-id", help="Fictional game ID such as league-001")
+    target.add_argument("--prompt-code", action="store_true", help="Prompt privately for an access code and resolve its game from the local CSV")
+    reset.add_argument("--expected-version", type=int, required=True, help="Current version from list; stale resets are rejected")
+    commands.add_parser("backup", help="Write a raw instructor-only snapshot to a new private .local/backups file")
     commands.add_parser("retry", help="Retry the exact previously unconfirmed mutation")
     commands.add_parser("student-get", help="Prompt privately for an access code and read only its game")
-    verify = commands.add_parser("verify", help="Run live Python checks, changing the FIRST generated fictional league")
+    verify = commands.add_parser("verify", help="Run sport-only checks on the FIRST generated fictional league; refuses created teams")
     verify.add_argument("--confirm-fictional", action="store_true", required=True, help="Confirm generated records are fictional and may be changed")
     return result
 
@@ -381,6 +460,15 @@ def main(argv: list[str] | None = None) -> int:
                 "admin.save", adminToken=config["adminToken"], gameId=args.game_id,
                 sport=args.sport, expectedVersion=args.expected_version,
             ))
+        elif args.command == "reset-team":
+            game_id = game_id_for_code(
+                args.local_dir, getpass.getpass("Access code to reset (hidden): ").strip(),
+            ) if args.prompt_code else args.game_id
+            result = reset_team(client, config, args.local_dir, game_id, args.expected_version)
+        elif args.command == "backup":
+            path = backup_records(client, config, args.local_dir)
+            print(f"Private backup saved to {path}")
+            return 0
         elif args.command == "retry":
             journals = pending_paths(args.local_dir)
             if not journals:
@@ -388,7 +476,7 @@ def main(argv: list[str] | None = None) -> int:
             confirmations = []
             for pending in journals:
                 request = read_private_json(pending)
-                if not isinstance(request, dict) or request.get("action") not in {"admin.initialize", "admin.save", "student.save"}:
+                if not isinstance(request, dict) or request.get("action") not in {"admin.initialize", "admin.save", "student.save", "admin.resetTeam"}:
                     raise ConfigurationError("The pending mutation file is invalid.")
                 confirmations.append(send_pending(client, pending, request))
             result = {"confirmations": confirmations}

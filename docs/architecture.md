@@ -1,8 +1,12 @@
 # Persistent storage assessment
 
-Assessed 2026-12-19. **Viable for this classroom proof of concept. Live Google
-persistence and the Pages browser acceptance gate passed in normal and
-Incognito Chrome. Other browser families/devices still need acceptance tests.**
+Assessed 2026-12-19. **Viable for this classroom application.** The original
+storage-only Pages browser gate passed in normal and Incognito Chrome.
+Onboarding backend deployment version 2 now uses the same API URL; migration
+followed a complete private Games backup and preserved all three issued codes
+and record versions. Live login and draft roundtrip passed. Final creation
+has also passed locally against the deployed Google backend. The newly published Pages flow remains pending verification. Other browser
+families/devices still need acceptance tests.
 
 The selected architecture keeps the frontend on the existing public GitHub
 Pages project site, a restricted Google Sheet as storage, and a Google Apps
@@ -33,10 +37,10 @@ available only inside Apps Script HTML-service pages, not directly on Pages.
 
 The actual deployed Pages origin must pass [the live verification checklist](verification.md),
 including readable success/error responses, another browser/device, and
-Python-to-website updates. The Google endpoint is now configured. The 22 Python,
-22 backend, and 8 frontend offline checks use mocks; they establish application behavior,
-not Google's CORS behavior or persistence. Separate real-Google and browser
-test results are recorded in [verification.md](verification.md#recorded-live-results).
+Python-to-website updates. Offline backend, transport, UI, and Python suites use
+fixtures and mocks; they establish application behavior, not Google's CORS
+behavior or persistence. Current onboarding checks and historical storage-only
+results are distinguished in [verification.md](verification.md).
 
 **Capacity and quotas.** Fifteen to thirty small records are modest storage;
 this proof of concept caps records at 50. Consumer-account limits currently
@@ -62,13 +66,19 @@ bearer codes. Only their SHA-256 hashes enter the Sheet. Possessing a code
 grants its game access; sharing or losing it has consequences, so distribute
 codes privately. The server derives the student's row from that code and
 accepts only supported fields and sports. Its explicit response projection
-contains `gameId`, `sport`, `version`, and `updatedAt`, never hashes, receipts,
-or hidden state. Instructor actions require a separate token whose hash is
+contains `gameId`, `sport`, `version`, `updatedAt`, `saveSchemaVersion`, `stage`,
+`teamDraft`, and `organization`, never hashes, receipts, or hidden state. The
+request API remains version 1; onboarding saves use schema version 2. Migration
+adds defaults without replacing codes or changing record versions. Instructor
+actions require a separate token whose hash is
 `ADMIN_TOKEN_HASH` in Script Properties. Credentials, generated code lists,
 and retry journals remain in ignored local files. Browser sessions use memory,
 with no browser-storage fallback. No student identity or grading data belongs
 in this system. Generic backend source may be public; secrets and future
-hidden simulation data must remain private.
+hidden simulation data must remain private. Raw instructor backups are written
+to private local files and are not returned through student actions. Once team
+creation is confirmed, the server locks its sport and identity; only an explicit
+versioned instructor reset can reopen onboarding. See [instructor procedures](instructor.md).
 
 **Concurrent writes and failures.** Record reads and writes use a script
 lock. Saves require the expected record version, reject stale updates, and

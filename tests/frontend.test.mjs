@@ -109,8 +109,61 @@ test("stale writes cannot alter the displayed confirmed version; refresh reads s
 
 test("the client renders only the explicit student projection", () => {
   const record = validateRecord({ ...fixture(), receipt: "fixture-internal-metadata" });
-  assert.deepEqual(Object.keys(record), ["gameId", "sport", "version", "updatedAt"]);
+  assert.deepEqual(Object.keys(record), ["gameId", "sport", "version", "updatedAt", "saveSchemaVersion", "stage", "teamDraft", "organization"]);
+  assert.equal(record.stage, "sport-selection");
+  assert.equal(record.teamDraft.homeCity, "");
+  assert.equal(record.organization, null);
   assert.throws(() => validateRecord({ ...fixture(), sport: "unsupported" }), { code: "TRANSPORT" });
+});
+
+test("team drafts and confirmed creation preserve the correct pending payload and stage", async () => {
+  const branding = { homeCity: "Terre Haute", nickname: "Mustangs", primaryColor: "#0D2C6C", secondaryColor: "#61AEE1", logoId: "mustangs" };
+  const writes = [];
+  let loseCreation = true;
+  const organization = { ...branding, organizationId: "fixture-org", sport: "football", creationStatus: "created", createdAt: "2026-12-19T18:00:00.000Z" };
+  const session = createSession({
+    makeRequest: (action, fields) => ({ apiVersion: 1, action, requestId: String(writes.length + 1), ...fields }),
+    send: async (request) => {
+      if (request.action === "student.get") return { record: fixture(0, "football") };
+      writes.push(structuredClone(request));
+      if (request.action === "student.draft") return { record: { ...fixture(1, "football"), teamDraft: branding, saveSchemaVersion: 2, stage: "team-creation", organization: null } };
+      if (loseCreation) { loseCreation = false; throw new ApiError("TRANSPORT", "Response lost", { uncertain: true }); }
+      return { record: { ...fixture(2, "football"), teamDraft: branding, saveSchemaVersion: 2, stage: "team-home", organization }, replayed: true };
+    },
+  });
+  await session.login(code);
+  await session.saveDraft("football", branding);
+  assert.equal(session.record.teamDraft.nickname, "Mustangs");
+  await assert.rejects(session.createTeam("football", branding), { code: "TRANSPORT" });
+  assert.equal(session.record.organization, null);
+  await session.retry();
+  assert.deepEqual(writes[1], writes[2]);
+  assert.equal(session.record.stage, "team-home");
+  assert.equal(session.record.organization.sport, "football");
+  assert.equal(session.record.version, 2);
+});
+
+test("organization projection drops private fields and rejects inconsistent sport or stage", () => {
+  const branding = { homeCity: "Terre Haute", nickname: "Mustangs", primaryColor: "#0D2C6C", secondaryColor: "#61AEE1", logoId: "mustangs", serverOnly: "synthetic" };
+  const organization = { ...branding, organizationId: "fixture", sport: "soccer", creationStatus: "created", createdAt: "2026-12-19T00:00:00Z", internal: "synthetic" };
+  const projected = validateRecord({ ...fixture(2, "soccer"), stage: "team-home", teamDraft: branding, organization });
+  assert.equal(projected.teamDraft.serverOnly, undefined);
+  assert.equal(projected.organization.internal, undefined);
+  assert.throws(() => validateRecord({ ...fixture(2, "baseball"), stage: "team-home", organization }), { code: "TRANSPORT" });
+  assert.throws(() => validateRecord({ ...fixture(2, "soccer"), stage: "team-home" }), { code: "TRANSPORT" });
+});
+
+test("progression and names support long fictional teams without accepting markup", async () => {
+  const moduleSource = await readFile(new URL("../site/assets/progression.js", import.meta.url), "utf8");
+  const { stageForRecord, normalizeTeamName, validTeamName } = await import(`data:text/javascript;base64,${Buffer.from(moduleSource).toString("base64")}`);
+  assert.equal(stageForRecord({ sport: null, organization: null }), "sport-selection");
+  assert.equal(stageForRecord({ sport: "football", organization: null }), "team-creation");
+  assert.equal(stageForRecord({ sport: "football", organization: { creationStatus: "created" } }), "team-home");
+  assert.equal(normalizeTeamName("  São   Paulo  "), "São Paulo");
+  assert.equal(validTeamName("Northwestern Metropolitan", 48, true), true);
+  assert.equal(validTeamName("<script>", 32), false);
+  assert.equal(validTeamName("X".repeat(33), 32), false);
+  assert.equal(validTeamName("", 32, true), false);
 });
 
 test("two requests cannot race within one browser session", async () => {

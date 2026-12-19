@@ -90,6 +90,7 @@ function storageService_() {
     },
     hash: hashToken_,
     now: function () { return new Date().toISOString(); },
+    newId: function () { return Utilities.getUuid().toLowerCase(); },
     lock: LockService.getScriptLock(),
     flush: function () { SpreadsheetApp.flush(); },
     throttle: requestThrottle_
@@ -154,6 +155,51 @@ function setupStorage() {
     }
     SpreadsheetApp.flush();
     return { ready: true, sheetName: STORAGE_SHEET_NAME_ };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function backupAndMigrateOnboarding() {
+  // Run manually in this SAME Apps Script project's editor before updating its
+  // existing deployment. A copy in this restricted spreadsheet remains private.
+  var properties = PropertiesService.getScriptProperties().getProperties();
+  if (typeof properties.SPREADSHEET_ID !== 'string' ||
+      !/^[A-Za-z0-9_-]{20,200}$/.test(properties.SPREADSHEET_ID)) {
+    throw new Error('Set SPREADSHEET_ID in Script Properties first.');
+  }
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) throw new Error('Storage is busy. Try the migration again later.');
+  try {
+    var spreadsheet = SpreadsheetApp.openById(properties.SPREADSHEET_ID);
+    var sheet = spreadsheet.getSheetByName(STORAGE_SHEET_NAME_);
+    var repository = sheetRepository_(properties.SPREADSHEET_ID);
+    if (!repository.isReady()) throw new Error('The Games tab is missing or has different headers.');
+    var suffix = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14);
+    var backupName = 'Games_backup_' + suffix + '_' + Utilities.getUuid().slice(0, 8);
+    // copyTo preserves every original column, value, formula and formatting,
+    // including server-only data outside the known onboarding schema.
+    sheet.copyTo(spreadsheet).setName(backupName);
+    SpreadsheetApp.flush();
+    var rows = repository.readAll();
+    // Validate the complete migration before touching any current game state.
+    var migrated = rows.map(function (row) { return SportsStorage.normalizeState(row.state); });
+    var changed = rows.filter(function (row, index) {
+      return JSON.stringify(row.state) !== JSON.stringify(migrated[index]);
+    }).length;
+    if (rows.length && changed) {
+      sheet.getRange(2, 4, rows.length, 1).setValues(migrated.map(function (state) {
+        return [JSON.stringify(state)];
+      }));
+      SpreadsheetApp.flush();
+      var confirmed = repository.readAll();
+      if (confirmed.length !== rows.length || confirmed.some(function (row, index) {
+        return row.gameId !== rows[index].gameId || row.codeHash !== rows[index].codeHash ||
+          row.enabled !== rows[index].enabled || JSON.stringify(row.state) !== JSON.stringify(migrated[index]);
+      })) throw new Error('Migration verification failed. The original backup tab is available.');
+    }
+    // Return metadata only. Never log or return access hashes or game snapshots.
+    return { backupSheetName: backupName, records: rows.length, migrated: changed, saveSchemaVersion: 2 };
   } finally {
     lock.releaseLock();
   }

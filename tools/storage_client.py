@@ -16,11 +16,16 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-SPORTS = ("basketball", "soccer", "baseball", "softball", "volleyball")
+SPORTS = ("basketball", "soccer", "baseball", "softball", "volleyball", "football")
+LOGO_IDS = {
+    "foxes", "comets", "summit", "tempest", "wings", "breakers", "royals",
+    "pilots", "mustangs", "anchors", "guardians", "inferno",
+}
 CODE_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 GAME_PATTERN = re.compile(r"league-[0-9]{3}\Z")
 TRUSTED_HOSTS = {"script.google.com", "script.googleusercontent.com"}
 MAX_RESPONSE_BYTES = 128 * 1024
+MAX_BACKUP_RESPONSE_BYTES = 1024 * 1024
 
 
 class ConfigurationError(ValueError):
@@ -69,8 +74,9 @@ def validate_game_id(value: str) -> str:
 
 
 def validate_record(value: Any) -> dict[str, Any]:
-    expected = {"gameId", "sport", "version", "updatedAt"}
-    if not isinstance(value, dict) or set(value) != expected:
+    legacy_fields = {"gameId", "sport", "version", "updatedAt"}
+    onboarding_fields = legacy_fields | {"saveSchemaVersion", "stage", "teamDraft", "organization"}
+    if not isinstance(value, dict) or set(value) not in (legacy_fields, onboarding_fields):
         raise TransportError("The server returned an unexpected record shape.")
     try:
         validate_game_id(value["gameId"])
@@ -82,7 +88,51 @@ def validate_record(value: Any) -> dict[str, Any]:
         raise TransportError("The server returned an invalid record version.")
     if not isinstance(value["updatedAt"], str) or not value["updatedAt"]:
         raise TransportError("The server returned an invalid update time.")
+    if set(value) == onboarding_fields:
+        if value["saveSchemaVersion"] != 2:
+            raise TransportError("The server returned an unsupported save schema.")
+        validate_team_details(value["teamDraft"], allow_empty=True)
+        organization = value["organization"]
+        if organization is None:
+            expected_stage = "sport-selection" if value["sport"] is None else "team-creation"
+        else:
+            expected_stage = "team-home"
+            organization_fields = {
+                "organizationId", "sport", "homeCity", "nickname", "primaryColor",
+                "secondaryColor", "logoId", "creationStatus", "createdAt",
+            }
+            if not isinstance(organization, dict) or set(organization) != organization_fields:
+                raise TransportError("The server returned an invalid organization shape.")
+            if (
+                not isinstance(organization["organizationId"], str)
+                or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", organization["organizationId"])
+                or organization["sport"] not in SPORTS
+                or organization["sport"] != value["sport"]
+                or organization["creationStatus"] != "created"
+                or not isinstance(organization["createdAt"], str)
+                or not organization["createdAt"]
+            ):
+                raise TransportError("The server returned invalid organization metadata.")
+            validate_team_details({key: organization[key] for key in TEAM_FIELDS}, allow_empty=False)
+        if value["stage"] != expected_stage:
+            raise TransportError("The server returned an inconsistent onboarding stage.")
     return value
+
+
+TEAM_FIELDS = {"homeCity", "nickname", "primaryColor", "secondaryColor", "logoId"}
+
+
+def validate_team_details(value: Any, *, allow_empty: bool) -> None:
+    if not isinstance(value, dict) or set(value) != TEAM_FIELDS:
+        raise TransportError("The server returned an invalid team detail shape.")
+    for field in ("homeCity", "nickname"):
+        if not isinstance(value[field], str) or (not allow_empty and not value[field].strip()):
+            raise TransportError("The server returned invalid team text.")
+    if any(
+        not isinstance(value[field], str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", value[field])
+        for field in ("primaryColor", "secondaryColor")
+    ) or not isinstance(value["logoId"], str) or value["logoId"] not in LOGO_IDS:
+        raise TransportError("The server returned invalid team colors or logo.")
 
 
 def new_request(action: str, **fields: Any) -> dict[str, Any]:
@@ -139,8 +189,9 @@ class ApiClient:
             headers={"Content-Type": "text/plain;charset=UTF-8", "Accept": "application/json"},
         )
         try:
+            response_limit = MAX_BACKUP_RESPONSE_BYTES if request.get("action") == "admin.backup" else MAX_RESPONSE_BYTES
             with self.opener.open(http_request, timeout=self.timeout) as response:
-                raw = response.read(MAX_RESPONSE_BYTES + 1)
+                raw = response.read(response_limit + 1)
         except TransportError:
             raise
         except (urllib.error.URLError, TimeoutError, OSError) as error:
@@ -148,7 +199,7 @@ class ApiClient:
                 "The API response could not be confirmed. Check the deployment, "
                 "network, and anonymous access settings."
             ) from error
-        if len(raw) > MAX_RESPONSE_BYTES:
+        if len(raw) > response_limit:
             raise TransportError("The API response exceeded the size limit.")
         try:
             envelope = json.loads(raw)

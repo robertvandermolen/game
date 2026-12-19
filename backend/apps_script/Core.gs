@@ -6,7 +6,10 @@ var SportsStorage = (function () {
   var MAX_BODY_BYTES = 16 * 1024;
   var MAX_GAMES = 50;
   var MAX_RECEIPTS = 16;
-  var SPORTS = ['basketball', 'soccer', 'baseball', 'softball', 'volleyball'];
+  var SAVE_SCHEMA_VERSION = 2;
+  var SPORTS = ['basketball', 'soccer', 'baseball', 'softball', 'volleyball', 'football'];
+  var LOGOS = ['foxes', 'comets', 'summit', 'tempest', 'wings', 'breakers', 'royals', 'pilots', 'mustangs', 'anchors', 'guardians', 'inferno'];
+  var BRANDING_FIELDS = ['homeCity', 'nickname', 'primaryColor', 'secondaryColor', 'logoId'];
   var TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
   var HASH_PATTERN = /^[0-9a-f]{64}$/;
   var GAME_PATTERN = /^league-[0-9]{3}$/;
@@ -44,6 +47,87 @@ var SportsStorage = (function () {
 
   function validVersion(value) {
     return Number.isSafeInteger(value) && value >= 0;
+  }
+
+  function defaultDraft() {
+    return { homeCity: '', nickname: '', primaryColor: '#0D2C6C', secondaryColor: '#61AEE1', logoId: 'mustangs' };
+  }
+
+  function normalizeName(value, maximum, required) {
+    if (typeof value !== 'string') fail('VALIDATION', 'Team names must be text.', false);
+    var normalized = value.normalize('NFKC').trim().replace(/\s+/g, ' ');
+    if (Array.from(normalized).length > maximum ||
+        !/^[\p{L}\p{M}\p{N} .'’&-]*$/u.test(normalized) || (required && normalized.length === 0)) {
+      fail('VALIDATION', 'Use a valid home city and team nickname within the name length limits.', false);
+    }
+    return normalized;
+  }
+
+  function normalizeBranding(value, required) {
+    requireFields(value, BRANDING_FIELDS);
+    if (typeof value.primaryColor !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value.primaryColor) ||
+        typeof value.secondaryColor !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value.secondaryColor) ||
+        typeof value.logoId !== 'string' || LOGOS.indexOf(value.logoId) === -1) {
+      fail('VALIDATION', 'Choose supported team colors and a team logo.', false);
+    }
+    return {
+      homeCity: normalizeName(value.homeCity, 48, required),
+      nickname: normalizeName(value.nickname, 32, required),
+      primaryColor: value.primaryColor.toUpperCase(),
+      secondaryColor: value.secondaryColor.toUpperCase(),
+      logoId: value.logoId
+    };
+  }
+
+  function brandingFrom(value) {
+    var branding = {};
+    BRANDING_FIELDS.forEach(function (key) { branding[key] = value[key]; });
+    return branding;
+  }
+
+  function storedBranding(value, required) {
+    if (!plainObject(value)) throw new Error('Stored branding is invalid.');
+    try {
+      return Object.assign({}, value, normalizeBranding(brandingFrom(value), required));
+    } catch (error) {
+      throw new Error('Stored branding is invalid.');
+    }
+  }
+
+  function normalizeState(state) {
+    if (!plainObject(state) || !validVersion(state.version) || !validSport(state.sport, true) ||
+        typeof state.updatedAt !== 'string' || !Array.isArray(state.receipts) || state.receipts.length > MAX_RECEIPTS ||
+        (state.saveSchemaVersion !== undefined && state.saveSchemaVersion !== SAVE_SCHEMA_VERSION)) {
+      throw new Error('Stored record does not match the storage schema.');
+    }
+    // Normalization adds v2 fields without changing the original object, record
+    // version, timestamp, receipts, or unrelated server-only attributes.
+    var organization = null;
+    if (state.organization !== undefined && state.organization !== null) {
+      var raw = state.organization;
+      if (!plainObject(raw) || typeof raw.organizationId !== 'string' || !UUID_PATTERN.test(raw.organizationId) ||
+          !validSport(raw.sport, false) || raw.sport !== state.sport || raw.creationStatus !== 'created' ||
+          typeof raw.createdAt !== 'string') throw new Error('Stored organization is invalid.');
+      organization = storedBranding(raw, true);
+    }
+    var draft = state.teamDraft === undefined ?
+      (organization ? brandingFrom(organization) : defaultDraft()) : storedBranding(state.teamDraft, false);
+    var stage = state.stage === undefined ?
+      (organization ? 'team-home' : (state.sport === null ? 'sport-selection' : 'team-creation')) : state.stage;
+    if ((organization && stage !== 'team-home') ||
+        (!organization && stage !== 'sport-selection' && stage !== 'team-creation') ||
+        (!organization && stage === 'team-creation' && state.sport === null) ||
+        (!organization && stage === 'sport-selection' && state.sport !== null) ||
+        (organization && JSON.stringify(brandingFrom(draft)) !== JSON.stringify(brandingFrom(organization)))) {
+      throw new Error('Stored onboarding stage is inconsistent.');
+    }
+    return Object.assign({}, state, {
+      saveSchemaVersion: SAVE_SCHEMA_VERSION,
+      stage: stage,
+      teamDraft: draft,
+      organization: organization,
+      receipts: state.receipts.slice()
+    });
   }
 
   function constantEqual(left, right) {
@@ -96,18 +180,29 @@ var SportsStorage = (function () {
   }
 
   function publicRecord(row) {
-    var state = row.state;
-    if (!GAME_PATTERN.test(row.gameId) || !plainObject(state) ||
-        !validVersion(state.version) || !validSport(state.sport, true) ||
-        typeof state.updatedAt !== 'string' ||
-        !Array.isArray(state.receipts) || state.receipts.length > MAX_RECEIPTS) {
+    if (!GAME_PATTERN.test(row.gameId)) {
       throw new Error('Stored record does not match the storage schema.');
+    }
+    var state = normalizeState(row.state);
+    var organization = null;
+    if (state.organization) {
+      organization = Object.assign({
+        organizationId: state.organization.organizationId,
+        sport: state.organization.sport
+      }, brandingFrom(state.organization), {
+        creationStatus: 'created',
+        createdAt: state.organization.createdAt
+      });
     }
     return {
       gameId: row.gameId,
       sport: state.sport,
       version: state.version,
-      updatedAt: state.updatedAt
+      updatedAt: state.updatedAt,
+      saveSchemaVersion: SAVE_SCHEMA_VERSION,
+      stage: state.stage,
+      teamDraft: brandingFrom(state.teamDraft),
+      organization: organization
     };
   }
 
@@ -173,15 +268,32 @@ var SportsStorage = (function () {
       return new Date(dependencies.now()).toISOString();
     }
 
-    function save(row, request) {
+    function organizationId(rows) {
+      if (typeof dependencies.newId !== 'function') throw new Error('Organization ID source is unavailable.');
+      for (var attempt = 0; attempt < 5; attempt += 1) {
+        var id = dependencies.newId();
+        if (typeof id !== 'string' || !UUID_PATTERN.test(id)) throw new Error('Organization ID is invalid.');
+        if (!rows.some(function (row) {
+          return row.state.organization && row.state.organization.organizationId === id;
+        })) return id;
+      }
+      throw new Error('Could not allocate a unique organization ID.');
+    }
+
+    function save(row, request, rows, branding) {
       var current = publicRecord(row);
-      var fingerprint = dependencies.hash(JSON.stringify({
+      var state = normalizeState(row.state);
+      var canonical = {
         action: request.action,
         gameId: row.gameId,
         sport: request.sport,
         expectedVersion: request.expectedVersion
-      }));
-      var receipt = row.state.receipts.filter(function (item) {
+      };
+      // Keep the v1 sport-only fingerprint byte-for-byte compatible with existing
+      // receipts; new branding operations include their entire normalized draft.
+      if (branding) canonical.branding = branding;
+      var fingerprint = dependencies.hash(JSON.stringify(canonical));
+      var receipt = state.receipts.filter(function (item) {
         return item.requestId === request.requestId;
       })[0];
       if (receipt) {
@@ -190,6 +302,10 @@ var SportsStorage = (function () {
         }
         return { record: current, replayed: true };
       }
+      if (state.organization && request.action !== 'admin.resetTeam') {
+        fail(request.action === 'student.createTeam' ? 'ALREADY_CREATED' : 'FINALIZED',
+          'This team has already been created. Only an instructor can reset it.', false);
+      }
       if (request.expectedVersion !== current.version) {
         fail('CONFLICT', 'This game changed elsewhere. Reload it before saving again.', false);
       }
@@ -197,16 +313,34 @@ var SportsStorage = (function () {
         fail('UNAVAILABLE', 'This game cannot be updated. Contact your instructor.', false);
       }
       // Preserve server-side fields, but expose only publicRecord() to clients.
-      var next = Object.assign({}, row.state, {
+      var now = timestamp();
+      var next = Object.assign({}, state, {
         version: current.version + 1,
-        sport: request.sport,
-        updatedAt: timestamp(),
-        receipts: row.state.receipts.concat([{
+        updatedAt: now
+      });
+      if (request.action === 'admin.resetTeam') {
+        next.sport = null;
+        next.stage = 'sport-selection';
+        next.teamDraft = Object.assign({}, state.teamDraft, defaultDraft());
+        next.organization = null;
+        // Drop all previous save receipts, retaining this reset's receipt below.
+        next.receipts = [];
+      } else {
+        next.sport = request.sport;
+        next.stage = 'team-creation';
+        if (branding) next.teamDraft = Object.assign({}, state.teamDraft, branding);
+        if (request.action === 'student.createTeam') {
+          next.organization = Object.assign({ organizationId: organizationId(rows), sport: request.sport }, branding, {
+            creationStatus: 'created', createdAt: now
+          });
+          next.stage = 'team-home';
+        }
+      }
+      next.receipts = next.receipts.concat([{
           requestId: request.requestId,
           fingerprint: fingerprint,
           version: current.version + 1
-        }]).slice(-MAX_RECEIPTS)
-      });
+        }]).slice(-MAX_RECEIPTS);
       var response = { record: publicRecord({ gameId: row.gameId, state: next }), replayed: false };
       repository.writeState(row, next);
       return response;
@@ -248,7 +382,7 @@ var SportsStorage = (function () {
             gameId: record.gameId,
             codeHash: record.codeHash,
             enabled: true,
-            state: { sport: record.sport, version: 0, updatedAt: now, receipts: [] }
+            state: normalizeState({ sport: record.sport, version: 0, updatedAt: now, receipts: [] })
           });
         }
       });
@@ -269,9 +403,13 @@ var SportsStorage = (function () {
         health: [],
         'student.get': ['accessCode'],
         'student.save': ['accessCode', 'sport', 'expectedVersion'],
+        'student.draft': ['accessCode', 'sport', 'expectedVersion', 'branding'],
+        'student.createTeam': ['accessCode', 'sport', 'expectedVersion', 'branding'],
         'admin.initialize': ['adminToken', 'records'],
         'admin.list': ['adminToken'],
-        'admin.save': ['adminToken', 'gameId', 'sport', 'expectedVersion']
+        'admin.save': ['adminToken', 'gameId', 'sport', 'expectedVersion'],
+        'admin.resetTeam': ['adminToken', 'gameId', 'expectedVersion'],
+        'admin.backup': ['adminToken']
       };
       if (!Object.prototype.hasOwnProperty.call(fields, request.action)) {
         fail('VALIDATION', 'The requested action is not supported.', false);
@@ -280,10 +418,18 @@ var SportsStorage = (function () {
       if (request.action === 'health') {
         return { service: 'sports-storage', storageReady: !!dependencies.isConfigured() };
       }
-      if (request.action === 'student.save' || request.action === 'admin.save') {
+      var branding = null;
+      if (request.action === 'student.save' || request.action === 'admin.save' ||
+          request.action === 'student.draft' || request.action === 'student.createTeam') {
         if (!validSport(request.sport, false) || !validVersion(request.expectedVersion)) {
           fail('VALIDATION', 'Choose a supported sport and supply the current record version.', false);
         }
+      }
+      if (request.action === 'student.draft' || request.action === 'student.createTeam') {
+        branding = normalizeBranding(request.branding, request.action === 'student.createTeam');
+      }
+      if (request.action === 'admin.resetTeam' && !validVersion(request.expectedVersion)) {
+        fail('VALIDATION', 'Supply the current record version before resetting a team.', false);
       }
       if (request.action.indexOf('admin.') === 0) adminAuthentication(request.adminToken);
       requireConfigured();
@@ -295,11 +441,20 @@ var SportsStorage = (function () {
         }
         if (request.action.indexOf('student.') === 0) {
           var ownRow = studentRow(rows, request.accessCode);
-          return request.action === 'student.get' ? { record: publicRecord(ownRow) } : save(ownRow, request);
+          return request.action === 'student.get' ? { record: publicRecord(ownRow) } : save(ownRow, request, rows, branding);
         }
         throttle('admin:' + dependencies.adminTokenHash);
         if (request.action === 'admin.list') {
           return { records: rows.map(publicRecord) };
+        }
+        if (request.action === 'admin.backup') {
+          return { snapshot: {
+            saveSchemaVersion: SAVE_SCHEMA_VERSION,
+            exportedAt: timestamp(),
+            rows: rows.map(function (row) {
+              return { gameId: row.gameId, codeHash: row.codeHash, enabled: row.enabled, state: JSON.parse(JSON.stringify(row.state)) };
+            })
+          } };
         }
         if (request.action === 'admin.initialize') return initialize(rows, request.records);
         if (typeof request.gameId !== 'string' || !GAME_PATTERN.test(request.gameId)) {
@@ -309,7 +464,7 @@ var SportsStorage = (function () {
         if (selected.length !== 1) {
           fail('VALIDATION', 'The fictional game was not found.', false);
         }
-        return save(selected[0], request);
+        return save(selected[0], request, rows, branding);
       });
     }
 
@@ -342,6 +497,8 @@ var SportsStorage = (function () {
   return {
     createService: createService,
     sports: SPORTS.slice(),
+    logos: LOGOS.slice(),
+    normalizeState: normalizeState,
     maxBodyBytes: MAX_BODY_BYTES,
     methodGuidance: function () {
       return {

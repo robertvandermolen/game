@@ -18,6 +18,7 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const STUDENT_A = 'A'.repeat(43);
 const STUDENT_B = 'B'.repeat(43);
 const ADMIN = 'Z'.repeat(43);
+const DEFAULT_DRAFT = { homeCity: '', nickname: '', primaryColor: '#0D2C6C', secondaryColor: '#61AEE1', logoId: 'mustangs' };
 let nextRequest = 1;
 
 function request(action, fields = {}, requestId) {
@@ -34,6 +35,7 @@ function fixture() {
     adminTokenHash: hash(ADMIN),
     hash,
     now: () => '2026-12-19T18:00:00.000Z',
+    newId: () => crypto.randomUUID(),
     isConfigured: () => db.configured,
     lock: {
       tryLock() {
@@ -115,7 +117,8 @@ test('student access resolves exactly one own record and does not expose storage
   f.db.rows[0].state.serverOnly = 'synthetic-private-test-value';
   const result = f.send('student.get', { accessCode: STUDENT_A });
   assert.deepEqual(result.data.record, {
-    gameId: 'league-001', sport: null, version: 0, updatedAt: '2026-12-19T18:00:00.000Z'
+    gameId: 'league-001', sport: null, version: 0, updatedAt: '2026-12-19T18:00:00.000Z',
+    saveSchemaVersion: 2, stage: 'sport-selection', teamDraft: DEFAULT_DRAFT, organization: null
   });
   const serialized = JSON.stringify(result);
   for (const forbidden of ['league-002', 'codeHash', 'receipts', hash(STUDENT_A), 'serverOnly']) {
@@ -157,7 +160,7 @@ test('admin list and updates use separate permission and the same public project
   f.initialize();
   const list = f.send('admin.list', { adminToken: ADMIN });
   assert.equal(list.data.records.length, 2);
-  assert.deepEqual(Object.keys(list.data.records[0]), ['gameId', 'sport', 'version', 'updatedAt']);
+  assert.deepEqual(Object.keys(list.data.records[0]), ['gameId', 'sport', 'version', 'updatedAt', 'saveSchemaVersion', 'stage', 'teamDraft', 'organization']);
   const update = f.send('admin.save', {
     adminToken: ADMIN, gameId: 'league-001', sport: 'volleyball', expectedVersion: 0
   });
@@ -180,7 +183,7 @@ test('strict schema rejects invalid sports, versions, extra fields and malformed
   const f = fixture();
   f.initialize();
   const writes = f.db.writes;
-  for (const sport of [null, 'football', '=IMPORTXML("x")', {}, ['soccer']]) {
+  for (const sport of [null, 'hockey', '=IMPORTXML("x")', {}, ['soccer']]) {
     assert.equal(f.send('student.save', { accessCode: STUDENT_A, sport, expectedVersion: 0 }).error.code, 'VALIDATION');
   }
   for (const version of [-1, 0.5, '0', null]) {
@@ -383,12 +386,21 @@ test('adapter GET and query-bearing POST never execute credential-bearing operat
 function gasFixture() {
   const events = [];
   const cells = [];
+  const backups = [];
   let locked = false;
   let writeFailure = false;
   let openFailure = false;
   let sheetExists = false;
   const sheet = {
     getLastRow: () => cells.length,
+    copyTo(target) {
+      assert.equal(target, spreadsheet);
+      assert.equal(locked, true);
+      const backup = { cells: clone(cells), name: null };
+      backups.push(backup);
+      events.push(['backup']);
+      return { setName(name) { backup.name = name; return this; } };
+    },
     setFrozenRows(count) { events.push(['freeze', count]); },
     getRange(row, column, rows, columns) {
       return {
@@ -449,6 +461,7 @@ function gasFixture() {
     Utilities: {
       DigestAlgorithm: { SHA_256: 'SHA_256' },
       Charset: { UTF_8: 'UTF_8' },
+      getUuid: () => crypto.randomUUID(),
       computeDigest: (_, value) => Array.from(crypto.createHash('sha256').update(value, 'utf8').digest())
     },
     ContentService: {
@@ -467,7 +480,7 @@ function gasFixture() {
     return JSON.parse(output.text);
   }
   return {
-    gas, cells, events, post,
+    gas, cells, backups, events, post,
     failWrites: () => { writeFailure = true; },
     failOpen: () => { openFailure = true; },
     isLocked: () => locked
@@ -533,4 +546,292 @@ test('Apps Script adapter sanitizes raw Sheet errors and releases the lock on fa
   const failedOpen = f.post('health');
   assert.equal(failedOpen.error.code, 'UNAVAILABLE');
   assert.equal(JSON.stringify(failedOpen).includes('owner email'), false);
+});
+
+function teamFields(overrides = {}) {
+  return {
+    homeCity: 'Terre Haute', nickname: 'Mustangs', primaryColor: '#0D2C6C',
+    secondaryColor: '#61AEE1', logoId: 'mustangs', ...overrides
+  };
+}
+
+test('all six asset sports can be saved and finalized with each sport retained', () => {
+  assert.deepEqual(clone(Storage.sports).sort(), ['baseball', 'basketball', 'football', 'soccer', 'softball', 'volleyball']);
+  for (const sport of Storage.sports) {
+    const f = fixture();
+    f.initialize();
+    const chosen = f.send('student.save', { accessCode: STUDENT_A, sport, expectedVersion: 0 });
+    assert.equal(chosen.data.record.stage, 'team-creation');
+    const created = f.send('student.createTeam', { accessCode: STUDENT_A, sport, expectedVersion: 1, branding: teamFields() });
+    assert.equal(created.ok, true, sport);
+    assert.equal(created.data.record.stage, 'team-home');
+    assert.equal(created.data.record.organization.sport, sport);
+    assert.equal(created.data.record.organization.creationStatus, 'created');
+    assert.match(created.data.record.organization.organizationId, /^[0-9a-f-]{36}$/);
+  }
+});
+
+test('drafts persist normalized Unicode names and colors but permit empty names until creation', () => {
+  const f = fixture();
+  f.initialize();
+  const drafted = f.send('student.draft', {
+    accessCode: STUDENT_A, sport: 'football', expectedVersion: 0,
+    branding: teamFields({ homeCity: '  Ｓａｉｎｔ   Mary’s  ', nickname: ' Café & Co. ', primaryColor: '#aabbcc' })
+  });
+  assert.equal(drafted.ok, true);
+  assert.equal(drafted.data.record.teamDraft.homeCity, 'Saint Mary’s');
+  assert.equal(drafted.data.record.teamDraft.nickname, 'Café & Co.');
+  assert.equal(drafted.data.record.teamDraft.primaryColor, '#AABBCC');
+  const empty = f.send('student.draft', {
+    accessCode: STUDENT_A, sport: 'soccer', expectedVersion: 1,
+    branding: teamFields({ homeCity: ' \t ', nickname: '' })
+  });
+  assert.equal(empty.ok, true);
+  assert.equal(empty.data.record.teamDraft.homeCity, '');
+  const notReady = f.send('student.createTeam', {
+    accessCode: STUDENT_A, sport: 'soccer', expectedVersion: 2,
+    branding: teamFields({ homeCity: '', nickname: '' })
+  });
+  assert.equal(notReady.error.code, 'VALIDATION');
+  assert.equal(f.db.rows[0].state.organization, null);
+});
+
+test('all twelve asset logo IDs are accepted and nested branding remains strictly validated', () => {
+  const expected = ['foxes', 'comets', 'summit', 'tempest', 'wings', 'breakers', 'royals', 'pilots', 'mustangs', 'anchors', 'guardians', 'inferno'];
+  assert.deepEqual(clone(Storage.logos), expected);
+  const f = fixture();
+  f.initialize();
+  for (const [expectedVersion, logoId] of expected.entries()) {
+    assert.equal(f.send('student.draft', {
+      accessCode: STUDENT_A, sport: 'basketball', expectedVersion, branding: teamFields({ logoId })
+    }).ok, true);
+  }
+  const writes = f.db.writes;
+  const invalid = [
+    teamFields({ homeCity: '<script>alert(1)</script>' }),
+    teamFields({ homeCity: 'City\u202E' }),
+    teamFields({ homeCity: 'x'.repeat(49) }),
+    teamFields({ nickname: 'x'.repeat(33) }),
+    teamFields({ nickname: 'Team/Other' }),
+    teamFields({ primaryColor: '#abc' }),
+    teamFields({ primaryColor: 'url(https://example.invalid)' }),
+    teamFields({ secondaryColor: '#FFFFFF ' }),
+    teamFields({ logoId: 'Mustangs' }),
+    teamFields({ logoId: '../mustangs' }),
+    teamFields({ organizationId: crypto.randomUUID() }),
+    { homeCity: 'City', nickname: 'Team' }
+  ];
+  for (const branding of invalid) {
+    assert.equal(f.send('student.draft', {
+      accessCode: STUDENT_A, sport: 'basketball', expectedVersion: 12, branding
+    }).error.code, 'VALIDATION');
+  }
+  assert.equal(f.db.writes, writes);
+});
+
+test('creation is atomic, immutable, and idempotent across duplicate or competing submissions', () => {
+  const f = fixture();
+  f.initialize();
+  const id = crypto.randomUUID();
+  const creation = { accessCode: STUDENT_A, sport: 'football', expectedVersion: 0, branding: teamFields() };
+  const result = f.send('student.createTeam', creation, id);
+  assert.equal(result.ok, true);
+  assert.equal(result.data.record.version, 1);
+  const original = clone(f.db.rows[0].state);
+  const retry = f.send('student.createTeam', creation, id);
+  assert.equal(retry.data.replayed, true);
+  assert.equal(retry.data.record.organization.organizationId, result.data.record.organization.organizationId);
+  assert.equal(f.send('student.createTeam', creation).error.code, 'ALREADY_CREATED');
+  assert.equal(f.send('student.createTeam', { ...creation, branding: teamFields({ nickname: 'Changed' }) }, id).error.code, 'VALIDATION');
+  for (const [action, fields] of [
+    ['student.save', { accessCode: STUDENT_A, sport: 'soccer', expectedVersion: 1 }],
+    ['admin.save', { adminToken: ADMIN, gameId: 'league-001', sport: 'soccer', expectedVersion: 1 }],
+    ['student.draft', { ...creation, expectedVersion: 1 }]
+  ]) assert.equal(f.send(action, fields).error.code, 'FINALIZED');
+  assert.deepEqual(f.db.rows[0].state, original);
+  assert.equal(f.db.writes, 2);
+});
+
+test('draft fingerprints cover all normalized branding and concurrent drafts cannot overwrite each other', () => {
+  const f = fixture();
+  f.initialize();
+  const id = crypto.randomUUID();
+  const draft = { accessCode: STUDENT_A, sport: 'softball', expectedVersion: 0, branding: teamFields() };
+  assert.equal(f.send('student.draft', draft, id).ok, true);
+  assert.equal(f.send('student.draft', { ...draft, branding: teamFields({ logoId: 'foxes' }) }, id).error.code, 'VALIDATION');
+  assert.equal(f.send('student.draft', { ...draft, branding: teamFields({ primaryColor: '#123456' }) }, id).error.code, 'VALIDATION');
+  assert.equal(f.send('student.draft', { ...draft, branding: teamFields({ nickname: 'Comets' }) }).error.code, 'CONFLICT');
+  assert.equal(f.db.rows[0].state.teamDraft.nickname, 'Mustangs');
+  assert.equal(f.db.rows[0].state.version, 1);
+});
+
+test('public onboarding projection hides nested server fields while draft changes preserve them', () => {
+  const f = fixture();
+  f.initialize();
+  f.db.rows[0].state.teamDraft.serverOnly = { synthetic: true };
+  const result = f.send('student.draft', {
+    accessCode: STUDENT_A, sport: 'soccer', expectedVersion: 0, branding: teamFields()
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(f.db.rows[0].state.teamDraft.serverOnly, { synthetic: true });
+  assert.equal(JSON.stringify(result).includes('serverOnly'), false);
+  assert.equal(f.send('student.createTeam', {
+    accessCode: STUDENT_A, sport: 'soccer', expectedVersion: 1, branding: teamFields()
+  }).ok, true);
+  f.db.rows[0].state.organization.serverOnly = { synthetic: true };
+  assert.equal(JSON.stringify(f.send('student.get', { accessCode: STUDENT_A })).includes('serverOnly'), false);
+});
+
+test('organization IDs are unique and a failed allocation cannot partially finalize a team', () => {
+  const f = fixture();
+  f.initialize();
+  f.dependencies.newId = () => '11111111-1111-4111-8111-111111111111';
+  assert.equal(f.send('student.createTeam', {
+    accessCode: STUDENT_A, sport: 'basketball', expectedVersion: 0, branding: teamFields()
+  }).ok, true);
+  const collision = f.send('student.createTeam', {
+    accessCode: STUDENT_B, sport: 'soccer', expectedVersion: 0, branding: teamFields({ nickname: 'Foxes' })
+  });
+  assert.equal(collision.error.code, 'UNAVAILABLE');
+  assert.equal(f.db.rows[1].state.organization, null);
+  assert.equal(f.db.rows[1].state.version, 0);
+  assert.equal(f.db.writes, 2);
+});
+
+test('legacy records normalize on read without mutation and existing v1 receipts still replay', () => {
+  const f = fixture();
+  f.initialize();
+  const id = crypto.randomUUID();
+  const legacyRequest = { accessCode: STUDENT_A, sport: 'soccer', expectedVersion: 6 };
+  f.db.rows[0].state = {
+    sport: 'soccer', version: 7, updatedAt: '2026-12-18T12:00:00.000Z', serverOnly: { synthetic: true },
+    receipts: [{ requestId: id, fingerprint: hash(JSON.stringify({
+      action: 'student.save', gameId: 'league-001', sport: 'soccer', expectedVersion: 6
+    })), version: 7 }]
+  };
+  const before = clone(f.db.rows[0].state);
+  const writes = f.db.writes;
+  const read = f.send('student.get', { accessCode: STUDENT_A });
+  assert.equal(read.data.record.saveSchemaVersion, 2);
+  assert.equal(read.data.record.stage, 'team-creation');
+  assert.deepEqual(read.data.record.teamDraft, DEFAULT_DRAFT);
+  assert.equal(f.send('student.save', legacyRequest, id).data.replayed, true);
+  assert.deepEqual(f.db.rows[0].state, before);
+  assert.equal(f.db.writes, writes);
+  const updated = f.send('student.save', { accessCode: STUDENT_A, sport: 'football', expectedVersion: 7 });
+  assert.equal(updated.ok, true);
+  assert.equal(f.db.rows[0].state.saveSchemaVersion, 2);
+  assert.deepEqual(f.db.rows[0].state.serverOnly, { synthetic: true });
+});
+
+test('a pre-finalization save receipt can replay after finalization without unlocking the sport', () => {
+  const f = fixture();
+  f.initialize();
+  const id = crypto.randomUUID();
+  const chosen = { accessCode: STUDENT_A, sport: 'basketball', expectedVersion: 0 };
+  assert.equal(f.send('student.save', chosen, id).ok, true);
+  assert.equal(f.send('student.createTeam', {
+    accessCode: STUDENT_A, sport: 'basketball', expectedVersion: 1, branding: teamFields()
+  }).ok, true);
+  const writes = f.db.writes;
+  const replay = f.send('student.save', chosen, id);
+  assert.equal(replay.data.replayed, true);
+  assert.equal(replay.data.record.stage, 'team-home');
+  assert.equal(replay.data.record.sport, 'basketball');
+  assert.equal(f.db.writes, writes);
+});
+
+test('instructor reset preserves identity, increments version, invalidates old saves and retains a durable reset receipt', () => {
+  const f = fixture();
+  f.initialize();
+  const createId = crypto.randomUUID();
+  const creation = { accessCode: STUDENT_A, sport: 'football', expectedVersion: 0, branding: teamFields() };
+  assert.equal(f.send('student.createTeam', creation, createId).ok, true);
+  f.db.rows[0].state.serverOnly = { synthetic: true };
+  const identity = { gameId: f.db.rows[0].gameId, codeHash: f.db.rows[0].codeHash, enabled: f.db.rows[0].enabled };
+  const resetId = crypto.randomUUID();
+  const reset = { adminToken: ADMIN, gameId: 'league-001', expectedVersion: 1 };
+  assert.equal(f.send('admin.resetTeam', { ...reset, expectedVersion: 0 }).error.code, 'CONFLICT');
+  const cleared = f.send('admin.resetTeam', reset, resetId);
+  assert.equal(cleared.ok, true);
+  assert.equal(cleared.data.record.version, 2);
+  assert.equal(cleared.data.record.sport, null);
+  assert.equal(cleared.data.record.organization, null);
+  assert.equal(cleared.data.record.stage, 'sport-selection');
+  assert.deepEqual(cleared.data.record.teamDraft, DEFAULT_DRAFT);
+  assert.deepEqual({ gameId: f.db.rows[0].gameId, codeHash: f.db.rows[0].codeHash, enabled: f.db.rows[0].enabled }, identity);
+  assert.deepEqual(f.db.rows[0].state.serverOnly, { synthetic: true });
+  assert.equal(f.db.rows[0].state.receipts.length, 1);
+  assert.equal(f.db.rows[0].state.receipts[0].requestId, resetId);
+  assert.equal(f.send('student.createTeam', creation, createId).error.code, 'CONFLICT');
+  assert.equal(f.send('student.draft', {
+    accessCode: STUDENT_A, sport: 'soccer', expectedVersion: 2, branding: teamFields({ nickname: 'Pilots' })
+  }).ok, true);
+  const writes = f.db.writes;
+  const repeatReset = f.send('admin.resetTeam', reset, resetId);
+  assert.equal(repeatReset.data.replayed, true);
+  assert.equal(repeatReset.data.record.version, 3);
+  assert.equal(repeatReset.data.record.teamDraft.nickname, 'Pilots');
+  assert.equal(f.db.writes, writes);
+  assert.equal(f.send('admin.resetTeam', { ...reset, expectedVersion: 3 }, resetId).error.code, 'VALIDATION');
+});
+
+test('only instructor authentication can export exact raw backups or reset teams', () => {
+  const f = fixture();
+  f.initialize();
+  f.db.rows[0].state = { sport: null, version: 12, updatedAt: '2026-12-18T00:00:00.000Z', receipts: [], privateOnly: { synthetic: true } };
+  assert.equal(f.send('admin.backup', { adminToken: STUDENT_A }).error.code, 'AUTH');
+  assert.equal(f.send('admin.resetTeam', { adminToken: STUDENT_A, gameId: 'league-001', expectedVersion: 12 }).error.code, 'AUTH');
+  assert.equal(f.send('student.get', { accessCode: STUDENT_A, raw: true }).error.code, 'VALIDATION');
+  const backup = f.send('admin.backup', { adminToken: ADMIN });
+  assert.equal(backup.data.snapshot.saveSchemaVersion, 2);
+  assert.equal(backup.data.snapshot.exportedAt, '2026-12-19T18:00:00.000Z');
+  assert.equal(backup.data.snapshot.rows[0].codeHash, hash(STUDENT_A));
+  assert.deepEqual(backup.data.snapshot.rows[0].state, f.db.rows[0].state);
+  assert.equal(backup.data.snapshot.rows[0].state.saveSchemaVersion, undefined, 'backup must not normalize or rewrite legacy data');
+  assert.equal(JSON.stringify(backup).includes(STUDENT_A), false);
+  const student = f.send('student.get', { accessCode: STUDENT_A });
+  assert.equal(JSON.stringify(student).includes('privateOnly'), false);
+});
+
+test('editor migration first creates a complete private-sheet backup and preserves versions, identity and extra columns', () => {
+  const f = gasFixture();
+  f.gas.setupStorage();
+  const legacy = { sport: 'football', version: 11, updatedAt: '2026-12-18T00:00:00.000Z', receipts: [], serverOnly: { synthetic: true } };
+  f.cells.push(['league-001', hash(STUDENT_A), true, JSON.stringify(legacy), 'synthetic extra-column value']);
+  const before = clone(f.cells);
+  f.events.length = 0;
+  const summary = clone(f.gas.backupAndMigrateOnboarding());
+  assert.equal(summary.records, 1);
+  assert.equal(summary.migrated, 1);
+  assert.equal(summary.saveSchemaVersion, 2);
+  assert.match(summary.backupSheetName, /^Games_backup_[0-9]{14}_[0-9a-f]{8}$/);
+  assert.deepEqual(f.backups[0].cells, before);
+  assert.deepEqual(f.events, [['lock'], ['backup'], ['flush'], ['write', 2, 4, 1, 1], ['flush'], ['release']]);
+  const state = JSON.parse(f.cells[1][3]);
+  assert.equal(state.version, 11);
+  assert.equal(state.updatedAt, legacy.updatedAt);
+  assert.equal(state.sport, 'football');
+  assert.equal(state.stage, 'team-creation');
+  assert.deepEqual(state.serverOnly, { synthetic: true });
+  assert.deepEqual(f.cells[1].slice(0, 3), before[1].slice(0, 3));
+  assert.equal(f.cells[1][4], before[1][4]);
+  const repeat = clone(f.gas.backupAndMigrateOnboarding());
+  assert.equal(repeat.migrated, 0);
+  assert.equal(f.backups.length, 2);
+  assert.equal(JSON.parse(f.cells[1][3]).version, 11);
+});
+
+test('editor migration backs up and validates all states before writing; invalid input releases the lock', () => {
+  const f = gasFixture();
+  f.gas.setupStorage();
+  f.cells.push(['league-001', hash(STUDENT_A), true, JSON.stringify({ sport: null, version: 1, updatedAt: 'test', receipts: [] })]);
+  f.cells.push(['league-002', hash(STUDENT_B), true, JSON.stringify({ sport: null, version: -1, updatedAt: 'test', receipts: [] })]);
+  const before = clone(f.cells);
+  f.events.length = 0;
+  assert.throws(() => f.gas.backupAndMigrateOnboarding());
+  assert.deepEqual(clone(f.cells), before);
+  assert.equal(f.backups.length, 1);
+  assert.deepEqual(f.events, [['lock'], ['backup'], ['flush'], ['release']]);
+  assert.equal(f.isLocked(), false);
 });

@@ -1,5 +1,5 @@
 export const SPORTS = Object.freeze([
-  "basketball", "soccer", "baseball", "softball", "volleyball",
+  "basketball", "soccer", "volleyball", "baseball", "softball", "football",
 ]);
 
 export class ApiError extends Error {
@@ -30,6 +30,21 @@ export function validateApiUrl(value) {
   return url.href;
 }
 
+export const DEFAULT_BRANDING = Object.freeze({ homeCity: "", nickname: "", primaryColor: "#0D2C6C", secondaryColor: "#61AEE1", logoId: "mustangs" });
+const logoIds = ["foxes", "comets", "summit", "tempest", "wings", "breakers", "royals", "pilots", "mustangs", "anchors", "guardians", "inferno"];
+
+export function validateBranding(value, final = false) {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      typeof value.homeCity !== "string" || Array.from(value.homeCity).length > 48 ||
+      typeof value.nickname !== "string" || Array.from(value.nickname).length > 32 ||
+      (final && (!value.homeCity.trim() || !value.nickname.trim())) ||
+      !/^#[0-9a-f]{6}$/i.test(value.primaryColor) || !/^#[0-9a-f]{6}$/i.test(value.secondaryColor) ||
+      !logoIds.includes(value.logoId)) {
+    throw new ApiError("TRANSPORT", "The server returned invalid team branding.", { uncertain: true });
+  }
+  return { homeCity: value.homeCity, nickname: value.nickname, primaryColor: value.primaryColor.toUpperCase(), secondaryColor: value.secondaryColor.toUpperCase(), logoId: value.logoId };
+}
+
 export function validateRecord(record) {
   if (!record || typeof record !== "object" || Array.isArray(record) ||
       !/^league-[0-9]{3}$/.test(record.gameId) ||
@@ -39,11 +54,30 @@ export function validateRecord(record) {
     throw new ApiError("TRANSPORT", "The backend returned an invalid record.", { uncertain: true });
   }
   // Explicitly copy the student-visible fields; never render arbitrary server data.
+  const teamDraft = validateBranding(record.teamDraft || DEFAULT_BRANDING);
+  let organization = null;
+  if (record.organization != null) {
+    const org = record.organization;
+    const branding = validateBranding(org, true);
+    if (typeof org.organizationId !== "string" || !org.organizationId || !SPORTS.includes(org.sport) ||
+        org.sport !== record.sport || org.creationStatus !== "created" || !Number.isFinite(Date.parse(org.createdAt))) {
+      throw new ApiError("TRANSPORT", "The server returned an invalid organization.", { uncertain: true });
+    }
+    organization = { ...branding, organizationId: org.organizationId, sport: org.sport, creationStatus: "created", createdAt: org.createdAt };
+  }
+  const stage = record.stage || (organization ? "team-home" : record.sport ? "team-creation" : "sport-selection");
+  if (!["sport-selection", "team-creation", "team-home"].includes(stage) || (stage === "team-home") !== !!organization) {
+    throw new ApiError("TRANSPORT", "The server returned an invalid onboarding stage.", { uncertain: true });
+  }
   return {
     gameId: record.gameId,
     sport: record.sport,
     version: record.version,
     updatedAt: record.updatedAt,
+    saveSchemaVersion: record.saveSchemaVersion || 2,
+    stage,
+    teamDraft,
+    organization,
   };
 }
 
@@ -131,7 +165,7 @@ export function createSession(api) {
     } catch (error) {
       // An unreadable response or server failure can follow a committed write.
       // Preserve exactly the same request until it is confirmed or explicitly reloaded.
-      if (error.code === "CONFLICT" || error.code === "VALIDATION" || error.code === "AUTH") {
+      if (["CONFLICT", "VALIDATION", "AUTH", "FINALIZED", "ALREADY_CREATED"].includes(error.code)) {
         pending = null;
       }
       throw error;
@@ -139,7 +173,7 @@ export function createSession(api) {
   }
 
   return Object.freeze({
-    get record() { return record && { ...record }; },
+    get record() { return record && structuredClone(record); },
     get hasPendingSave() { return pending !== null; },
     get busy() { return busy; },
     login(code) {
@@ -163,6 +197,22 @@ export function createSession(api) {
         pending = api.makeRequest("student.save", {
           accessCode, sport, expectedVersion: record.version,
         });
+        return confirmSave();
+      });
+    },
+    saveDraft(sport, branding) {
+      return exclusive(async () => {
+        if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
+        if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
+        pending = api.makeRequest("student.draft", { accessCode, sport, branding: { ...branding }, expectedVersion: record.version });
+        return confirmSave();
+      });
+    },
+    createTeam(sport, branding) {
+      return exclusive(async () => {
+        if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
+        if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
+        pending = api.makeRequest("student.createTeam", { accessCode, sport, branding: { ...branding }, expectedVersion: record.version });
         return confirmSave();
       });
     },

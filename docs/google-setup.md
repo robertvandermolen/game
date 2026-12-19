@@ -3,6 +3,14 @@
 Use your free personal Gmail account. No payment, billing account,
 service-account key, or Google credentials in GitHub are needed.
 
+**Existing installation:** the current backend has already been upgraded to
+Apps Script deployment version 2 at its existing URL, after a full private
+Games backup and schema migration. All three issued access codes and their
+record versions were preserved. Do not repeat setup or replace these codes.
+Use the [instructor guide](instructor.md) for later backed-up migrations,
+private snapshots, individual resets, and retries. The steps below describe a
+new installation, not a requirement to recreate the working one.
+
 ## 1. Generate fictional access codes locally
 
 In a terminal in this repository:
@@ -137,13 +145,16 @@ Do not provide the instructor token or access codes in chat.
 
 ## 7. Run the persistence checks
 
-Follow [verification.md](verification.md). Open the deployed Pages site and
-select **Check connection** before logging in. Python success cannot prove
-browser CORS. Open `.local/access-codes.csv` privately on your computer to
-obtain the fictional test codes.
+Follow [verification.md](verification.md). Browser login must retrieve a real
+record from Google; Python success cannot prove browser CORS. Open the existing
+private code file on your computer to obtain a designated fictional test code.
+The onboarding flow saves sport selection and branding drafts, then confirms
+team creation. Final creation and the newly published Pages flow need their
+own live acceptance checks.
 
-This command changes the first fictional league, tests simultaneous writes,
-and leaves its sport as volleyball:
+For a separate nonfinalized fictional fixture set only, this sport-only test
+changes its first game and leaves its sport as volleyball. Do not run it on
+the existing class code list as a routine check; it refuses created teams:
 
 ```bash
 python3 tools/instructor.py verify --confirm-fictional
@@ -157,9 +168,11 @@ python3 tools/instructor.py update \
   --game-id league-001 --sport baseball --expected-version 4
 ```
 
-Replace `4` with the actual current version from `list`. On the website choose
-**Reload server record** and verify the new value and version. Stale versions
-are rejected to prevent lost updates.
+Replace `4` with the actual current version from `list`. This sport-only update
+is allowed before a team is created. After creation it receives `FINALIZED`;
+use a deliberate instructor reset to reopen onboarding. Log out and re-enter
+the code to verify server progress. Stale versions are rejected to prevent
+lost updates.
 
 ## Updating and revoking access
 
