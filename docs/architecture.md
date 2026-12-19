@@ -1,7 +1,8 @@
 # Persistent storage assessment
 
-Assessed 2026-12-19. **Conditionally viable for this classroom proof of concept;
-live browser compatibility must pass the deployment acceptance gate.**
+Assessed 2026-12-19. **Viable for this classroom proof of concept. Live Google
+persistence and the Pages browser acceptance gate passed in normal and
+Incognito Chrome. Other browser families/devices still need acceptance tests.**
 
 The selected architecture keeps the frontend on the existing public GitHub
 Pages project site, a restricted Google Sheet as storage, and a Google Apps
@@ -34,7 +35,8 @@ The actual deployed Pages origin must pass [the live verification checklist](ver
 including readable success/error responses, another browser/device, and
 Python-to-website updates. The Google endpoint is now configured. The 22 Python,
 22 backend, and 8 frontend offline checks use mocks; they establish application behavior,
-not Google's CORS behavior or persistence.
+not Google's CORS behavior or persistence. Separate real-Google and browser
+test results are recorded in [verification.md](verification.md#recorded-live-results).
 
 **Capacity and quotas.** Fifteen to thirty small records are modest storage;
 this proof of concept caps records at 50. Consumer-account limits currently

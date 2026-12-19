@@ -1,7 +1,7 @@
 # Persistence acceptance checks
 
-Keep Google-backed storage marked **not yet verified** until these live tests
-pass. Local mocks and Python requests cannot establish browser CORS support.
+Local mocks and Python requests cannot establish browser CORS support. See
+the recorded live results below for the checks actually completed.
 
 ## Offline checks
 
@@ -79,3 +79,33 @@ Record the commit/workflow URL, Apps Script deployment version, test date,
 browsers/devices and outcomes. Keep codes, tokens, live Sheet contents and
 student identity data out of public logs/screenshots/issues. If browser CORS
 fails, evaluate the documented free alternative before changing architecture.
+
+## Recorded live results
+
+Tested 2026-12-19 against Apps Script deployment version 1 and Pages commit
+`a809464`. The [Pages deployment succeeded](https://github.com/robertvandermolen/game/actions/runs/50525038863).
+The Sheet's Chrome sharing control reported **Private to only me**. Private
+Sheet/project identifiers and credentials remain in ignored local files.
+
+| Check | Result |
+| --- | --- |
+| Offline backend/frontend/Python tests | 52 passed (22 backend, 8 frontend, 22 Python) |
+| Python anonymous health and initialization | Passed against real Google services; three fictional leagues |
+| Code isolation and invalid credential rejection | Passed; two codes returned separate records; unknown codes rejected |
+| Student/instructor credential separation | Passed; a student code could not list instructor records |
+| Server-side version and retry behavior | Passed; identical replay applied once, stale update rejected |
+| Two concurrent Python saves | Passed; exactly one success and one conflict, one version increment |
+| Pages → Apps Script browser requests | Passed in normal Chrome and signed-out Incognito Chrome |
+| Readable authentication error in Pages | Passed in normal Chrome |
+| Redirects/CORS | DevTools showed POST `/exec` → 302 → `script.googleusercontent.com` 200; readable JSON and no preflight request |
+| Browser save and logout | Passed; soccer saved at version 4, then logout |
+| Independent browser-session retrieval | Incognito retrieved soccer/version 4 without Google login or the first page's memory |
+| Python instructor update visible in website | Baseball/version 5 loaded in the already-open Incognito session |
+| Offline save failure and retry | Displayed unconfirmed save while retaining baseball/version 5; after reconnection, exact retry saved basketball/version 6 |
+| Privacy and deployment configuration | No `.local/` files tracked; only `site/` deployed; existing Pages workflow unchanged |
+
+The first fictional league now has basketball at version 6. The other two
+fixtures remain unselected. This proves real server persistence across
+independent browser contexts; a second physical device, Safari and Firefox
+were not available for this run and are not claimed as tested. Free-service
+quota exhaustion and large synchronized classroom load were not stress-tested.

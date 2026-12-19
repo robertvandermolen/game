@@ -6,9 +6,11 @@ This is a storage test for independent fictional leagues, not the sports
 management game. It supports code-based record retrieval, sport selection,
 confirmed saves, logout, and instructor management through local Python.
 
-**Deployment status:** the private Google backend is deployed and configured.
-Live browser acceptance testing is in progress. An empty public API URL
-disables login and saving; the website never substitutes browser-only storage.
+**Deployment status:** the private Google backend is deployed and connected.
+Live Python and normal/Incognito Chrome tests passed, including persistent
+readback and instructor updates. See the [recorded results](docs/verification.md#recorded-live-results).
+Other browser families and a second physical device have not been tested.
+The website never substitutes browser-only storage.
 
 Start with the [architecture assessment](docs/architecture.md), then follow
 the [Google setup instructions](docs/google-setup.md) and the

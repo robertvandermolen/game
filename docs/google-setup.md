@@ -163,6 +163,13 @@ are rejected to prevent lost updates.
 
 ## Updating and revoking access
 
+The browser-assisted deployment created on 2026-12-19 stores the two source
+modules concatenated in `Code.gs` (Core first, adapter second). The repository
+keeps them separate for testing and maintenance. When updating that deployment,
+replace the whole combined file, or convert it to the two-file layout in step
+3 by replacing Code with the adapter and adding Core. Do not append duplicate
+copies of the modules.
+
 After changing Apps Script code, choose **Deploy → Manage deployments → Edit
 (pencil) → Version: New version → Deploy** on the existing deployment. This
 retains its `/exec` URL. Editing source alone does not update a versioned app.
