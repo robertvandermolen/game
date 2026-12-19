@@ -43,7 +43,7 @@ creation requires both. Colors must be six-digit hex and are stored uppercase.
 
 Sports are `basketball`, `soccer`, `volleyball`, `baseball`, `softball`, and
 `football`. Logo IDs are lowercase forms of the twelve logo names in the
-[asset manifest](../SM400-Assets/manifest.json).
+[deployed asset catalog](../site/assets/catalog.js).
 
 Legacy states receive defaults in their response without being rewritten by a
 read. An existing sport leads to `team-creation`; a null sport leads to

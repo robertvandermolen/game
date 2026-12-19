@@ -11,12 +11,14 @@ permission for this project; it does not assign a new license to the originals.
 | `SM400-Assets/logos/svg/` | `site/assets/logos/svg/` | Twelve supplied team logos; deployed filenames use lowercase IDs. |
 
 All eighteen deployed SVGs are byte-identical copies of their supplied originals.
+The committed tests/fixtures/asset-checksums.json records original asset checksums so tests work without the local reference collection.
+
 The deployed horse JPEG is also byte-identical to `SMWC-horse.jpg`. CSS controls
 its background crop and navy overlays without changing the source image.
 
 The catalog in [catalog.js](../site/assets/catalog.js) defines stable IDs, labels,
 and project-relative paths for the six sports and twelve logos. The supplied
-[manifest](../SM400-Assets/manifest.json) and [README](../SM400-Assets/README.txt)
+local manifest and README in the supplied SM400-Assets folder
 remain the source references. Only `site/` is uploaded by the Pages workflow;
 the unused `field.jpeg`, reference mockups in `mockups/`, source previews, and
 alternate PNG exports are not part of the deployed site.

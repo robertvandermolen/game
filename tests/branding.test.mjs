@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { SPORTS, LOGOS, DEFAULT_COLORS } from "../site/assets/catalog.js";
 import {
   sanitizeSvg, recolorSvg, renderLogo, renderSportIcon, createAssetLoader,
@@ -10,7 +11,7 @@ import { renderJersey } from "../site/assets/jerseys.js";
 
 const file = (path) => new URL(`../${path}`, import.meta.url);
 
-const originalLogo = (label) => readFile(file(`SM400-Assets/logos/svg/${label}.svg`), "utf8");
+const originalLogo = (label) => readFile(file(`site/assets/logos/svg/${label.toLowerCase()}.svg`), "utf8");
 const loadSvg = (url) => readFile(file(`site/${url.slice(2)}`), "utf8");
 
 function assertSafeSvg(source) {
@@ -40,16 +41,14 @@ test("catalog preserves all requested IDs, order, labels, and project-relative p
   }
 });
 
-test("all eighteen public SVG assets are byte-identical copies of the supplied originals", async () => {
+test("deployed SVGs and campus photo match the recorded supplied-original checksums", async () => {
   assert.equal((await readdir(file("site/assets/sports/svg/"))).length, 6);
   assert.equal((await readdir(file("site/assets/logos/svg/"))).length, 12);
-  for (const item of SPORTS) {
-    assert.deepEqual(await readFile(file(`site/${item.iconUrl.slice(2)}`)),
-      await readFile(file(`SM400-Assets/sports/svg/${item.id}.svg`)));
-  }
-  for (const item of LOGOS) {
-    assert.deepEqual(await readFile(file(`site/${item.url.slice(2)}`)),
-      await readFile(file(`SM400-Assets/logos/svg/${item.label}.svg`)));
+  const checksums = JSON.parse(await readFile(file("tests/fixtures/asset-checksums.json"), "utf8"));
+  assert.equal(Object.keys(checksums).length, 19);
+  for (const [path, expected] of Object.entries(checksums)) {
+    const bytes = await readFile(file(path));
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), expected, path);
   }
 });
 
