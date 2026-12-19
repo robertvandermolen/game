@@ -11,6 +11,12 @@ Use the [instructor guide](instructor.md) for later backed-up migrations,
 private snapshots, individual resets, and retries. The steps below describe a
 new installation, not a requirement to recreate the working one.
 
+The published onboarding flow has passed the recorded Chrome persistence,
+creation, retry, and reset checks. Private backups were retained before the
+test-game resets; all three issued codes remain unchanged and ready to start
+onboarding. See [acceptance results](verification.md#onboarding-rollout-acceptance)
+for exact coverage and untested browsers/devices.
+
 ## 1. Generate fictional access codes locally
 
 In a terminal in this repository:
@@ -149,8 +155,9 @@ Follow [verification.md](verification.md). Browser login must retrieve a real
 record from Google; Python success cannot prove browser CORS. Open the existing
 private code file on your computer to obtain a designated fictional test code.
 The onboarding flow saves sport selection and branding drafts, then confirms
-team creation. Final creation and the newly published Pages flow need their
-own live acceptance checks.
+team creation. These checks passed for the current published deployment in
+Chrome; repeat the [acceptance checklist](verification.md) after later changes
+and test additional browser/device families before relying on them in class.
 
 For a separate nonfinalized fictional fixture set only, this sport-only test
 changes its first game and leaves its sport as volleyball. Do not run it on

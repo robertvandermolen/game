@@ -90,22 +90,48 @@ browsers/devices, test date, and outcomes without credentials or Sheet contents.
 
 ## Onboarding rollout acceptance
 
-Current verified milestones against the upgraded Google backend:
+Verified against published Pages source commit `914783b` and Apps Script
+web-app deployment version 2 at the existing API URL. The
+[Pages workflow succeeded](https://github.com/robertvandermolen/game/actions/runs/50536758814).
+Browser checks used native Chrome in normal and signed-out Incognito sessions;
+Incognito did not require a Google login.
 
-| Check | Current result |
+| Check | Result |
 | --- | --- |
-| Apps Script backend | Deployment version 2 deployed using the existing `/exec` URL |
-| Original-data backup | Complete Games tab copied privately before schema migration |
-| Migration preservation | All three issued code hashes and record versions preserved; no code replacement |
-| Live browser login | Passed against the upgraded backend |
-| Live draft roundtrip | Saved draft retrieved from Google after login roundtrip |
-| Final creation and locked team home | Passed locally against Google; organization creation confirmed by Python at version 15 |
-| Newly published Pages interface | Pending deployment/published-site acceptance |
-| Additional browser/device families | Pending; no new universal compatibility claim |
+| Offline suites | 105 passed: 35 backend, 16 branding, 11 frontend, 8 UI, and 35 Python |
+| Original-data backup and migration | Complete Games tab backed up privately before migration; all three issued code hashes and existing record versions preserved during migration |
+| Existing deployment | Version 2 published at the same `/exec` URL; no new Sheet or student codes required |
+| Initial Google integration | Draft roundtrip and final creation confirmed through Google; initial created organization verified at record version 15 |
+| Independent session retrieval | Published Pages in signed-out Incognito retrieved that same organization without the original page's memory or a Google login |
+| Readable rejection | Invalid 43-character code returned readable `AUTH` rejection |
+| Instructor finalization boundary | Python sport-only update to a created organization rejected with `FINALIZED` |
+| Fresh sport screen | After reset, all six sports were unselected and Continue was disabled until selection |
+| Published sport and draft saves | Sport selection and name draft autosave succeeded; logout/login restored the saved draft |
+| Failed-save handling | DevTools offline draft attempt showed **Save not confirmed**; online **Retry save** completed and displayed **Progress saved** |
+| Redirects and CORS | Observed POST `/exec` → 302 → `script.googleusercontent.com` 200 with readable responses; no OPTIONS preflight observed |
+| Long-name layout | A 30-character nickname was checked and then reverted |
+| Published final creation | Create Team completed from Pages; Python private backup confirmed the created organization at version 21 |
+| Final instructor reset | Private backup retained before resetting the test game; league-001 reset to version 22 with the same issued code |
+| Other game isolation | league-002 and league-003 stayed at version 1, unselected and unchanged |
+| Responsive layout | Screenshots reviewed at 1800×1080 desktop, 1280×800 laptop, and 390×844 mobile viewport sizes |
+| Public assets | Supplied photo, sport icons, and team logos used with the owner's authorization |
 
-The milestones above do not claim that final creation, the newly published
-Pages build, or another physical device has passed. Add those results only
-after completing the corresponding live checks.
+After the final backed-up reset, all three issued codes are ready for fresh
+onboarding: `sport` and `organization` are null, and draft city/nickname are
+empty. Only league-001 advanced through these tests; its current version is
+22, while league-002 and league-003 remain at version 1. Migration itself did
+not increment those pre-existing versions or replace code hashes.
+
+Review screenshots remain private under `.local/review/`:
+`welcome-desktop.png`, `sports-desktop.png`, `create-team-desktop.png`,
+`create-team-laptop.png`, `create-team-mobile.png`, and `team-home-live.png`.
+They are not public site assets or committed records. Raw before/after backups,
+credential files, and Sheet identifiers also remain private.
+
+Safari, Firefox, a second physical device, synchronized classroom load, and
+quota-exhaustion behavior were not tested. A mobile-sized Chrome viewport is
+layout evidence, not proof on a physical mobile browser. These results establish
+the tested deployment and Chrome sessions, not universal CORS compatibility.
 
 ## Recorded live results
 

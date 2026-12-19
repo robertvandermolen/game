@@ -4,9 +4,11 @@ Assessed 2026-12-19. **Viable for this classroom application.** The original
 storage-only Pages browser gate passed in normal and Incognito Chrome.
 Onboarding backend deployment version 2 now uses the same API URL; migration
 followed a complete private Games backup and preserved all three issued codes
-and record versions. Live login and draft roundtrip passed. Final creation
-has also passed locally against the deployed Google backend. The newly published Pages flow remains pending verification. Other browser
-families/devices still need acceptance tests.
+and record versions during migration. The published onboarding flow passed
+login, draft persistence, final creation, independent Incognito retrieval,
+unconfirmed-save retry, and instructor reset checks in native Chrome. Responsive
+layouts were reviewed at desktop, laptop, and mobile viewports. Safari, Firefox,
+a second physical device, and synchronized classroom load remain untested.
 
 The selected architecture keeps the frontend on the existing public GitHub
 Pages project site, a restricted Google Sheet as storage, and a Google Apps
@@ -35,9 +37,11 @@ available only inside Apps Script HTML-service pages, not directly on Pages.
 [browser CORS rules](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS/Errors),
 [google.script.run](https://developers.google.com/apps-script/guides/html/reference/run)
 
-The actual deployed Pages origin must pass [the live verification checklist](verification.md),
-including readable success/error responses, another browser/device, and
-Python-to-website updates. Offline backend, transport, UI, and Python suites use
+The deployed Pages origin passed the recorded Chrome checks, including readable
+JSON responses after Google's redirect without an observed OPTIONS preflight.
+This is deployment-specific evidence, not a configurable Google CORS guarantee
+or a claim about every browser. Recheck [live acceptance](verification.md) when
+changing transport or deployment. Offline backend, transport, UI, and Python suites use
 fixtures and mocks; they establish application behavior, not Google's CORS
 behavior or persistence. Current onboarding checks and historical storage-only
 results are distinguished in [verification.md](verification.md).

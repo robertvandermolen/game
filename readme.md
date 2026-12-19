@@ -10,10 +10,12 @@ are outside this implementation.
 
 **Current onboarding status:** Apps Script deployment version 2 is live at the
 existing API URL. The complete Games tab was backed up before schema migration;
-all three issued codes and their record versions were preserved. Browser login
-and draft save/retrieval have passed against the upgraded backend. Final team
-creation and the published Pages flow are still being verified; see the
-[current rollout checks](docs/verification.md#onboarding-rollout-in-progress).
+all three issued codes and their record versions were preserved during migration.
+The published Pages flow passed login, draft persistence, final team creation,
+independent Incognito retrieval, failed-save retry, and instructor reset checks.
+All three codes are ready for fresh onboarding after private backups and the
+test-game reset. See the [recorded acceptance results](docs/verification.md#onboarding-rollout-acceptance)
+for the 105 offline checks, tested viewports, and browser limits.
 
 ## Onboarding and storage
 
