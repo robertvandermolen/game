@@ -3,17 +3,70 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'none'">
     <base href="/game/">
-    <meta name="description" content="An interactive sports management simulation is coming soon.">
+    <meta name="description" content="A private persistent storage proof of concept for fictional sports leagues.">
     <meta name="theme-color" content="#102b24">
-    <title>Sports Analytics — Coming Soon</title>
+    <title>Sports Analytics — Storage Proof of Concept</title>
     <link rel="stylesheet" href="./assets/styles.css">
   </head>
   <body>
     <main>
-      <p class="eyebrow">Sports management simulation</p>
-      <h1>Sports Analytics — Coming Soon</h1>
-      <p>A new way to explore the decisions behind the game.</p>
+      <header>
+        <p class="eyebrow">Sports Analytics</p>
+        <h1>Storage proof of concept</h1>
+        <p>Test a fictional league record across browsers and devices.</p>
+      </header>
+
+      <section class="panel" aria-labelledby="connection-heading">
+        <h2 id="connection-heading">Backend connection</h2>
+        <p id="connection">Loading configuration…</p>
+        <button id="check-connection" type="button" disabled>Check connection</button>
+      </section>
+
+      <p id="status" role="status" aria-live="polite">Loading…</p>
+
+      <form id="login-form" class="panel">
+        <h2>Retrieve your league</h2>
+        <label for="access-code">Access code</label>
+        <input id="access-code" type="password" autocomplete="off" autocapitalize="off"
+          spellcheck="false" minlength="43" maxlength="43" required disabled
+          aria-describedby="code-help">
+        <p id="code-help" class="help">Use the code supplied by your instructor. No Google sign-in is required.</p>
+        <button id="enter" type="submit" disabled>Retrieve record</button>
+      </form>
+
+      <section id="game" class="panel" aria-labelledby="record-heading" hidden>
+        <h2 id="record-heading">Your stored record</h2>
+        <dl>
+          <div><dt>Fictional league</dt><dd id="game-id"></dd></div>
+          <div><dt>Saved sport</dt><dd id="saved-sport"></dd></div>
+          <div><dt>Server version</dt><dd id="version"></dd></div>
+          <div><dt>Last server update</dt><dd id="updated-at"></dd></div>
+        </dl>
+        <label for="sport">Sport</label>
+        <select id="sport">
+          <option value="" disabled>Select a sport</option>
+          <option value="basketball">Basketball</option>
+          <option value="soccer">Soccer</option>
+          <option value="baseball">Baseball</option>
+          <option value="softball">Softball</option>
+          <option value="volleyball">Volleyball</option>
+        </select>
+        <p id="pending-note" class="help" hidden>A save is unresolved. Keep this page open to retry the same request. Reload reads the actual server record.</p>
+        <div class="actions">
+          <button id="save" type="button">Save selection</button>
+          <button id="retry" type="button" hidden>Retry same save</button>
+          <button id="refresh" class="secondary" type="button">Reload server record</button>
+          <button id="logout" class="secondary" type="button">Log out</button>
+        </div>
+      </section>
+      <footer>
+        <p>Access codes stay in this page's memory until logout. Records are stored in a private Google Sheet. This page never saves game records in browser storage.</p>
+      </footer>
+      <noscript>JavaScript is required to test persistent storage.</noscript>
     </main>
+    <script type="module" src="./assets/app.js"></script>
   </body>
 </html>

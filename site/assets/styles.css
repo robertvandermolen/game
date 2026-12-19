@@ -13,14 +13,12 @@ body {
   min-height: 100vh;
   min-height: 100svh;
   margin: 0;
-  display: grid;
-  place-items: center;
-  padding: 2rem;
+  padding: 3rem 1.25rem;
 }
 
 main {
-  width: min(100%, 48rem);
-  text-align: center;
+  width: min(100%, 44rem);
+  margin: 0 auto;
 }
 
 .eyebrow {
@@ -32,14 +30,68 @@ main {
 }
 
 h1 {
-  margin: 1.25rem 0;
-  font-size: clamp(2.25rem, 7vw, 4rem);
+  margin: 1rem 0;
+  font-size: clamp(2rem, 6vw, 3rem);
   line-height: 1.15;
   text-wrap: balance;
 }
 
 p {
   color: #c0d1c9;
-  font-size: 1.125rem;
+  font-size: 1rem;
   line-height: 1.6;
 }
+
+h2 { margin: 0 0 1rem; font-size: 1.25rem; }
+
+.panel {
+  border: 1px solid #3d5c50;
+  background: #17392e;
+  border-radius: 0.75rem;
+  padding: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+[hidden] { display: none !important; }
+
+label { display: block; margin-bottom: 0.5rem; font-weight: 600; }
+
+input, select {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.65rem;
+  border: 1px solid #688477;
+  border-radius: 0.35rem;
+  background: #102b24;
+  color: #f2f7f3;
+  font: inherit;
+}
+
+input { font-family: ui-monospace, monospace; }
+
+button {
+  min-height: 2.75rem;
+  padding: 0.6rem 1rem;
+  border: 1px solid #b9e6b0;
+  border-radius: 0.35rem;
+  background: #b9e6b0;
+  color: #102b24;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+button.secondary { background: transparent; color: #f2f7f3; border-color: #688477; }
+button:disabled, input:disabled, select:disabled { opacity: 0.55; cursor: default; }
+:focus-visible { outline: 3px solid #edcd78; outline-offset: 3px; }
+.help, footer p { font-size: 0.875rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.25rem; }
+dl { margin: 1rem 0 1.5rem; }
+dl div { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin: 0.5rem 0; }
+dt { width: 10rem; color: #c0d1c9; }
+dd { margin: 0; overflow-wrap: anywhere; }
+#status { min-height: 3rem; padding: 0.75rem; border-left: 3px solid #688477; }
+#status[data-kind="error"] { color: #ffd5b8; border-left-color: #ffd5b8; }
+#status[data-kind="success"] { color: #b9e6b0; border-left-color: #b9e6b0; }
+footer { margin-top: 2rem; }
