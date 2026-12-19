@@ -11,11 +11,10 @@ and loads assets relative to it. Only `site/` is published.
 Every push to `main` runs `.github/workflows/pages.yml` to deploy to GitHub
 Pages. You can also run it manually from the repository's Actions tab.
 
-Pages is enabled with GitHub Actions as the publishing source. Hosting for
-this private repository is included in the owner's existing GitHub Pro plan;
-no plan upgrade or additional hosting service is needed. The workflow uses a
-standard Ubuntu runner for Pages and retains its small deployment artifact
-for one day.
+Pages is enabled with GitHub Actions as the publishing source. This repository
+is public, so Pages hosting and the standard Ubuntu runner are free without
+a Pro subscription. The workflow retains its small deployment artifact for
+one day. No additional hosting service or custom domain is needed.
 
 If setup needs to be repeated:
 
