@@ -29,6 +29,7 @@ from storage_client import (
     SPORTS,
     TransportError,
     new_request,
+    validate_admin_token,
     validate_api_url,
     validate_code,
     validate_game_id,
@@ -118,7 +119,7 @@ def load_config(directory: Path) -> dict[str, str]:
     config = read_private_json(directory / "config.json")
     if not isinstance(config, dict) or set(config) != {"apiUrl", "adminToken"}:
         raise ConfigurationError("The private config must contain only apiUrl and adminToken.")
-    validate_code(config["adminToken"])
+    validate_admin_token(config["adminToken"])
     if not isinstance(config["apiUrl"], str):
         raise ConfigurationError("The API URL must be a string.")
     return config

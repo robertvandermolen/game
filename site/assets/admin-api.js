@@ -18,6 +18,15 @@ export function csvDocument(headers, rows) {
   return "\uFEFF" + [headers, ...rows].map(row => row.map(cell).join(",")).join("\r\n") + "\r\n";
 }
 export function accountTargets(accounts) { return accounts.map(account => ({ gameId: account.gameId, expectedVersion: account.accountVersion, expectedRecordVersion: account.recordVersion })); }
+export function chosenAccessCodes(text) {
+  if (typeof text !== "string") throw new ApiError("VALIDATION", "Enter one access code per line.");
+  const codes = text.split(/\r?\n/);
+  // Permit a final line break after pasted lists, without changing any code.
+  if (codes.at(-1) === "") codes.pop();
+  if (!codes.length || codes.length > 30 || codes.some(code => code.trim() !== code || !/^[A-Za-z][A-Za-z0-9_-]{11,63}$/.test(code))) throw new ApiError("VALIDATION", "Enter 1–30 codes, one per line. Each must contain 12–64 letters, numbers, hyphens or underscores, starting with a letter. Codes are case-sensitive.");
+  if (new Set(codes).size !== codes.length) throw new ApiError("VALIDATION", "Use a different access code for each account.");
+  return codes;
+}
 export function activityRequest(filters) {
   const result = Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== "" && value != null));
   const midnight = (day, next = false) => {

@@ -23,6 +23,17 @@ const ADMIN = 'Z'.repeat(43);
 const DEFAULT_DRAFT = { homeCity: '', nickname: '', primaryColor: '#0D2C6C', secondaryColor: '#61AEE1', logoId: 'mustangs' };
 let nextRequest = 1;
 
+test('student authentication accepts exact chosen codes and preserves legacy code formats without relaxing instructor keys', () => {
+  for (const code of ['Fixture-2027', 'F'.repeat(12), 'F'.repeat(64), '-'.repeat(43), '1'.repeat(43), '_'.repeat(43)]) {
+    const f = fixture(); f.initialize(); f.db.rows[0].codeHash = hash(code);
+    const read = f.send('student.get', { accessCode: code });
+    if (code.length < 12) { assert.equal(read.error.code, 'AUTH'); continue; }
+    assert.equal(read.ok, true); assert.equal(read.data.record.gameId, 'league-001');
+    assert.equal(f.send('student.get', { accessCode: code + '\n' }).error.code, 'AUTH');
+    assert.equal(f.send('admin.list', { adminToken: code }).error.code, 'AUTH');
+  }
+});
+
 function request(action, fields = {}, requestId) {
   const suffix = (nextRequest++).toString(16).padStart(12, '0');
   return { apiVersion: 1, action, requestId: requestId || `10000000-0000-4000-8000-${suffix}`, ...fields };

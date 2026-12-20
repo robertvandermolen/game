@@ -279,7 +279,8 @@ export function createSession(api) {
     get busy() { return busy; },
     login(code) {
       return exclusive(async () => {
-        if (!/^[A-Za-z0-9_-]{43}$/.test(code)) {
+        if (typeof code !== "string" || code !== code.trim() ||
+            !/^(?:[A-Za-z0-9_-]{43}|[A-Za-z][A-Za-z0-9_-]{11,63})$/.test(code)) {
           throw new ApiError("AUTH", "Enter the complete access code supplied by your instructor.");
         }
         const data = await api.send(api.makeRequest("student.login", { accessCode: code }));

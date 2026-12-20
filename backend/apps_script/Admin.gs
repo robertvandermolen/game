@@ -11,13 +11,13 @@ var AdminCore = (function () {
     { key: 'gameLog', label: 'Game log', defaultEnabled: false, available: true }
   ];
   var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed'];
-  var OPERATIONS = ['disable', 'reactivate', 'archive', 'restore', 'reset', 'regenerate', 'delete'];
+  var OPERATIONS = ['disable', 'reactivate', 'archive', 'restore', 'reset', 'regenerate', 'set-code', 'delete'];
   var FIELDS = {
     'admin.dashboard.overview': [],
     'admin.accounts.list': ['query', 'status', 'sport', 'batchId', 'sort', 'direction', 'limit', 'cursor'],
     'admin.accounts.detail': ['gameId'],
-    'admin.accounts.create': ['quantity', 'batchId', 'expectedAdminVersion'],
-    'admin.accounts.change': ['operation', 'targets', 'confirmation'],
+    'admin.accounts.create': ['quantity', 'batchId', 'expectedAdminVersion', 'accessCodes'],
+    'admin.accounts.change': ['operation', 'targets', 'confirmation', 'accessCode'],
     'admin.activity.list': ['gameId', 'eventType', 'sport', 'from', 'to', 'limit', 'cursor'],
     'admin.controls.get': [],
     'admin.controls.set': ['feature', 'enabled', 'targets', 'expectedFeatureVersion'],
@@ -251,6 +251,19 @@ var AdminCore = (function () {
       }
       return result;
     }
+    function chosenCodes(rows, values, count) {
+      if (!Array.isArray(values) || values.length !== count) fail('VALIDATION', 'Supply one chosen access code for each new account.');
+      var hashes = rows.map(function (row) { return row.codeHash; });
+      if (deps.adminTokenHash) hashes.push(deps.adminTokenHash);
+      return values.map(function (code) {
+        if (typeof code !== 'string' || code.trim() !== code || !/^[A-Za-z][A-Za-z0-9_-]{11,63}$/.test(code)) fail('VALIDATION', 'Use 12–64 characters, starting with a letter; use only letters, numbers, hyphens and underscores. Codes are case-sensitive.');
+        var hashed = deps.hash(code);
+        if (!HASH.test(hashed)) fail('UNAVAILABLE', 'The access-code hash could not be verified.');
+        if (hashes.indexOf(hashed) !== -1) fail('VALIDATION', 'An access code is already in use or reserved. Choose a different code for each account.');
+        hashes.push(hashed);
+        return { accessCode: code, codeHash: hashed };
+      });
+    }
     function newGameId(meta) {
       for (var number = 1; number <= MAX_ACCOUNTS; number++) {
         var id = 'league-' + String(number).padStart(3, '0');
@@ -259,13 +272,15 @@ var AdminCore = (function () {
       fail('CAPACITY', 'All 999 permanent account identifiers have been issued. Export archives before planning a capacity migration.');
     }
     function confirm(request, count) {
-      var required = request.operation === 'reset' ? 'RESET' : request.operation === 'regenerate' ? 'REGENERATE' : request.operation === 'delete' ? count > 1 ? 'DELETE ' + count : 'DELETE' : null;
+      var required = request.operation === 'reset' ? 'RESET' : request.operation === 'regenerate' ? 'REGENERATE' : request.operation === 'set-code' ? 'CHANGE CODE' : request.operation === 'delete' ? count > 1 ? 'DELETE ' + count : 'DELETE' : null;
       if (required && request.confirmation !== required) fail('CONFIRMATION_REQUIRED', 'Confirm ' + request.operation + ' for exactly ' + count + ' account(s).');
     }
     function bump(value) { if (!version(value) || value === Number.MAX_SAFE_INTEGER) fail('CAPACITY', 'This revision cannot be advanced.'); return value + 1; }
     function applyAccounts(request, rows, meta, features, at) {
       if (OPERATIONS.indexOf(request.operation) === -1) fail('VALIDATION', 'Choose a supported account operation.');
       var selected = targets(request, rows, meta);
+      if (request.operation === 'set-code' && (request.action !== 'admin.accounts.change' || selected.length !== 1)) fail('VALIDATION', 'Change a chosen code for one account at a time.');
+      if (request.operation !== 'set-code' && request.accessCode !== undefined) fail('VALIDATION', 'A chosen access code is only accepted when changing that code.');
       confirm(request, selected.length);
       selected.forEach(function (row) {
         var account = meta.accounts[row.gameId];
@@ -274,9 +289,9 @@ var AdminCore = (function () {
         if (request.operation === 'reactivate' && account.archivedAt) fail('VALIDATION', 'Restore archived accounts before reactivating them.');
         if (request.operation === 'restore' && !account.archivedAt) fail('VALIDATION', 'Only archived accounts can be restored.');
       });
-      var codes = request.operation === 'regenerate' ? issue(rows, selected.length) : [];
+      var codes = request.operation === 'set-code' ? chosenCodes(rows, [request.accessCode], 1) : request.operation === 'regenerate' ? issue(rows, selected.length) : [];
       var backup = null;
-      if (['reset', 'regenerate', 'delete'].indexOf(request.operation) !== -1 || (request.operation === 'archive' && selected.length > 1)) backup = snapshotBackup(request.operation, selected, meta, features);
+      if (['reset', 'regenerate', 'set-code', 'delete'].indexOf(request.operation) !== -1 || (request.operation === 'archive' && selected.length > 1)) backup = snapshotBackup(request.operation, selected, meta, features);
       var issued = [];
       selected.forEach(function (row, index) {
         var account = meta.accounts[row.gameId];
@@ -286,7 +301,7 @@ var AdminCore = (function () {
         if (request.operation === 'reactivate') { if (account.archivedAt) fail('VALIDATION', 'Restore archived accounts before reactivating them.'); row.enabled = true; }
         if (request.operation === 'archive') { if (!account.archivedAt) { account.archivedAt = at; account.enabledBeforeArchive = row.enabled; } row.enabled = false; }
         if (request.operation === 'restore') { if (!account.archivedAt) fail('VALIDATION', 'Only archived accounts can be restored.'); row.enabled = account.enabledBeforeArchive === true; account.archivedAt = null; account.enabledBeforeArchive = null; }
-        if (request.operation === 'regenerate') { row.codeHash = codes[index].codeHash; issued.push({ gameId: row.gameId, accessCode: codes[index].accessCode }); }
+        if (request.operation === 'regenerate' || request.operation === 'set-code') { row.codeHash = codes[index].codeHash; issued.push({ gameId: row.gameId, accessCode: codes[index].accessCode }); }
         if (request.operation === 'reset') {
           var state = deps.normalizeState(row.state);
           row.state = Object.assign({}, state, { sport: null, stage: 'sport-selection', organization: null, league: null,
@@ -336,7 +351,7 @@ var AdminCore = (function () {
         if (!Number.isSafeInteger(request.quantity) || request.quantity < 1 || request.quantity > MAX_BATCH || rows.length + request.quantity > MAX_ACCOUNTS) fail('VALIDATION', 'Create between 1 and 30 accounts within the 999-account limit.');
         var batchId = request.batchId || 'legacy', batch = meta.batches.filter(function (item) { return item.batchId === batchId; })[0];
         if (!batch) fail('VALIDATION', 'Select an existing semester batch.');
-        var generated = issue(rows, request.quantity);
+        var generated = request.accessCodes === undefined ? issue(rows, request.quantity) : chosenCodes(rows, request.accessCodes, request.quantity);
         generated.forEach(function (issued) {
           var id = newGameId(meta);
           rows.push({ gameId: id, codeHash: issued.codeHash, enabled: true, state: deps.normalizeState({ sport: null, version: 0, updatedAt: at, receipts: [] }) });

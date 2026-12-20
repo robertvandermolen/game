@@ -82,7 +82,8 @@ in this system. Generic backend source may be public; secrets and future
 hidden simulation data must remain private. Raw instructor backups are written
 to private local files and are not returned through student actions. Once team
 creation is confirmed, the server locks its sport and identity; only an explicit
-versioned instructor reset can reopen onboarding. See [instructor procedures](instructor.md).
+versioned instructor reset can reopen onboarding. Private instructor documentation
+is maintained under ignored `.local/docs/`.
 
 **Concurrent writes and failures.** Record reads and writes use a script
 lock. Saves require the expected record version, reject stale updates, and

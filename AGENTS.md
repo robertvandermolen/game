@@ -34,6 +34,12 @@ the approved runtime assets and the original supplied source/reference
 collections; source collections, static design mockups and reference images
 must remain outside publication and must not become separate playable apps.
 
+Keep instructor guides, dashboard operating procedures and instructor release
+records only under ignored `.local/docs/`. Never commit or publish those
+documents to GitHub or the Pages site. Public architecture, maintenance and
+verification documentation may state that private instructor documentation is
+maintained there, but must not link to or reproduce the private guides.
+
 The instructor dashboard belongs only at the existing live site's `/game/admin/`
 path. Never put a dashboard link in the student interface. Its source is public;
 every administrative read and write must independently authenticate and authorize

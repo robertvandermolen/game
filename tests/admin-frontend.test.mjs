@@ -3,7 +3,38 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { webcrypto } from "node:crypto";
 import vm from "node:vm";
-import { createAdminSession, ADMIN_URL, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "../site/assets/admin-api.js";
+import { createAdminSession, ADMIN_URL, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "../site/assets/admin-api.js";
+
+test("chosen code lists preserve case and CSV values and reject invalid or repeated entries", () => {
+  const codes = ["Fixture-Alpha2027", "Fixture-alpha2027", "F".repeat(64)];
+  assert.deepEqual(chosenAccessCodes(codes.join("\r\n") + "\r\n"), codes);
+  for (const invalid of ["", "TooShort", "1Invalid2027", "Fixture With Space", " Fixture-Alpha2027", "Fixture-Alpha2027\u2028", "F".repeat(65), "Fixture-Alpha2027\nFixture-Alpha2027", codes.join("\n") + "\n\n", Array(31).fill("Fixture-Alpha2027").join("\n")]) assert.throws(() => chosenAccessCodes(invalid), { code: "VALIDATION" });
+  const csv = csvDocument(["gameId", "accessCode"], codes.map((code, index) => ["league-00" + index, code]));
+  for (const code of codes) assert.ok(csv.includes('"' + code + '"'));
+});
+
+test("teacher dialogs send chosen creation and code replacement with exact revisions while keeping random issuance optional", async () => {
+  const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
+  const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
+  const calls = [], dialogs = [], fields = new Map();
+  const fakeDialog = { querySelector(selector) { if (!fields.has(selector)) fields.set(selector, { addEventListener() {} }); return fields.get(selector); } };
+  const fixtureAccount = { gameId: "league-001", accountVersion: 8, recordVersion: 42 };
+  const context = vm.createContext({ document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, ADMIN_URL, accountTargets, chosenAccessCodes, fakeDialog, dialogs, calls, fixtureAccount });
+  vm.runInContext(source.slice(0, bootstrap) + '\ndialogForm=(...args)=>{dialogs.push(args);return fakeDialog;};session={call:async(action,fields)=>{calls.push({action,fields});return {};}};loadSection=async()=>{};accounts=[fixtureAccount];adminVersion=7;globalThis.createFixture=()=>createAccounts();globalThis.changeFixture=()=>changeAccessCode(fixtureAccount.gameId);', context);
+  context.createFixture();
+  const create = dialogs[0], chosen = new Map([["codeMode", "chosen"], ["accessCodes", "Fixture-Alpha2027\nFixture-Beta2027"], ["batchId", ""]]);
+  assert.match(create[1], /value="chosen">Choose my own codes/); assert.match(create[1], /Generate random codes/);
+  create[4].validate(chosen); await create[3](chosen);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), { action: "admin.accounts.create", fields: { quantity: 2, accessCodes: ["Fixture-Alpha2027", "Fixture-Beta2027"], batchId: null, expectedAdminVersion: 7 } });
+  await create[3](new Map([["codeMode", "random"], ["quantity", "3"], ["batchId", ""]]));
+  assert.equal(calls[1].fields.quantity, 3); assert.equal(Object.hasOwn(calls[1].fields, "accessCodes"), false);
+  context.changeFixture();
+  const change = dialogs[1], form = new Map([["accessCode", "Fixture-Edited2027"], ["repeatCode", "Fixture-Edited2027"]]);
+  assert.equal(change[4].expected, "CHANGE CODE"); assert.ok(change[1].includes('pattern="[A-Za-z][A-Za-z0-9_\\-]{11,63}"'));
+  assert.throws(() => change[4].validate(new Map([["accessCode", "Fixture-Edited2027"], ["repeatCode", "Different-Code2027"]])), /do not match/);
+  change[4].validate(form); await change[3](form);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[2])), { action: "admin.accounts.change", fields: { operation: "set-code", targets: [{ gameId: "league-001", expectedVersion: 8, expectedRecordVersion: 42 }], accessCode: "Fixture-Edited2027", confirmation: "CHANGE CODE" } });
+});
 import { escapeText } from "../site/assets/athletic-type.js";
 import { createAssetLoader, renderLogo } from "../site/assets/branding.js";
 import { statValue, money, heightLabel, filterAndSortPlayers } from "../site/assets/management.js";

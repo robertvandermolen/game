@@ -6,7 +6,7 @@ Development uses the existing source and nonplayable automated tests. See
 The [live-only cleanup manifest](docs/live-only-cleanup.md) lists the removed
 playable copies and the source, assets, live credentials and backups preserved.
 
-**Current milestone: Instructor Dashboard.** The [instructor dashboard](https://robertvandermolen.github.io/game/admin/) manages anonymous accounts, semester batches, read-only league inspection, activity, feature controls and private backups. Google sign-in and expiring server-authorized sessions separate instructor access from student codes. See the [dashboard guide](docs/instructor-dashboard.md) for daily use and security details, and the [release verification](docs/instructor-dashboard-release.md) for deployment and test results.
+**Current milestone: Instructor Dashboard.** The [instructor dashboard](https://robertvandermolen.github.io/game/admin/) manages anonymous accounts, semester batches, read-only league inspection, activity, feature controls and private backups. Google sign-in and expiring server-authorized sessions separate instructor access from student codes. Private instructor documentation is maintained under ignored `.local/docs/`.
 
 **Existing game functionality is retained.** Persistent fictional
 leagues, team home, last-season roster statistics, player and recruit reports,
@@ -47,10 +47,10 @@ student. An instructor can reset one game while preserving its access code.
 
 The graphical dashboard handles daily instructor work without the terminal or
 Google Sheets. Python utilities remain available for maintenance, private backups,
-versioned changes and recovery. See the [maintenance instructor guide](docs/instructor.md) for
-commands and the backed-up migration procedure, [Google setup](docs/google-setup.md)
-for account configuration, and the [architecture assessment](docs/architecture.md)
-for service constraints.
+versioned changes and recovery. Private instructor documentation is maintained
+under ignored `.local/docs/`. See [Google setup](docs/google-setup.md) for account
+configuration and the [architecture assessment](docs/architecture.md) for service
+constraints.
 
 ## Modular layout
 
@@ -68,8 +68,8 @@ for service constraints.
 | `tools/` | Python instructor management of the existing live Google backend |
 | `tests/` | Offline backend, frontend, and Python checks with fictional fixtures |
 | `mockups/`, `SM400-Assets/` | Design references and supplied asset originals/manifest |
-| `docs/` | Setup, instructor procedures, architecture, and verification records |
-| `.local/` | Ignored private credentials, issued live codes, backups, deployment source bundles and retry journals |
+| `docs/` | Public setup, maintenance, architecture and verification records |
+| `.local/` | Ignored private instructor documentation under `docs/`, credentials, issued live codes, backups, deployment source bundles and retry journals |
 
 Only `site/` is deployed by Pages. The approved portrait runtime belongs in the
 public frontend; source packages, references, review-only portraits, and local

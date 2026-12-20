@@ -11,6 +11,14 @@ const { ApiError, createApi, createSession, validateRecord } = await import(
 );
 const endpoint = "https://script.google.com/macros/s/test-deployment/exec";
 const code = "A".repeat(43); // Non-production fixture only.
+const customCode12 = "AbCd_1234-xY";
+const customCode64 = "Z" + "aB0_-".repeat(12) + "9xY";
+const acceptedCodes = [customCode12, customCode64, code, "7".repeat(43), "-" + "a".repeat(42), "_" + "a".repeat(42)];
+const malformedCodes = [
+  "", "A".repeat(11), "A".repeat(65), "1".repeat(12), "_" + "a".repeat(11), "-" + "a".repeat(11),
+  "AbCd.1234-xY", "AbCd 1234-xY", "ÉbCd_1234-xY", " " + customCode12, customCode12 + " ",
+  customCode12 + "\n", code + "\r\n", null, 123456789012, [customCode12], new String(customCode12),
+];
 const fixture = (version = 0, sport = null) => ({
   gameId: "league-001", sport, version, updatedAt: "2026-12-19T18:00:00.000Z",
 });
@@ -62,6 +70,105 @@ test("server rejections remain visible rather than becoming successful saves", a
     }) };
   } });
   await assert.rejects(api.send(api.makeRequest("student.get", { accessCode: code })), { code: "AUTH" });
+});
+
+test("student login accepts both custom boundaries and all existing generated-code prefixes literally", async () => {
+  for (const accessCode of acceptedCodes) {
+    const seen = [];
+    const session = createSession({
+      makeRequest: (action, fields) => ({ action, ...fields }),
+      send: async request => { seen.push(request); return { record: fixture() }; },
+    });
+    await session.login(accessCode);
+    await session.refresh();
+    assert.deepEqual(seen, [
+      { action: "student.login", accessCode }, { action: "student.get", accessCode },
+    ]);
+  }
+});
+
+test("malformed student codes fail before transport and valid codes remain case-sensitive", async () => {
+  const seen = [];
+  const session = createSession({
+    makeRequest: (action, fields) => ({ action, ...fields }),
+    send: async request => {
+      seen.push(request);
+      if (request.accessCode !== customCode12) throw new ApiError("AUTH", "Invalid access code.");
+      return { record: fixture() };
+    },
+  });
+  for (const malformed of malformedCodes) await assert.rejects(session.login(malformed), { code: "AUTH" });
+  assert.deepEqual(seen, []);
+  await assert.rejects(session.login(customCode12.toLowerCase()), { code: "AUTH" });
+  assert.equal(seen[0].accessCode, customCode12.toLowerCase());
+  assert.equal(session.record, null);
+  await session.login(customCode12);
+  assert.equal(seen[1].accessCode, customCode12);
+});
+
+test("custom student credentials stay in memory and a new session cannot recover them from browser storage", async () => {
+  const descriptors = new Map(["localStorage", "sessionStorage", "window"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  const unavailableStorage = () => { throw Error("Browser storage must not be touched"); };
+  const browser = Object.defineProperties({}, {
+    localStorage: { get: unavailableStorage }, sessionStorage: { get: unavailableStorage },
+  });
+  try {
+    for (const key of ["localStorage", "sessionStorage"]) Object.defineProperty(globalThis, key, { configurable: true, get: unavailableStorage });
+    Object.defineProperty(globalThis, "window", { configurable: true, value: browser });
+    const requests = [];
+    const api = {
+      makeRequest: (action, fields) => ({ action, ...fields }),
+      send: async request => { requests.push(request); return { record: fixture() }; },
+    };
+    const session = createSession(api);
+    await session.login(customCode64);
+    await session.refresh();
+    session.logout();
+    await Promise.resolve();
+    assert.equal(session.record, null);
+    await assert.rejects(session.refresh(), { code: "AUTH" });
+    await assert.rejects(createSession(api).refresh(), { code: "AUTH" });
+    assert.deepEqual(requests.map(request => request.action), ["student.login", "student.get", "student.logout"]);
+    assert.ok(requests.every(request => request.accessCode === customCode64));
+  } finally {
+    for (const [key, descriptor] of descriptors) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  }
+});
+
+test("the actual welcome form accepts the same code formats and submits the exact entered case", async () => {
+  const appSource = await readFile(new URL("../site/assets/app.js", import.meta.url), "utf8");
+  const welcomeSource = appSource.slice(appSource.indexOf("function showWelcome("), appSource.indexOf("function showCanonicalGameLink("));
+  const elements = new Map();
+  const element = () => ({ value: "", disabled: false, textContent: "", listeners: {}, addEventListener(event, handler) { this.listeners[event] = handler; }, querySelector: () => ({ textContent: "" }) });
+  const root = {};
+  Object.defineProperty(root, "innerHTML", { set(markup) {
+    this.markup = markup;
+    for (const [, id] of markup.matchAll(/\bid="([^"]+)"/g)) elements.set(id, element());
+  } });
+  const submitted = [];
+  vm.runInNewContext(welcomeSource + "\nshowWelcome();", {
+    root, view: "", document: { body: { dataset: {} } }, window: { scrollTo() {} },
+    $: id => elements.get(id), athleticText: text => text, esc: text => text, arrow: "", api: {},
+    session: { busy: false, login: async code => submitted.push(code) }, adoptRecord() {}, showSavedStage() {},
+  });
+  const input = root.markup.match(/<input\b[^>]*id="access-code"[^>]*>/)[0];
+  const minimum = Number(input.match(/\bminlength="(\d+)"/)[1]);
+  const maximum = Number(input.match(/\bmaxlength="(\d+)"/)[1]);
+  const pattern = new RegExp("^(?:" + input.match(/\bpattern="([^"]+)"/)[1] + ")$", "v");
+  assert.equal(minimum, 12);
+  assert.equal(maximum, 64);
+  const valid = value => typeof value === "string" && value.length >= minimum && value.length <= maximum && value === value.trim() && pattern.test(value);
+  for (const value of acceptedCodes) assert.equal(valid(value), true);
+  for (const value of malformedCodes) assert.equal(valid(value), false);
+  for (const value of [customCode12, customCode64, " " + customCode12 + " "]) {
+    elements.get("access-code").value = value;
+    await elements.get("login-form").listeners.submit({ preventDefault() {} });
+    assert.equal(elements.get("access-code").value, "");
+  }
+  assert.deepEqual(submitted, [customCode12, customCode64, " " + customCode12 + " "], "The handler must leave rejection of whitespace to validation without changing the entered credential");
 });
 
 test("a lost save response preserves its exact payload and version for an idempotent retry", async () => {

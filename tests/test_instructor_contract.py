@@ -108,6 +108,19 @@ class PythonAppsScriptContractTests(unittest.TestCase):
             config = instructor.load_config(directory)
             with (directory / "access-codes.csv").open(newline="") as stream:
                 issued = list(csv.DictReader(stream))
+            # Exercise the same private mapping and hash-only setup protocol with
+            # the minimum and maximum custom-code lengths. The third generated
+            # code remains unchanged as an existing-client compatibility check.
+            issued[0]["accessCode"] = "AbCd_1234-xY"
+            issued[1]["accessCode"] = "Z" + "aB0_-" * 12 + "9xY"
+            with (directory / "access-codes.csv").open("w", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=instructor.CODE_FIELDS)
+                writer.writeheader()
+                writer.writerows(issued)
+            initial = json.loads((directory / "initial-records.json").read_text())
+            for record, row in zip(initial, issued):
+                record["codeHash"] = hashlib.sha256(row["accessCode"].encode()).hexdigest()
+            instructor.write_json(directory / "initial-records.json", initial)
             process = subprocess.Popen(
                 [NODE, "-e", RUNNER, str(ROOT / "backend/apps_script/Core.gs")],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -129,6 +142,10 @@ class PythonAppsScriptContractTests(unittest.TestCase):
                 self.assertIn("Still required", messages[-1])
                 records = instructor.list_records(client, config["adminToken"])
                 self.assertEqual(len(records), 3)
+                self.assertEqual(instructor.student_record(client, issued[2]["accessCode"])["gameId"], "league-003")
+                with self.assertRaises(storage_client.ApiError) as wrong_case:
+                    instructor.student_record(client, issued[0]["accessCode"].lower())
+                self.assertEqual(wrong_case.exception.code, "AUTH")
                 self.assertEqual(records[0]["sport"], "volleyball")
                 self.assertIsNone(records[1]["sport"])
                 # A later initialization must preserve the updated state.

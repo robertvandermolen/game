@@ -78,7 +78,8 @@ request. Git history was not rewritten.
 | `tools/instructor.py`, `tools/storage_client.py` | Live instructor management and save tooling |
 | `tests/` excluding the two removed server-specific files | Useful nonplayable unit tests, mocked API checks and fictional fixtures |
 | `docs/architecture.md`, `docs/verification.md`, `docs/recruiting-release.md` | Architecture and historical live acceptance evidence |
-| `docs/google-setup.md`, `docs/onboarding-storage.md`, `docs/instructor.md`, `docs/recruiting-upgrade.md` | Existing Google setup, instructor, backup, migration and rollback instructions |
+| `docs/google-setup.md`, `docs/onboarding-storage.md`, `docs/recruiting-upgrade.md` | Existing public Google setup, storage, backup, migration and rollback documentation |
+| `.local/docs/` | Private instructor guides, dashboard procedures and instructor release records, retained under an ignored path |
 | `docs/assets.md`, `docs/league-configuration.md` | Asset and sport-configuration documentation |
 | `SM400-Assets/`, `SM400-Portraits-v3/`, `mockups/` and original resource files | Supplied assets, source collections and static design/reference material, kept outside publication |
 | Private instructor configuration and existing backups | Existing live credentials, recovery evidence and archives |

@@ -1,9 +1,9 @@
 # Recruiting upgrade, backup and rollback
 
-This records the earlier recruiting rollout. For the current instructor-enabled
-backend, also follow [the dashboard guide](instructor-dashboard.md). Keep all six
-source modules and the current Apps Script manifest, including the external-request
-scope used solely for Google sign-in token exchange.
+This records the earlier recruiting rollout. Private instructor documentation
+for the current instructor-enabled backend is maintained under ignored
+`.local/docs/`. Keep all six source modules and the current Apps Script manifest,
+including the external-request scope used solely for Google sign-in token exchange.
 
 The first recruiting round was upgraded to save schema 3 on 2026-12-19,
 following the procedure below. Apps Script deployment version 4 also moves

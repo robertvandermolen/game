@@ -7,10 +7,9 @@ service-account key, or Google credentials in GitHub are needed.
 Apps Script deployment version 6 at its existing URL, with the instructor
 dashboard added after a full private Games backup. Save schema remains 3;
 all three existing issued codes and records are preserved. Do not repeat setup
-or replace these codes. Use the [dashboard guide](instructor-dashboard.md) for
-normal graphical administration and the [maintenance guide](instructor.md) for
-private snapshots, individual resets, and retries. The steps below describe a
-new installation, not a requirement to recreate the working one.
+or replace these codes. Private instructor documentation is maintained under
+ignored `.local/docs/`. The steps below describe a new installation, not a
+requirement to recreate the working one.
 
 The published recruiting flow has passed Chrome creation, persistence,
 filtering, sorting, signing, cross-session retrieval, instructor-lock and reset
@@ -195,7 +194,8 @@ The existing deployment stores all six modules concatenated in `Code.gs`:
 keeps them separate for testing and maintenance. Replace the whole combined file
 with the current source-only private bundle; preserve the current manifest,
 Script Properties, project and deployment URL. Do not omit the instructor modules
-or append duplicate definitions. See the [dashboard guide](instructor-dashboard.md).
+or append duplicate definitions. Private instructor documentation is maintained
+under ignored `.local/docs/`.
 
 After changing Apps Script code, choose **Deploy → Manage deployments → Edit
 (pencil) → Version: New version → Deploy** on the existing deployment. This

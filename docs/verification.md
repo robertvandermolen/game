@@ -26,7 +26,8 @@ handling using temporary fictional fixtures. They do not prove Google behavior.
 
 ## Safe live inspection
 
-After updating the existing backend using the [instructor migration procedure](instructor.md#migrate-existing-saves-with-a-private-backup):
+After updating the existing backend using the private instructor migration
+procedure maintained under ignored `.local/docs/`:
 
 ```bash
 python3 tools/instructor.py health
@@ -76,7 +77,8 @@ Pages workflow succeeds; a locally served frontend is not published-site proof.
 10. With instructor permissions, attempt a sport-only update to a created test
     team; it must receive `FINALIZED`. Back up and deliberately test a versioned
     reset of that test game. The same issued code must return to sport selection,
-    with other games unchanged. See [reset commands](instructor.md#reset-one-game).
+    with other games unchanged. Private instructor documentation is maintained
+    under ignored `.local/docs/`.
 11. Check keyboard/focus navigation, narrow/mobile layout, each logo's color
     preview, and sport-specific jerseys. Record actual browser/device results;
     include Safari/Firefox and a second physical device where available.

@@ -12,6 +12,7 @@ var SportsStorage = (function () {
   var LOGOS = ['foxes', 'comets', 'summit', 'tempest', 'wings', 'breakers', 'royals', 'pilots', 'mustangs', 'anchors', 'guardians', 'inferno'];
   var BRANDING_FIELDS = ['homeCity', 'nickname', 'primaryColor', 'secondaryColor', 'logoId'];
   var TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+  var STUDENT_CODE_PATTERN = /^(?:[A-Za-z0-9_-]{43}|[A-Za-z][A-Za-z0-9_-]{11,63})$/;
   var HASH_PATTERN = /^[0-9a-f]{64}$/;
   var GAME_PATTERN = /^league-[0-9]{3}$/;
   var UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -311,7 +312,7 @@ var SportsStorage = (function () {
     }
 
     function studentRow(rows, token) {
-      if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) {
+      if (typeof token !== 'string' || token.trim() !== token || !STUDENT_CODE_PATTERN.test(token)) {
         fail('AUTH', 'Access could not be verified.', false);
       }
       var hash = dependencies.hash(token);
