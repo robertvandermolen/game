@@ -4,10 +4,11 @@ Use your free personal Gmail account. No payment, billing account,
 service-account key, or Google credentials in GitHub are needed.
 
 **Existing installation:** the current backend has already been upgraded to
-Apps Script deployment version 4 at its existing URL, after a full private
-Games backup and additive schema-3 migration. All three issued access codes
-were preserved. Do not repeat setup or replace these codes.
-Use the [instructor guide](instructor.md) for later backed-up migrations,
+Apps Script deployment version 5 at its existing URL, with the instructor
+dashboard added after a full private Games backup. Save schema remains 3;
+all three existing issued codes and records are preserved. Do not repeat setup
+or replace these codes. Use the [dashboard guide](instructor-dashboard.md) for
+normal graphical administration and the [maintenance guide](instructor.md) for
 private snapshots, individual resets, and retries. The steps below describe a
 new installation, not a requirement to recreate the working one.
 
@@ -62,8 +63,11 @@ The examples below use the default `.local/` directory.
    **Sports Analytics Storage API**.
 2. Replace the default `Code.gs` with all of
    [`backend/apps_script/Code.gs`](../backend/apps_script/Code.gs).
-3. Choose **+ → Script**, name it `Core`, and paste all of
-   [`backend/apps_script/Core.gs`](../backend/apps_script/Core.gs).
+3. Add separate script files for `League`, `Core`, `Admin`, `Auth`, and
+   `InstructorAdapter`, copying the corresponding `.gs` files from
+   [`backend/apps_script/`](../backend/apps_script/). Keep each global definition
+   only once. The existing live installation instead uses one combined file
+   containing all six modules; preserve that layout when maintaining it.
 4. In **Project Settings** (gear), enable **Show appsscript.json manifest
    file in editor**. In the editor, replace `appsscript.json` with
    [`backend/apps_script/appsscript.json`](../backend/apps_script/appsscript.json).
@@ -78,8 +82,9 @@ The examples below use the default `.local/` directory.
 
 6. Select `setupStorage` from the editor's function menu and click **Run**.
 7. Review and grant spreadsheet access for your own script using your personal
-   account. The manifest requests Sheets access, not Gmail or student identity
-   access. If Google blocks authorization, stop and report the exact message.
+   account. The manifest requests the existing Sheets access and an external HTTPS
+   connection for Google instructor sign-in token exchange. It requests no Gmail
+   access or student identity access. If Google blocks authorization, stop and report the exact message.
    Keep the Sheet restricted.
 8. Verify the Sheet now contains a **Games** tab with headers `game_id`,
    `access_code_hash`, `enabled`, and `state_json`.
@@ -185,22 +190,22 @@ lost updates.
 
 ## Updating and revoking access
 
-The browser-assisted deployment created on 2026-12-19 stores the two source
-modules concatenated in `Code.gs` (Core first, adapter second). The repository
-keeps them separate for testing and maintenance. When updating that deployment,
-replace the whole combined file, or convert it to the two-file layout in step
-3 by replacing Code with the adapter and adding Core. Do not append duplicate
-copies of the modules.
+The existing deployment stores all six modules concatenated in `Code.gs`:
+`League`, `Core`, `Admin`, `Auth`, `InstructorAdapter`, then `Code`. The repository
+keeps them separate for testing and maintenance. Replace the whole combined file
+with the current source-only private bundle; preserve the current manifest,
+Script Properties, project and deployment URL. Do not omit the instructor modules
+or append duplicate definitions. See the [dashboard guide](instructor-dashboard.md).
 
 After changing Apps Script code, choose **Deploy → Manage deployments → Edit
 (pencil) → Version: New version → Deploy** on the existing deployment. This
 retains its `/exec` URL. Editing source alone does not update a versioned app.
 
-To revoke a student code temporarily, pause classroom activity and set that
-league's **enabled** cell to the boolean `FALSE` in the private Sheet. Normal
-instructor state changes go through Python; do not edit `state_json` manually.
-Request a credential-rotation workflow before replacing issued codes. Logout
-clears a browser session but does not revoke a shared bearer code.
+Use the dashboard to disable/reactivate accounts, archive semesters, regenerate
+codes, or reset selected accounts with confirmation. These actions validate both
+account and game revisions and preserve private backups where required. Avoid
+manual Sheet edits. Logout clears a browser session; it does not revoke the
+account's bearer code. Existing Python tools remain maintenance utilities.
 
 To revoke instructor access, generate a new independent local token and update
 both its private local value and `ADMIN_TOKEN_HASH` in Script Properties. Never

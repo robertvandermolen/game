@@ -1,0 +1,229 @@
+/* Private Sheets persistence for the instructor service. Always under the SAME
+ * script lock as student storage, including readiness checks and journal redo. */
+function instructorInfrastructure_(dependencies, initialProperties) {
+  var repository = dependencies.repository;
+  var properties = PropertiesService.getScriptProperties();
+  var memoMeta;
+  var chunkSize = 35000;
+  function assertLocked() {
+    if (!dependencies.lock.hasLock()) throw new Error('Instructor storage requires the script lock.');
+  }
+  function book() { assertLocked(); return repository.getBook(); }
+  function jsonSheet(name, create) {
+    var target = book().getSheetByName(name);
+    if (!target && create) {
+      target = book().insertSheet(name);
+      // Snapshot tabs contain two text columns, not a default 26,000-cell grid.
+      if (target.getMaxColumns() > 2) target.deleteColumns(3, target.getMaxColumns() - 2);
+      if (target.getMaxRows() > 20) target.deleteRows(21, target.getMaxRows() - 20);
+    }
+    return target;
+  }
+  function readJson(name) {
+    var target = jsonSheet(name, false);
+    if (!target || target.getLastRow() < 2) return null;
+    var values = target.getRange(1, 1, target.getLastRow(), 2).getValues();
+    if (values[0][0] !== 'private-json-v1') throw new Error('Private storage header is invalid.');
+    var manifest = JSON.parse(values[0][1]);
+    if (!Number.isSafeInteger(manifest.chunks) || manifest.chunks < 1 || manifest.chunks > 5000 || values.length < manifest.chunks + 1) throw new Error('Private storage is incomplete.');
+    var text = values.slice(1, manifest.chunks + 1).map(function (row, index) {
+      if (row[0] !== String(index)) throw new Error('Private storage chunk order is invalid.');
+      return row[1];
+    }).join('');
+    if (hashToken_(text) !== manifest.hash) throw new Error('Private storage checksum is invalid.');
+    return JSON.parse(text);
+  }
+  function writeJson(name, value) {
+    var target = jsonSheet(name, true);
+    var text = JSON.stringify(value);
+    var chunks = [];
+    for (var offset = 0; offset < text.length;) {
+      var end = Math.min(offset + chunkSize, text.length);
+      var last = text.charCodeAt(end - 1);
+      // Keep a Unicode surrogate pair together when Sheets stores each chunk.
+      if (end < text.length && last >= 0xd800 && last <= 0xdbff) end--;
+      chunks.push(text.slice(offset, end)); offset = end;
+    }
+    var cells = [['private-json-v1', JSON.stringify({ chunks: chunks.length, hash: hashToken_(text) })]];
+    chunks.forEach(function (chunk, index) { cells.push([String(index), chunk]); });
+    var count = Math.max(cells.length, target.getLastRow());
+    while (cells.length < count) cells.push(['', '']);
+    if (target.getMaxRows() < count) target.insertRowsAfter(target.getMaxRows(), count - target.getMaxRows());
+    // One setValues call includes manifest, payload, and clearing old chunks.
+    target.getRange(1, 1, count, 2).setNumberFormat('@').setValues(cells);
+  }
+  function readMeta() {
+    if (memoMeta === undefined) memoMeta = readJson('_InstructorState');
+    return memoMeta == null ? null : JSON.parse(JSON.stringify(memoMeta));
+  }
+  function gamesImage(rows) {
+    var target = book().getSheetByName(STORAGE_SHEET_NAME_);
+    var width = Math.max(4, target.getLastColumn());
+    var oldCount = Math.max(0, target.getLastRow() - 1);
+    var old = oldCount ? target.getRange(2, 1, oldCount, width).getValues() : [];
+    var formulas = oldCount ? target.getRange(2, 1, oldCount, width).getFormulas() : [];
+    var extras = Object.create(null);
+    old.forEach(function (cells, index) {
+      extras[cells[0]] = cells.map(function (cell, column) { return formulas[index][column] || cell; }).slice(4);
+    });
+    return { width: width, headers: target.getRange(1, 1, 1, width).getValues()[0], previousCount: oldCount, values: rows.map(function (row) {
+      var cells = [row.gameId, row.codeHash, row.enabled, JSON.stringify(row.state)];
+      var tail = extras[row.gameId] || [];
+      while (tail.length < width - 4) tail.push('');
+      return cells.concat(tail);
+    }) };
+  }
+  function applyPlan(plan) {
+    if (!plan || plan.complete === true) return;
+    if (plan.schemaVersion !== 1 || !plan.image || !Array.isArray(plan.image.values)) throw new Error('Instructor recovery journal is invalid.');
+    var target = book().getSheetByName(STORAGE_SHEET_NAME_);
+    var count = Math.max(plan.image.values.length, plan.image.previousCount);
+    var values = plan.image.values.slice();
+    while (values.length < count) values.push(Array(plan.image.width).fill(''));
+    if (target.getMaxRows() < count + 1) target.insertRowsAfter(target.getMaxRows(), count + 1 - target.getMaxRows());
+    if (count) target.getRange(2, 1, count, plan.image.width).setValues(values);
+    writeJson('_InstructorState', plan.nextMeta);
+    if (plan.nextFeatureState) dependencies.writeFeatureState(plan.nextFeatureState);
+    SpreadsheetApp.flush();
+    // Re-reading under the held lock also verifies the committed manifest.
+    var verified = repository.readAll();
+    if (verified.length !== plan.image.values.length || verified.some(function (row, index) {
+      var cells = plan.image.values[index];
+      return row.gameId !== cells[0] || row.codeHash !== cells[1] || row.enabled !== cells[2] || JSON.stringify(row.state) !== cells[3];
+    })) throw new Error('Instructor transaction verification failed.');
+    if (JSON.stringify(readJson('_InstructorState')) !== JSON.stringify(plan.nextMeta)) throw new Error('Instructor metadata verification failed.');
+    writeJson('_InstructorJournal', { complete: true, requestId: plan.requestId });
+    SpreadsheetApp.flush();
+    memoMeta = JSON.parse(JSON.stringify(plan.nextMeta));
+  }
+  function recover() {
+    var plan = readJson('_InstructorJournal');
+    if (plan && plan.complete !== true) applyPlan(plan);
+  }
+  function commit(plan) {
+    assertLocked();
+    var persisted = { schemaVersion: 1, requestId: plan.requestId, image: gamesImage(plan.rows), nextMeta: plan.nextMeta,
+      nextFeatureState: plan.nextFeatureState || null };
+    // All business validation precedes this durable redo journal. A failed
+    // response is retried with the same request ID; redo completes BEFORE reads.
+    writeJson('_InstructorJournal', persisted);
+    SpreadsheetApp.flush();
+    applyPlan(persisted);
+  }
+  function backup(reason, options) {
+    var rows = repository.readAll();
+    var now = dependencies.now();
+    var id = 'backup-' + Utilities.getUuid().toLowerCase();
+    var sheetName = '_Backup_' + now.replace(/[^0-9]/g, '').slice(0, 14) + '_' + id.slice(-8);
+    var snapshot = { format: 'sm400-private-backup-v1', exportedAt: now, reason: reason,
+      saveSchemaVersion: 3, rows: rows.map(function (row) {
+        return { gameId: row.gameId, codeHash: row.codeHash, enabled: row.enabled, state: row.state };
+      }), adminMeta: readMeta(), featureState: dependencies.readFeatureState(),
+      gamesImage: gamesImage(rows) };
+    writeJson(sheetName, snapshot);
+    SpreadsheetApp.flush();
+    if (JSON.stringify(readJson(sheetName)) !== JSON.stringify(snapshot)) throw new Error('Private backup verification failed.');
+    var index = readJson('_InstructorBackups') || [];
+    var entry = { id: id, createdAt: now, reason: String(reason).slice(0, 100), accountCount: rows.length, sheetName: sheetName };
+    index.push(entry);
+    writeJson('_InstructorBackups', index);
+    SpreadsheetApp.flush();
+    return { id: id, createdAt: now, reason: entry.reason, accountCount: rows.length };
+  }
+  function listBackups() {
+    return (readJson('_InstructorBackups') || []).map(function (entry) {
+      return { id: entry.id, createdAt: entry.createdAt, reason: entry.reason, accountCount: entry.accountCount };
+    }).reverse();
+  }
+  function downloadBackup(id) {
+    var entry = (readJson('_InstructorBackups') || []).filter(function (item) { return item.id === id; })[0];
+    if (!entry) SportsStorage.fail('VALIDATION', 'The private backup was not found.', false);
+    return readJson(entry.sheetName);
+  }
+  function newToken() {
+    // Two independently generated UUIDs provide more than 240 random bits.
+    var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
+      Utilities.getUuid() + Utilities.getUuid(), Utilities.Charset.UTF_8);
+    return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, '');
+  }
+  var admin = AdminCore.createService({
+    now: dependencies.now, newId: dependencies.newId, newToken: newToken, hash: dependencies.hash,
+    normalizeState: SportsStorage.normalizeState, projectRecord: SportsStorage.publicRecord,
+    readAdminMeta: readMeta, commitAdminTransaction: commit, backup: backup,
+    listBackups: listBackups, downloadBackup: downloadBackup,
+    readFeatureState: dependencies.readFeatureState, writeFeatureState: dependencies.writeFeatureState,
+    fail: SportsStorage.fail, adminTokenHash: dependencies.adminTokenHash
+  });
+  var auth = InstructorAuth.createService({
+    config: { clientId: initialProperties.GOOGLE_OAUTH_CLIENT_ID, clientSecret: initialProperties.GOOGLE_OAUTH_CLIENT_SECRET,
+      redirectUri: 'https://robertvandermolen.github.io/game/admin/', allowedEmail: initialProperties.GOOGLE_ADMIN_EMAIL,
+      allowedSub: initialProperties.GOOGLE_ADMIN_SUB, adminTokenHash: initialProperties.ADMIN_TOKEN_HASH,
+      googleSetupDone: initialProperties.GOOGLE_OAUTH_SETUP_DONE === 'true' },
+    hash: dependencies.hash, newToken: newToken, now: dependencies.now,
+    readState: function () { var raw = properties.getProperty('INSTRUCTOR_AUTH_STATE'); return raw ? JSON.parse(raw) : null; },
+    writeState: function (state) {
+      var text = JSON.stringify(state);
+      if (Utilities.newBlob(text).getBytes().length > 8500) throw new Error('Instructor session capacity reached.');
+      properties.setProperty('INSTRUCTOR_AUTH_STATE', text);
+    },
+    isStudentCodeHash: function (hash) { return repository.readAll().some(function (row) { return row.codeHash === hash; }); },
+    lock: { tryLock: function () { assertLocked(); return true; }, releaseLock: function () {} },
+    flush: function () {}, throttle: dependencies.throttle,
+    pinSubject: function (sub) { properties.setProperty('GOOGLE_ADMIN_SUB', sub); },
+    configureGoogle: function (input) {
+      if (properties.getProperty('GOOGLE_OAUTH_SETUP_DONE') === 'true' ||
+          properties.getProperty('GOOGLE_OAUTH_CLIENT_ID')) return false;
+      properties.setProperties({ GOOGLE_OAUTH_CLIENT_ID: input.clientId, GOOGLE_OAUTH_CLIENT_SECRET: input.clientSecret,
+        GOOGLE_ADMIN_EMAIL: input.ownerEmail, GOOGLE_OAUTH_SETUP_DONE: 'true' });
+      return true;
+    },
+    recordAuthEvent: function (event) {
+      var rows = repository.readAll();
+      var meta = AdminCore.normalizeMeta(readMeta(), rows, event.at);
+      if (meta.audit.some(function (item) { return item.eventId === event.requestId + ':' + event.type; })) return;
+      meta.audit.push({ eventId: event.requestId + ':' + event.type, requestId: event.requestId,
+        at: event.at, type: event.type, gameId: null, sport: null, actor: 'instructor', details: { method: event.method } });
+      if (meta.audit.length > AdminCore.auditRetention) {
+        var removed = meta.audit.splice(0, meta.audit.length - AdminCore.auditRetention);
+        meta.activityDroppedBefore = removed[removed.length - 1].at;
+      }
+      commit({ requestId: event.requestId, rows: rows, nextMeta: meta });
+    },
+    exchangeCode: function (input) {
+      var response = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
+        method: 'post', contentType: 'application/x-www-form-urlencoded', followRedirects: false,
+        validateHttpsCertificates: true, muteHttpExceptions: true,
+        payload: { code: input.code, client_id: input.clientId, client_secret: input.clientSecret,
+          redirect_uri: input.redirectUri, code_verifier: input.codeVerifier, grant_type: 'authorization_code' }
+      });
+      if (response.getResponseCode() !== 200) throw new Error('Google sign-in could not be completed.');
+      return JSON.parse(response.getContentText());
+    }
+  });
+  dependencies.recover = recover;
+  dependencies.effectiveFeatures = function (row, globalFeatures) {
+    return AdminCore.effectiveFeatures(readMeta(), row.gameId, globalFeatures);
+  };
+  dependencies.handleDashboard = function (request, rows) {
+    if (request.action.indexOf('admin.auth.') === 0) {
+      var result = auth.handle(request);
+      if (!result.ok) SportsStorage.fail(result.error.code, result.error.message, result.error.retryable);
+      return result.data;
+    }
+    var actor;
+    try { actor = auth.authenticate(request.sessionToken); }
+    catch (error) {
+      if (InstructorAuth.isKnownError(error)) SportsStorage.fail(error.authCode, error.message, error.retryable);
+      throw error;
+    }
+    return admin.handle(request, rows, { authorized: true, subjectHash: dependencies.hash(actor.actorId), actor: actor });
+  };
+  dependencies.recordStudentActivity = function (row, request, rows, nextState) {
+    var updatedRows = rows.map(function (candidate) {
+      return candidate.gameId === row.gameId && nextState ? Object.assign({}, candidate, { state: nextState }) : candidate;
+    });
+    var nextMeta = AdminCore.recordStudentEvent(readMeta(), row, request, dependencies.now(), nextState, updatedRows);
+    commit({ requestId: request.requestId, rows: updatedRows, nextMeta: nextMeta });
+  };
+  dependencies.backup = backup;
+}

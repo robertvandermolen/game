@@ -31,7 +31,7 @@ export function validateApiUrl(value) {
 }
 
 export const DEFAULT_BRANDING = Object.freeze({ homeCity: "", nickname: "", primaryColor: "#0D2C6C", secondaryColor: "#61AEE1", logoId: "mustangs" });
-export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false });
+export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true });
 const logoIds = ["foxes", "comets", "summit", "tempest", "wings", "breakers", "royals", "pilots", "mustangs", "anchors", "guardians", "inferno"];
 
 export function validateBranding(value, final = false) {
@@ -157,6 +157,7 @@ export function validateRecord(record) {
   const features = { ...DEFAULT_FEATURES };
   if (record.features != null) {
     for (const key of Object.keys(features)) {
+      if (key === "recruiting" && record.features[key] === undefined) continue;
       if (typeof record.features[key] !== "boolean" || (key === "traditionalScouting" && record.features[key] !== true)) {
         throw new ApiError("TRANSPORT", "The server returned invalid feature settings.", { uncertain: true });
       }
@@ -281,7 +282,7 @@ export function createSession(api) {
         if (!/^[A-Za-z0-9_-]{43}$/.test(code)) {
           throw new ApiError("AUTH", "Enter the complete access code supplied by your instructor.");
         }
-        const data = await api.send(api.makeRequest("student.get", { accessCode: code }));
+        const data = await api.send(api.makeRequest("student.login", { accessCode: code }));
         const loaded = validateRecord(data.record);
         accessCode = code;
         record = loaded;
@@ -365,6 +366,12 @@ export function createSession(api) {
     },
     logout() {
       if (busy) throw new ApiError("BUSY", "Wait for the current request to finish.");
+      // The access code exists only in memory. Clearing it must not depend on
+      // the optional logout activity request succeeding or the page staying open.
+      if (accessCode) {
+        const request = api.makeRequest("student.logout", { accessCode });
+        Promise.resolve().then(() => api.send(request)).catch(() => {});
+      }
       accessCode = null;
       record = null;
       pending = null;

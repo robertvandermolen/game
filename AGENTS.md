@@ -33,3 +33,44 @@ private data, backups and source bundles under ignored private paths. Preserve
 the approved runtime assets and the original supplied source/reference
 collections; source collections, static design mockups and reference images
 must remain outside publication and must not become separate playable apps.
+
+The instructor dashboard belongs only at the existing live site's `/game/admin/`
+path. Never put a dashboard link in the student interface. Its source is public;
+every administrative read and write must independently authenticate and authorize
+the instructor on the backend. Student codes never authorize administration.
+Keep Google OAuth client secrets, the instructor key, owner identity allowlists,
+session hashes, raw game records, audit history and private backups outside
+public source and student API projections. A public OAuth client ID and the
+existing public Apps Script endpoint are configuration, not credentials.
+
+Instructor sessions expire and are revocable. Keep session credentials only in
+memory; a short-lived browser-bound OAuth state/PKCE verifier may use session
+storage only during the Google redirect and must be removed on return. Never
+persist instructor sessions or student access codes in browser storage.
+
+All student accounts remain anonymous. Never collect student names, emails,
+identification numbers, grades, grade calculations/conversions, or Canvas grade
+data. Do not collect IP addresses, locations or device fingerprints. Official
+grading remains exclusively in Canvas. Use Indianapolis time in instructor
+displays. Mark historical information that was never recorded as unavailable.
+
+Instructor inspection and View as Student are strictly read-only. They must
+never initialize a league, count a login, alter login timestamps, save decisions,
+or advance student progress. Track explicit successful student logins separately
+from refreshes and reads. Instructor-only teaching information must remain on
+the backend and must not be fabricated to populate the dashboard.
+
+Preserve hash-only access codes. Reveal/copy/export a newly issued code only
+from its issuance response; retain existing private code records. Never store
+plaintext codes in Sheets, audit logs, operation receipts, or recovery journals.
+Regeneration preserves progress; reset preserves the code. Disabling, archiving,
+resetting and permanent deletion are distinct operations with clear safeguards.
+Use both account and game revisions, durable idempotency receipts, the existing
+shared script lock, verified private backups before destructive changes, and
+recoverable transactions. No Sheets read may occur before acquiring that lock.
+
+Test changes with temporary anonymous accounts on the existing live backend,
+then remove only those test accounts. Never reset, regenerate, disable, delete,
+log in to, or otherwise modify existing student accounts as part of testing
+unless the user explicitly authorizes that specific change. Preserve all
+existing game rows, issued codes, instructor credentials and private backups.

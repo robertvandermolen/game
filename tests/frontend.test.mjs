@@ -70,7 +70,7 @@ test("a lost save response preserves its exact payload and version for an idempo
   const api = {
     makeRequest: (action, fields) => ({ apiVersion: 1, action, requestId: `request-${++attempts}`, ...fields }),
     send: async (request) => {
-      if (request.action === "student.get") return { record: fixture() };
+      if (["student.get", "student.login"].includes(request.action)) return { record: fixture() };
       writes.push(structuredClone(request));
       if (writes.length === 1) throw new ApiError("TRANSPORT", "Response lost", { uncertain: true });
       return { record: fixture(1, "soccer"), replayed: true };
@@ -94,7 +94,7 @@ test("stale writes cannot alter the displayed confirmed version; refresh reads s
   const session = createSession({
     makeRequest: (action, fields) => ({ action, ...fields }),
     send: async (request) => {
-      if (request.action === "student.get") return { record: fixture(reads++, reads === 1 ? null : "volleyball") };
+      if (["student.get", "student.login"].includes(request.action)) return { record: fixture(reads++, reads === 1 ? null : "volleyball") };
       throw new ApiError("CONFLICT", "Stale version");
     },
   });
@@ -127,7 +127,7 @@ test("team drafts and confirmed creation preserve the correct pending payload an
   const session = createSession({
     makeRequest: (action, fields) => ({ apiVersion: 1, action, requestId: String(writes.length + 1), ...fields }),
     send: async (request) => {
-      if (request.action === "student.get") return { record: fixture(0, "football") };
+      if (["student.get", "student.login"].includes(request.action)) return { record: fixture(0, "football") };
       writes.push(structuredClone(request));
       if (request.action === "student.draft") return { record: { ...fixture(1, "football"), teamDraft: branding, saveSchemaVersion: 2, stage: "team-creation", organization: null } };
       if (loseCreation) { loseCreation = false; throw new ApiError("TRANSPORT", "Response lost", { uncertain: true }); }
@@ -208,7 +208,7 @@ test('all sport recruiting projections validate and discard nested private data'
 });
 
 test('legacy records default to traditional scouting and invalid recruiting payloads remain unconfirmed', () => {
-  assert.deepEqual(validateRecord(fixture()).features, { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false });
+  assert.deepEqual(validateRecord(fixture()).features, { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true });
   const record = recruitingRecord();
   for (const change of [
     input => { input.league.budget = -1; },
@@ -231,7 +231,7 @@ test('league initialization and signing preserve exact retries and clear definit
   const session = createSession({
     makeRequest: (action, fields) => ({ action, requestId: String(seen.length), ...fields }),
     send: async request => {
-      if (request.action === 'student.get') return { record: unloaded };
+      if (['student.get', 'student.login'].includes(request.action)) return { record: unloaded };
       seen.push(structuredClone(request));
       if (initialization) { initialization = false; return { record: saved }; }
       if (lost) { lost = false; throw new ApiError('TRANSPORT', 'Lost reply', { uncertain: true }); }

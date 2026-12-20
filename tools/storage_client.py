@@ -25,8 +25,8 @@ CODE_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 GAME_PATTERN = re.compile(r"league-[0-9]{3}\Z")
 TRUSTED_HOSTS = {"script.google.com", "script.googleusercontent.com"}
 MAX_RESPONSE_BYTES = 1024 * 1024  # One full fictional league, including opponent rosters.
-MAX_BACKUP_RESPONSE_BYTES = 1024 * 1024
-FEATURES = ("teamStats", "advancedAnalytics", "gameLog")
+MAX_BACKUP_RESPONSE_BYTES = 8 * 1024 * 1024  # Bounded raw snapshots for up to 999 compact records.
+FEATURES = ("teamStats", "advancedAnalytics", "gameLog", "recruiting")
 
 
 class ConfigurationError(ValueError):
@@ -131,9 +131,13 @@ def validate_features(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict) or type(value.get("featureVersion")) is not int or value["featureVersion"] < 0:
         raise TransportError("The server returned an invalid feature version.")
     flags = value.get("features")
-    if not isinstance(flags, dict) or flags.get("traditionalScouting") is not True or any(type(flags.get(key)) is not bool for key in FEATURES):
+    if not isinstance(flags, dict) or flags.get("traditionalScouting") is not True or any(
+        type(flags.get(key, True if key == "recruiting" else None)) is not bool for key in FEATURES
+    ):
         raise TransportError("The server returned invalid feature settings.")
-    return {"featureVersion": value["featureVersion"], "features": {key: flags[key] for key in ("traditionalScouting", *FEATURES)}}
+    return {"featureVersion": value["featureVersion"], "features": {
+        key: flags.get(key, True) for key in ("traditionalScouting", *FEATURES)
+    }}
 
 
 TEAM_FIELDS = {"homeCity", "nickname", "primaryColor", "secondaryColor", "logoId"}

@@ -163,7 +163,8 @@ async function sessionFixture(initial = record(), onMutation) {
     makeRequest: (action, fields) => ({ apiVersion: 1, action, requestId: crypto.randomUUID(), ...fields }),
     async send(request) {
       requests.push(clone(request));
-      if (request.action === "student.get") return { record: clone(current) };
+      if (["student.get", "student.login"].includes(request.action)) return { record: clone(current) };
+      if (request.action === "student.logout") return { loggedOut: true };
       if (onMutation) return onMutation(request);
       current = { ...current, sport: request.sport, version: request.expectedVersion + 1,
         teamDraft: { ...request.branding } };

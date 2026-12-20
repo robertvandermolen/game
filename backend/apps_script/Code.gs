@@ -37,7 +37,7 @@ function sheetRepository_(spreadsheetId, lock) {
       if (!hasHeaders(target)) throw new Error('Storage headers are missing or invalid.');
       var count = target.getLastRow() - 1;
       if (count < 1) return [];
-      if (count > 50) throw new Error('Storage exceeds the proof-of-concept row limit.');
+      if (count > 999) throw new Error('Storage exceeds the account capacity.');
       return target.getRange(2, 1, count, STORAGE_HEADERS_.length).getValues()
         .map(function (cells, index) {
           return {
@@ -56,6 +56,7 @@ function sheetRepository_(spreadsheetId, lock) {
       });
       target.getRange(target.getLastRow() + 1, 1, values.length, STORAGE_HEADERS_.length).setValues(values);
     },
+    getBook: book,
     writeState: function (row, state) {
       // State, version, timestamp and idempotency receipts change in one cell write.
       sheet().getRange(row.rowIndex, 4, 1, 1).setValues([[JSON.stringify(state)]]);
@@ -85,7 +86,7 @@ function storageService_() {
   var adminHash = properties.ADMIN_TOKEN_HASH;
   var lock = LockService.getScriptLock();
   var repository = sheetRepository_(spreadsheetId, lock);
-  return SportsStorage.createService({
+  var dependencies = {
     repository: repository,
     adminTokenHash: adminHash,
     isConfigured: function () {
@@ -106,7 +107,11 @@ function storageService_() {
     lock: lock,
     flush: function () { SpreadsheetApp.flush(); },
     throttle: requestThrottle_
-  });
+  };
+  if (typeof instructorInfrastructure_ === 'function') {
+    instructorInfrastructure_(dependencies, properties);
+  }
+  return SportsStorage.createService(dependencies);
 }
 
 function doGet() {
@@ -174,6 +179,26 @@ function setupStorage() {
 
 function backupAndMigrateOnboarding() {
   return backupAndMigrateRecruiting();
+}
+
+function backupInstructorDashboard() {
+  // Owner-run, backup-only rollout step. No current game, code, or state is
+  // migrated or rewritten. Copies remain inside the restricted spreadsheet.
+  var properties = PropertiesService.getScriptProperties().getProperties();
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) throw new Error('Storage is busy. Try the backup again later.');
+  try {
+    var repository = sheetRepository_(properties.SPREADSHEET_ID, lock);
+    if (!repository.isReady()) throw new Error('The Games tab is not ready.');
+    var spreadsheet = repository.getBook();
+    var sources = spreadsheet.getSheets().filter(function (sheet) {
+      return sheet.getName() === STORAGE_SHEET_NAME_ || /^_Instructor/.test(sheet.getName());
+    });
+    var suffix = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14) + '_' + Utilities.getUuid().slice(0, 8);
+    sources.forEach(function (sheet, index) { sheet.copyTo(spreadsheet).setName('Dashboard_rollout_' + suffix + '_' + index); });
+    SpreadsheetApp.flush();
+    return { backupCopies: sources.length, records: repository.readAll().length, currentRecordsUnchanged: true };
+  } finally { lock.releaseLock(); }
 }
 
 function backupAndMigrateRecruiting() {

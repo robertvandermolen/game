@@ -288,7 +288,7 @@ def backup_records(client: ApiClient, config: dict[str, str], directory: Path) -
         or not isinstance(snapshot["exportedAt"], str)
         or not snapshot["exportedAt"]
         or not isinstance(snapshot["rows"], list)
-        or len(snapshot["rows"]) > 50
+        or len(snapshot["rows"]) > 999
     ):
         raise TransportError("The private backup response has an invalid shape.")
     for row in snapshot["rows"]:

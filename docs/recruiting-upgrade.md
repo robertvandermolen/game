@@ -1,5 +1,10 @@
 # Recruiting upgrade, backup and rollback
 
+This records the earlier recruiting rollout. For the current instructor-enabled
+backend, also follow [the dashboard guide](instructor-dashboard.md). Keep all six
+source modules and the current Apps Script manifest, including the external-request
+scope used solely for Google sign-in token exchange.
+
 The first recruiting round was upgraded to save schema 3 on 2026-12-19,
 following the procedure below. Apps Script deployment version 4 also moves
 all Sheet readiness checks and reads inside the script lock. See [release verification](recruiting-release.md)
@@ -29,17 +34,16 @@ Python `setup`, clear Games, initialize replacement rows, or rotate credentials.
    a separately bound project would have a different script lock. The existing
    deployment was prepared with Core and the adapter combined in `Code.gs`.
    For that layout, replace **all** contents of `Code.gs` with the prepared
-   combined source in `.local/deployment/AppsScript.gs` (League, Core,
-   then the adapter). Regenerate that private deployment source bundle after
+   combined source in `.local/deployment/AppsScript.gs` (League, Core, Admin, Auth, InstructorAdapter, then Code). Regenerate that private deployment source bundle after
    any source edits:
 
    ```bash
    mkdir -p .local/deployment
-   cat backend/apps_script/League.gs backend/apps_script/Core.gs backend/apps_script/Code.gs > .local/deployment/AppsScript.gs
+   cat backend/apps_script/League.gs backend/apps_script/Core.gs backend/apps_script/Admin.gs backend/apps_script/Auth.gs backend/apps_script/InstructorAdapter.gs backend/apps_script/Code.gs > .local/deployment/AppsScript.gs
    ```
 
-   Alternatively, use three separate files containing the repository's
-   `League.gs`, `Core.gs`, and `Code.gs`, after removing the old combined
+   Alternatively, use six separate files containing the repository's
+   `League.gs`, `Core.gs`, `Admin.gs`, `Auth.gs`, `InstructorAdapter.gs`, and `Code.gs`, after removing the old combined
    definitions. Save once; never retain duplicate global definitions. Preserve
    all project properties and the existing deployment. Use this procedure only
    for an authorized backend update.

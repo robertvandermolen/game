@@ -22,6 +22,7 @@ export function parseManagementRoute(hash) {
 }
 
 export function routeAllowed(route, features) {
+  if (route.page === "recruiting" && features?.recruiting === false) return false;
   const feature = FEATURE_ROUTES[route.playerId ? route.tab : route.page];
   return !feature || features?.[feature] === true;
 }

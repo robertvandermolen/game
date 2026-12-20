@@ -6,14 +6,17 @@ Development uses the existing source and nonplayable automated tests. See
 The [live-only cleanup manifest](docs/live-only-cleanup.md) lists the removed
 playable copies and the source, assets, live credentials and backups preserved.
 
-**Current milestone: first playable recruiting round.** Persistent fictional
+**Current milestone: Instructor Dashboard.** The [instructor dashboard](https://robertvandermolen.github.io/game/admin/) manages anonymous accounts, semester batches, read-only league inspection, activity, feature controls and private backups. Google sign-in and expiring server-authorized sessions separate instructor access from student codes. See the [dashboard guide](docs/instructor-dashboard.md) for daily use and security details.
+
+**Existing game functionality is retained.** Persistent fictional
 leagues, team home, last-season roster statistics, player and recruit reports,
 preset interviews, shortlists, affordable role-aware signings, approved
 portraits, and instructor feature locks are implemented. Roster and recruiting
 filters combine with reversible numeric/alphabetical column sorting, including
 mobile controls. Board settings survive profile/report navigation. The existing
-Apps Script deployment is version 4 at the same URL, with existing codes and
-records preserved by the backed-up schema migration.
+Apps Script deployment retains its existing URL, API version 1 and save schema 3.
+Instructor metadata, audit history and recovery journals stay in the restricted
+Sheet; existing game rows, access-code hashes and progress are preserved.
 
 Review the [backend upgrade, backup and rollback procedure](docs/recruiting-upgrade.md)
 before future backend updates. See the [release verification](docs/recruiting-release.md)
@@ -42,8 +45,9 @@ the owner-executed Apps Script API; browser-only storage is never a fallback.
 Once **Create Team** is confirmed, its sport and identity are locked for the
 student. An instructor can reset one game while preserving its access code.
 
-Local Python provides instructor listing, private backups, versioned changes,
-individual resets, and the prepared recruiting feature commands. See the [instructor guide](docs/instructor.md) for
+The graphical dashboard handles daily instructor work without the terminal or
+Google Sheets. Python utilities remain available for maintenance, private backups,
+versioned changes and recovery. See the [maintenance instructor guide](docs/instructor.md) for
 commands and the backed-up migration procedure, [Google setup](docs/google-setup.md)
 for account configuration, and the [architecture assessment](docs/architecture.md)
 for service constraints.
@@ -54,6 +58,7 @@ for service constraints.
 | --- | --- |
 | `site/index.html`, `site/assets/app.js` | Login, onboarding, team home and recruiting screens |
 | `site/assets/api.js` | Google API transport and response validation |
+| `site/admin/`, `site/assets/admin*` | Existing live instructor portal; authenticated administration and strictly read-only student preview |
 | `site/assets/progression.js` | Saved onboarding stages and transitions |
 | `site/assets/branding.js`, `catalog.js`, `jerseys.js` | Team identity, sport/logo catalog, and jersey previews |
 | `site/assets/styles.css`, `athletic-type.js` | Shared visual styling and athletic headings |
@@ -75,8 +80,9 @@ hidden simulation attributes stay outside public files.
 
 ## Privacy, authorization, and deployment
 
-Student codes and the independent instructor token are generated locally.
-Google stores their hashes, and the server derives each student's game from
+The dashboard securely issues student codes; existing privately issued codes
+remain valid. The independent maintenance instructor key stays private. Google
+stores code hashes, and the server derives each student's game from
 its code. Student responses contain only the public game projection; instructor
 raw backups remain private. No student names, emails, student IDs, grades,
 or grade conversion data belong here. Keep any association between codes and

@@ -1,0 +1,181 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { webcrypto } from "node:crypto";
+import vm from "node:vm";
+import { createAdminSession, ADMIN_URL, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "../site/assets/admin-api.js";
+import { escapeText } from "../site/assets/athletic-type.js";
+import { statValue, money, heightLabel, filterAndSortPlayers } from "../site/assets/management.js";
+
+const failure = code => Object.assign(Error("Isolated fixture " + code), { code });
+const token = "S".repeat(43);
+function fixture() {
+  let now = Date.parse("2027-01-01T12:00:00.000Z"), handler;
+  const requests = [];
+  const transport = { makeRequest: (action, fields = {}) => ({ apiVersion: 1, action, requestId: "fixture-" + (requests.length + 1), ...fields }),
+    async send(request) { requests.push(structuredClone(request)); if (handler) return handler(request); if (request.action === "admin.auth.login" || request.action === "admin.auth.finish") return { sessionToken: token, expiresAt: new Date(now + 45 * 60000).toISOString() }; return { ok: true }; } };
+  const session = createAdminSession("fixture-endpoint", { transport, now: () => now });
+  return { session, requests, setHandler(fn) { handler = fn; }, advance(ms) { now += ms; } };
+}
+
+test("admin page is available only under the existing live admin path", () => {
+  for (const url of [ADMIN_URL, ADMIN_URL + "index.html", ADMIN_URL + "?code=fixture&state=fixture", ADMIN_URL.slice(0, -1)]) assert.equal(isAdminLocation(url), true);
+  for (const url of ["http://localhost:8000/game/admin/", "http://127.0.0.1/game/admin/", "file:///tmp/admin/index.html", "https://example.test/game/admin/", "https://robertvandermolen.github.io/game/", "https://user:pass@robertvandermolen.github.io/game/admin/"]) assert.equal(isAdminLocation(url), false);
+});
+
+test("admin session admits only administrative requests and rejects request metadata replacement", async () => {
+  const f = fixture();
+  await assert.rejects(f.session.call("admin.accounts.list"), { code: "SESSION_EXPIRED" });
+  await f.session.login({ adminToken: "K".repeat(43) });
+  await f.session.call("admin.accounts.list");
+  assert.equal(f.requests.at(-1).sessionToken, token);
+  assert.equal(f.requests.at(-1).adminToken, undefined);
+  for (const action of ["student.get", "student.login", "student.save", "student.league.sign", "admin.unrecognized", "admin.auth.login"]) await assert.rejects(f.session.call(action), { code: "VALIDATION" });
+  for (const key of ["action", "requestId", "apiVersion", "sessionToken", "adminToken"]) await assert.rejects(f.session.call("admin.accounts.list", { [key]: "replacement" }), { code: "VALIDATION" });
+});
+
+test("uncertain administrative writes retain the exact request and block another write until retry", async () => {
+  const f = fixture(); await f.session.login({ adminToken: "K".repeat(43) });
+  let attempts = 0;
+  f.setHandler(request => { if (request.action === "admin.accounts.create" && attempts++ === 0) throw failure("TRANSPORT"); return { issued: [], codesUnavailable: true }; });
+  await assert.rejects(f.session.call("admin.accounts.create", { quantity: 2, expectedAdminVersion: 3 }), { code: "TRANSPORT" });
+  assert.equal(f.session.hasPending, true);
+  const pending = structuredClone(f.requests.at(-1));
+  await assert.rejects(f.session.call("admin.accounts.change", { operation: "delete" }), { code: "PENDING" });
+  const result = await f.session.retry();
+  assert.deepEqual(f.requests.at(-1), pending);
+  assert.equal(result.codesUnavailable, true);
+  assert.equal(f.session.hasPending, false);
+});
+
+test("conflicts end a pending operation, authentication expiry clears private session, and logout clears before its response", async () => {
+  const f = fixture(); await f.session.login({ adminToken: "K".repeat(43) });
+  f.setHandler(() => { throw failure("CONFLICT"); });
+  await assert.rejects(f.session.call("admin.accounts.change", {}), { code: "CONFLICT" });
+  assert.equal(f.session.hasPending, false);
+  assert.equal(f.session.authenticated, true);
+  f.setHandler(() => { throw failure("AUTH_EXPIRED"); });
+  await assert.rejects(f.session.call("admin.accounts.list"), { code: "AUTH_EXPIRED" });
+  assert.equal(f.session.authenticated, false);
+  f.setHandler(null); await f.session.login({ adminToken: "K".repeat(43) });
+  let resolve; f.setHandler(() => new Promise(done => { resolve = done; }));
+  const logout = f.session.logout();
+  assert.equal(f.session.authenticated, false);
+  resolve({ loggedOut: true }); await logout;
+  assert.equal(f.requests.at(-1).action, "admin.auth.logout");
+});
+
+test("absolute expiration prevents requests and overlapping operations are refused", async () => {
+  const f = fixture(); await f.session.login({ adminToken: "K".repeat(43) });
+  let resolve; f.setHandler(() => new Promise(done => { resolve = done; }));
+  const request = f.session.call("admin.accounts.list");
+  await assert.rejects(f.session.call("admin.accounts.list"), { code: "BUSY" });
+  resolve({ accounts: [] }); await request;
+  f.advance(46 * 60000);
+  const before = f.requests.length;
+  await assert.rejects(f.session.call("admin.accounts.list"), { code: "SESSION_EXPIRED" });
+  assert.equal(f.requests.length, before);
+});
+
+test("account filters combine, sort numbers correctly and retain both concurrency versions", () => {
+  const accounts = [{ gameId: "league-002", status: "active", sport: "soccer", teamName: "River Foxes", batchId: "spring", loginCount: 10, accountVersion: 4, recordVersion: 8 }, { gameId: "league-001", status: "active", sport: "soccer", teamName: "Cedar Foxes", batchId: "spring", loginCount: 2, accountVersion: 7, recordVersion: 6 }, { gameId: "league-003", status: "archived", sport: "basketball", teamName: "Mustangs", batchId: "fall", loginCount: 30 }];
+  const before = structuredClone(accounts);
+  assert.deepEqual(filteredAccounts(accounts, { search: "FOXES", status: "active", sport: "soccer", batchId: "spring", sortKey: "loginCount", direction: "asc" }).map(account => account.gameId), ["league-001", "league-002"]);
+  assert.deepEqual(filteredAccounts(accounts, { sortKey: "loginCount", direction: "desc" }).map(account => account.loginCount), [30, 10, 2]);
+  assert.deepEqual(accountTargets(accounts.slice(0, 2)), [{ gameId: "league-002", expectedVersion: 4, expectedRecordVersion: 8 }, { gameId: "league-001", expectedVersion: 7, expectedRecordVersion: 6 }]);
+  assert.deepEqual(accounts, before);
+});
+
+test("activity dates use complete Indianapolis days including daylight-saving transitions", () => {
+  assert.deepEqual(activityRequest({ gameId: "", eventType: "", from: "", to: "", sport: "soccer" }), { sport: "soccer" });
+  assert.deepEqual(activityRequest({ from: "2027-03-14", to: "2027-03-14" }), { from: "2027-03-14T05:00:00.000Z", to: "2027-03-15T03:59:59.999Z" });
+  assert.deepEqual(activityRequest({ from: "2027-11-07", to: "2027-11-07" }), { from: "2027-11-07T04:00:00.000Z", to: "2027-11-08T04:59:59.999Z" });
+  assert.equal(localDate(null), "Not recorded");
+  assert.match(localDate("2027-01-01T12:00:00.000Z"), /7:00 AM/);
+});
+
+test("CSV quotes account data, escapes formulas and contains only supplied issuance fields", () => {
+  const csv = csvDocument(["gameId", "accessCode"], [["league-001", "A".repeat(43)], ["league-002", '=HYPERLINK("example")']]);
+  assert.match(csv, /^\uFEFF"gameId","accessCode"/);
+  assert.match(csv, /"'\=HYPERLINK\(""example""\)"/);
+  assert.equal(csv.includes("codeHash"), false);
+  assert.match(csvDocument(["Team"], [["Foxes, \"North\"\nClub"]]), /"Foxes, ""North""\nClub"/);
+  for (const text of ["-formula", "\n=1+1", "  @sum", "+cmd"]) assert.ok(csvDocument(["fixture"], [[text]]).includes('"\'' + text + '"'));
+});
+
+function storageFixture() { const data = new Map(); return { data, setItem: (key, value) => data.set(key, value), getItem: key => data.get(key) || null, removeItem: key => data.delete(key) }; }
+test("Google redirect stores only transient verifier/state, checks state and strips callback values before exchange", async () => {
+  const storage = storageFixture(), calls = [];
+  const session = { googleStart: async fields => { calls.push(fields); return { challengeId: "C".repeat(43), authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?state=" + fields.state }; }, googleFinish: async fields => calls.push(fields) };
+  const url = await beginGoogleSignIn(session, { cryptoApi: webcrypto, storage });
+  assert.match(url, /^https:\/\/accounts.google.com\//);
+  assert.match(calls[0].state, /^[A-Za-z0-9_-]{43}$/);
+  assert.match(calls[0].verifierHash, /^[0-9a-f]{64}$/);
+  const saved = JSON.parse([...storage.data.values()][0]);
+  assert.deepEqual(Object.keys(saved).sort(), ["challengeId", "state", "verifier"]);
+  let cleared = false;
+  session.googleFinish = async fields => { assert.equal(cleared, true); assert.equal(storage.data.size, 0); calls.push(fields); };
+  assert.equal(await finishGoogleSignIn(session, ADMIN_URL + "?code=fixture-code&state=" + saved.state, { storage, clearUrl: () => { cleared = true; } }), true);
+  assert.equal(calls.at(-1).verifier, saved.verifier);
+  assert.equal(calls.at(-1).code, "fixture-code");
+});
+test("Google state mismatch, rejected redirects and canceled login never produce an instructor session", async () => {
+  const storage = storageFixture(); let finished = 0;
+  const session = { googleStart: async () => ({ challengeId: "C".repeat(43), authorizationUrl: "https://example.test/steal" }), googleFinish: async () => { finished++; } };
+  await assert.rejects(beginGoogleSignIn(session, { cryptoApi: webcrypto, storage }), { code: "TRANSPORT" });
+  assert.equal(storage.data.size, 0);
+  storage.setItem("sm400-instructor-google-flow", JSON.stringify({ state: "expected", verifier: "fixture", challengeId: "fixture" }));
+  await assert.rejects(finishGoogleSignIn(session, ADMIN_URL + "?code=fixture&state=other", { storage }), { code: "AUTH" });
+  assert.equal(storage.data.size, 0);
+  assert.equal(finished, 0);
+  let stripped = false;
+  await assert.rejects(finishGoogleSignIn(session, ADMIN_URL + "?code=fixture&state=other", { storage: { getItem() { throw Error("Storage blocked"); } }, clearUrl: () => { stripped = true; } }));
+  assert.equal(stripped, true, "callback credentials leave the address bar even when browser storage is blocked");
+});
+
+test("student preview honors stage and locks, excludes instructor metadata and never mutates the actual league", async () => {
+  const leagueContext = vm.createContext({});
+  vm.runInContext(await readFile(new URL("../backend/apps_script/League.gs", import.meta.url), "utf8"), leagueContext);
+  const org = { sport: "basketball", homeCity: "Fixture City", nickname: "Foxes", primaryColor: "#183D82", secondaryColor: "#78C5FC", logoId: "foxes" };
+  const state = leagueContext.LeagueCore.create({ sport: "basketball", organization: org, seed: "isolated-readonly-fixture", leagueId: "isolated-readonly-league" });
+  const record = { stage: "team-home", sport: "basketball", organization: org, league: structuredClone(leagueContext.LeagueCore.project(state, org)), features: { recruiting: true, teamStats: false, advancedAnalytics: false, gameLog: false } };
+  const before = structuredClone(record);
+  const account = { gameId: "league-001", teamName: "Fixture City Foxes", sport: "basketball", status: "PRIVATE-STATUS-FIXTURE", stage: "team-home", loginCount: 3, firstLoginAt: "2027-01-01T12:00:00Z", lastLoginAt: "2027-01-02T12:00:00Z", createdAt: "2026-12-01T12:00:00Z" };
+  const calls = [], root = { innerHTML: "", contains: () => false, querySelector: () => null, querySelectorAll: () => [] };
+  const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
+  const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
+  assert.ok(bootstrap > 0);
+  const context = vm.createContext({ document: { getElementById: () => root, activeElement: null, querySelectorAll: () => [] }, esc: escapeText, statValue, money, heightLabel, filterAndSortPlayers, localDate, accountTargets, filteredAccounts, ADMIN_URL, ADMIN_TIME_ZONE: "America/Indiana/Indianapolis", Date, Intl, setTimeout: () => 1, clearTimeout() {}, createPortraitObserver: () => () => {}, renderLogo: async () => "", fixtureRecord: record, fixtureAccount: account, calls });
+  vm.runInContext(source.slice(0, bootstrap) + '\nsession={authenticated:true,expiresAt:Date.now()+45000,hasPending:false,call:(...args)=>calls.push(args)};detail={account:fixtureAccount,record:fixtureRecord,activity:[{message:"PRIVATE-AUDIT-FIXTURE"}],decisionHistory:{signedPlayerIds:[],shortlistedPlayerIds:[]},instructorOnly:{available:false,note:"PRIVATE-TEACHING-FIXTURE"}};accounts=[fixtureAccount];section="account";preview=true;globalThis.showFixture=(tab,id=null,playerTab="overview")=>{detailTab=tab;playerId=id;previewPlayerTab=playerTab;render();};globalThis.replaceFixtureRecord=next=>{detail.record=next;};globalThis.inspectFixture=tab=>{preview=false;detailTab=tab;playerId=null;render();};', context);
+  for (const tab of ["overview", "roster", "recruiting", "decisions", "instructor"]) {
+    context.showFixture(tab);
+    assert.match(root.innerHTML, /Instructor preview · Read only/);
+    assert.equal(/data-account-operation|data-confirm-sign|data-sign=|data-create-team|data-create-accounts|data-override/.test(root.innerHTML), false);
+    assert.equal(/First login|Latest login|Successful logins|Account activity|Recorded decisions|Decisions &amp; activity|Instructor-only information/.test(root.innerHTML), false);
+    for (const privateValue of ["PRIVATE-STATUS-FIXTURE", "PRIVATE-AUDIT-FIXTURE", "PRIVATE-TEACHING-FIXTURE", "league-001", "isolated-readonly-league"]) assert.equal(root.innerHTML.includes(privateValue), false, privateValue + " stays outside student preview");
+  }
+  context.showFixture("roster", record.league.roster[0].id, "scouting");
+  assert.ok(root.innerHTML.includes(record.league.roster[0].name));
+  assert.match(root.innerHTML, /Strengths/);
+  for (const [tab, profile] of [["team-stats", "overview"], ["roster", "advanced"], ["roster", "game-log"]]) {
+    context.showFixture(tab, tab === "roster" ? record.league.roster[0].id : null, profile);
+    assert.match(root.innerHTML, /This section is currently locked/);
+    assert.equal(root.innerHTML.includes("data-account-operation"), false);
+  }
+  const locked = structuredClone(record); locked.features.recruiting = false;
+  context.replaceFixtureRecord(locked); context.showFixture("recruiting", record.league.candidates[0].id);
+  assert.match(root.innerHTML, /This section is currently locked/);
+  assert.equal(root.innerHTML.includes(record.league.candidates[0].name), false, "locked recruiting cannot leak a recruit profile through a stale selection");
+  context.replaceFixtureRecord({ stage: "sport-selection", sport: null, organization: null, league: null }); context.showFixture("overview");
+  assert.match(root.innerHTML, /Choose your sport/);
+  assert.doesNotMatch(root.innerHTML, /data-player=|data-account-operation|Recorded decisions/);
+  context.replaceFixtureRecord({ stage: "team-creation", sport: "soccer", teamDraft: { homeCity: "Saved Draft City", nickname: "Draft Club" }, organization: null, league: null }); context.showFixture("overview");
+  assert.match(root.innerHTML, /Create your team/); assert.match(root.innerHTML, /Saved Draft City/);
+  assert.doesNotMatch(root.innerHTML, /data-create-team|data-account-operation/);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(record, before);
+  context.replaceFixtureRecord(record); context.inspectFixture("overview");
+  assert.match(root.innerHTML, /First login/); assert.match(root.innerHTML, /PRIVATE-STATUS-FIXTURE/);
+  context.inspectFixture("decisions"); assert.match(root.innerHTML, /PRIVATE-AUDIT-FIXTURE/);
+  context.inspectFixture("instructor"); assert.match(root.innerHTML, /PRIVATE-TEACHING-FIXTURE/);
+});

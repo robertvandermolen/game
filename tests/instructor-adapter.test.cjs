@@ -1,0 +1,372 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const crypto = require('node:crypto');
+
+const clone = value => JSON.parse(JSON.stringify(value));
+const hash = value => crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+const MASTER = 'Z'.repeat(43), CODES = ['A'.repeat(43), 'B'.repeat(43), 'C'.repeat(43)];
+const CLIENT = '123456789012-adapter_fixture.apps.googleusercontent.com';
+const SECRET = 'GOCSPX-adapter-test-only-secret';
+const MODULES = ['League.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
+const SOURCES = MODULES.map(name => [name, fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8')]);
+
+function fixture({ google = false } = {}) {
+  let held = false, clock = Date.parse('2026-12-19T12:00:00.000Z'), failure = null, nonce = null;
+  const events = [], sheets = new Map(), network = [];
+  const properties = { SPREADSHEET_ID: 'sheet_' + 's'.repeat(30), ADMIN_TOKEN_HASH: hash(MASTER) };
+  if (google) Object.assign(properties, { GOOGLE_OAUTH_CLIENT_ID: CLIENT, GOOGLE_OAUTH_CLIENT_SECRET: SECRET, GOOGLE_ADMIN_EMAIL: 'owner-fixture@gmail.com' });
+  const locked = () => assert.equal(held, true, 'Every spreadsheet operation must occur under the existing script lock');
+  function makeSheet(name, cells = []) {
+    const sheet = { name, cells: clone(cells), maxRows: 1000, maxColumns: 26,
+      getName: () => sheet.name,
+      getLastRow() { locked(); let last = sheet.cells.length; while (last && !(sheet.cells[last - 1] || []).some(v => v !== '' && v != null)) last--; return last; },
+      getLastColumn() { locked(); return Math.max(0, ...sheet.cells.map(row => row.reduce((n, cell, index) => cell !== '' && cell != null ? index + 1 : n, 0))); },
+      getMaxRows() { locked(); return sheet.maxRows; }, getMaxColumns() { locked(); return sheet.maxColumns; },
+      deleteColumns(start, count) { locked(); sheet.maxColumns -= count; sheet.cells.forEach(row => row.splice(start - 1, count)); return sheet; },
+      deleteRows(start, count) { locked(); sheet.maxRows -= count; sheet.cells.splice(start - 1, count); return sheet; },
+      insertRowsAfter(_start, count) { locked(); sheet.maxRows += count; return sheet; },
+      setFrozenRows() { locked(); return sheet; },
+      getRange(row, column, rows = 1, columns = 1) {
+        locked();
+        const range = {
+          getValues() { locked(); return Array.from({ length: rows }, (_, r) => Array.from({ length: columns }, (_, c) => sheet.cells[row - 1 + r]?.[column - 1 + c] ?? '')); },
+          getFormulas() { return range.getValues().map(items => items.map(value => typeof value === 'string' && value.startsWith('=') ? value : '')); },
+          setNumberFormat(format) { locked(); assert.equal(format, '@'); return range; },
+          setValues(values) {
+            locked(); assert.equal(values.length, rows); assert.ok(values.every(value => value.length === columns));
+            events.push({ type: 'write', sheet: sheet.name, row, column, rows, columns });
+            const interrupt = failure && failure.sheet === sheet.name && (failure.column == null || failure.column === column) && (failure.row == null || failure.row === row);
+            let writes = 0;
+            for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
+              sheet.cells[row - 1 + r] ||= [];
+              sheet.cells[row - 1 + r][column - 1 + c] = values[r][c]; writes++;
+              if (interrupt && writes >= failure.afterCells) { failure = null; throw Error('Private spreadsheet owner and resource-ID fixture details'); }
+            }
+            return range;
+          }
+        };
+        return range;
+      }
+    };
+    return sheet;
+  }
+  const workbook = {
+    getSheetByName(name) { locked(); return sheets.get(name) || null; },
+    insertSheet(name) { locked(); assert.equal(sheets.has(name), false); const sheet = makeSheet(name); sheets.set(name, sheet); events.push({ type: 'insert', sheet: name }); return sheet; },
+    getSheets() { locked(); return [...sheets.values()]; }
+  };
+  const RealDate = Date;
+  class FixtureDate extends RealDate { constructor(...args) { super(...(args.length ? args : [clock])); } static now() { return clock; } }
+  const context = vm.createContext({
+    Date: FixtureDate,
+    PropertiesService: { getScriptProperties: () => ({
+      getProperties: () => clone(properties), getProperty: name => properties[name] ?? null,
+      setProperty(name, value) { locked(); properties[name] = value; events.push({ type: 'property', name }); return this; },
+      setProperties(values) { locked(); Object.assign(properties, clone(values)); events.push({ type: 'properties', names: Object.keys(values) }); return this; }
+    }) },
+    SpreadsheetApp: { openById(id) { locked(); assert.equal(id, properties.SPREADSHEET_ID); return workbook; }, flush() { locked(); events.push({ type: 'flush' }); } },
+    LockService: { getScriptLock: () => ({ hasLock: () => held, tryLock() { if (held) return false; held = true; events.push({ type: 'lock' }); return true; }, releaseLock() { assert.equal(held, true); held = false; events.push({ type: 'release' }); } }) },
+    CacheService: { getScriptCache: () => ({ get: () => null, put() {} }) },
+    Utilities: { DigestAlgorithm: { SHA_256: 'SHA_256' }, Charset: { UTF_8: 'UTF_8' },
+      computeDigest: (_algorithm, value) => Array.from(crypto.createHash('sha256').update(value, 'utf8').digest()),
+      getUuid: () => crypto.randomUUID(),
+      base64EncodeWebSafe: bytes => Buffer.from(bytes.map(value => (value + 256) % 256)).toString('base64url'),
+      newBlob: text => ({ getBytes: () => Array.from(Buffer.from(text, 'utf8')) }) },
+    UrlFetchApp: { fetch(url, options) {
+      locked(); network.push({ url, options: clone(options) });
+      assert.equal(url, 'https://oauth2.googleapis.com/token'); assert.equal(options.followRedirects, false); assert.equal(options.validateHttpsCertificates, true);
+      assert.equal(options.payload.client_id, CLIENT); assert.equal(options.payload.client_secret, SECRET);
+      assert.equal(options.payload.redirect_uri, 'https://robertvandermolen.github.io/game/admin/');
+      const claims = { iss: 'https://accounts.google.com', aud: CLIENT, sub: '111111111111111111111', email: 'owner-fixture@gmail.com', email_verified: true,
+        nonce, iat: Math.floor(clock / 1000), exp: Math.floor(clock / 1000) + 3600 };
+      const jwt = Buffer.from('{"alg":"RS256"}').toString('base64url') + '.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.trustedGoogleFixture';
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ token_type: 'Bearer', id_token: jwt, access_token: 'not-persisted-test-token' }) };
+    } },
+    ContentService: { MimeType: { JSON: 'application/json' }, createTextOutput(text) { return { text, setMimeType(type) { this.mimeType = type; return this; } }; } }
+  });
+  for (const [name, source] of SOURCES) vm.runInContext(source, context, { filename: name });
+  const createdAt = new Date(clock - 86400000).toISOString();
+  const org = { organizationId: crypto.randomUUID(), sport: 'softball', homeCity: 'Fictional Harbor', nickname: 'Pilots', primaryColor: '#0D2C6C', secondaryColor: '#61AEE1', logoId: 'pilots', creationStatus: 'created', createdAt };
+  const states = [0, 1, 2].map(index => clone(context.SportsStorage.normalizeState({ sport: null, version: index + 3, updatedAt: createdAt, receipts: [], retainedPrivate: { marker: 'preserve-original-' + index } })));
+  states[2] = clone(context.SportsStorage.normalizeState({ sport: 'softball', version: 19, updatedAt: createdAt, receipts: [], retainedPrivate: { marker: 'preserve-original-2' },
+    organization: org, league: context.LeagueCore.create({ sport: 'softball', organization: org, seed: 'private-test-league-seed-only', leagueId: 'private-test-league-id-only' }) }));
+  sheets.set('Games', makeSheet('Games', [['game_id', 'access_code_hash', 'enabled', 'state_json', 'retained-extra', 'retained-formula'], ...states.map((state, index) => ['league-00' + (index + 1), hash(CODES[index]), true, JSON.stringify(state), 'original-extra-' + index, '=SUM(' + index + ',2)'])]));
+  const request = (action, fields = {}, requestId = crypto.randomUUID()) => ({ apiVersion: 1, action, requestId, ...fields });
+  const postRequest = request => {
+    const output = context.doPost({ queryString: null, postData: { type: 'text/plain;charset=UTF-8', contents: JSON.stringify(request) } });
+    assert.equal(output.mimeType, 'application/json');
+    const value = JSON.parse(output.text);
+    assert.equal(value.apiVersion, 1); assert.equal(value.requestId, request.requestId); assert.equal(held, false);
+    if (value.ok && value.data?.authorizationUrl) nonce = new URL(value.data.authorizationUrl).searchParams.get('nonce');
+    return value;
+  };
+  const post = (action, fields = {}, requestId) => postRequest(request(action, fields, requestId));
+  const login = () => { const result = post('admin.auth.login', { adminToken: MASTER }); assert.equal(result.ok, true); return result.data.sessionToken; };
+  const admin = (sessionToken, action, fields = {}, requestId) => post(action, { sessionToken, ...fields }, requestId);
+  function jsonTab(name) {
+    const data = sheets.get(name)?.cells;
+    if (!data || data.length < 2) return null;
+    const manifest = JSON.parse(data[0][1]);
+    return JSON.parse(data.slice(1, manifest.chunks + 1).map(row => row[1]).join(''));
+  }
+  return { context, post, postRequest, request, login, admin, events, network, properties, sheets, jsonTab,
+    games: () => clone(sheets.get('Games').cells.filter(row => row.some(value => value !== '' && value != null))),
+    rows: () => sheets.get('Games').cells.slice(1).filter(row => row[0]).map(row => ({ gameId: row[0], codeHash: row[1], enabled: row[2], state: JSON.parse(row[3]), extra: row.slice(4) })),
+    failNextWrite: (sheet, row = 2, column = 1, afterCells = 1) => { failure = { sheet, row, column, afterCells }; },
+    advance: milliseconds => { clock += milliseconds; } };
+}
+function target(account) { return { gameId: account.gameId, expectedVersion: account.accountVersion, expectedRecordVersion: account.recordVersion }; }
+function detail(f, token, gameId) { const result = f.admin(token, 'admin.accounts.detail', { gameId }); assert.equal(result.ok, true); return result.data; }
+function overview(f, token) { const result = f.admin(token, 'admin.dashboard.overview'); assert.equal(result.ok, true); return result.data; }
+function create(f, token, quantity = 1) {
+  const result = f.admin(token, 'admin.accounts.create', { quantity, batchId: 'legacy', expectedAdminVersion: overview(f, token).adminVersion });
+  assert.equal(result.ok, true); return result.data;
+}
+function assertStudentProjection(record) {
+  const text = JSON.stringify(record);
+  for (const forbidden of ['codeHash', 'sessionToken', 'adminToken', 'seed', 'pinnedSub', 'subjectHash', 'firstLoginAt', 'lastLoginAt', 'loginCount', 'retainedPrivate', 'instructorOnly', 'audit', 'receipts']) assert.equal(text.includes('"' + forbidden + '"'), false, forbidden);
+  for (const secret of [MASTER, ...CODES, SECRET, 'private-test-league-seed-only']) assert.equal(text.includes(secret), false);
+}
+
+test('full adapter authenticates both private-key and Google flows, expires sessions, revokes logout and preserves original rows', () => {
+  const f = fixture({ google: true }), original = f.games();
+  assert.equal(f.post('admin.dashboard.overview', { sessionToken: CODES[0] }).error.code, 'AUTH_EXPIRED');
+  assert.equal(f.post('admin.auth.login', { adminToken: CODES[0] }).error.code, 'AUTH');
+  const key = f.login();
+  assert.deepEqual(f.games(), original);
+  assert.equal(overview(f, key).summary.total, 3);
+  const state = crypto.randomBytes(32).toString('base64url'), verifier = crypto.randomBytes(32).toString('base64url');
+  const start = f.post('admin.auth.start', { state, verifierHash: hash(verifier) });
+  assert.equal(start.ok, true);
+  const finished = f.post('admin.auth.finish', { challengeId: start.data.challengeId, state, verifier, code: '4/fixture-code' });
+  assert.equal(finished.ok, true); assert.equal(finished.data.method, 'google');
+  assert.equal(f.network.length, 1);
+  assert.equal(f.properties.GOOGLE_ADMIN_SUB, '111111111111111111111');
+  assert.deepEqual(f.games(), original);
+  const loggedOut = f.post('admin.auth.logout', { sessionToken: key });
+  assert.equal(loggedOut.data.loggedOut, true);
+  assert.equal(f.admin(key, 'admin.dashboard.overview').error.code, 'AUTH_EXPIRED');
+  assert.equal(overview(f, finished.data.sessionToken).summary.total, 3);
+  f.advance(15 * 60000);
+  assert.equal(f.admin(finished.data.sessionToken, 'admin.dashboard.overview').error.code, 'AUTH_EXPIRED');
+  const events = f.jsonTab('_InstructorState').audit;
+  assert.ok(events.some(event => event.type === 'instructor.login'));
+  assert.ok(events.some(event => event.type === 'instructor.logout'));
+  assert.equal(JSON.stringify(events).includes('owner-fixture@gmail.com'), false);
+  assert.equal(JSON.stringify(events).includes(SECRET), false);
+  assert.deepEqual(f.games(), original);
+});
+
+test('inspection, list and student refresh do not write game data or count student logins; explicit login is idempotent', () => {
+  const f = fixture(), token = f.login(), before = f.games(), writes = f.events.filter(event => event.type === 'write').length;
+  const inspection = detail(f, token, 'league-003');
+  assert.equal(inspection.readOnly, true); assert.equal(inspection.record.version, 19);
+  assert.equal(inspection.account.historicalLoginStatus, 'unknown'); assert.equal(inspection.account.firstLoginAt, null);
+  assertStudentProjection(inspection.record);
+  const list = f.admin(token, 'admin.accounts.list', { query: 'Harbor', limit: 10 });
+  assert.equal(list.ok, true); assert.equal(list.data.accounts.length, 1);
+  const refreshed = f.post('student.get', { accessCode: CODES[2] });
+  assert.equal(refreshed.ok, true); assertStudentProjection(refreshed.data.record);
+  assert.equal(f.events.filter(event => event.type === 'write').length, writes);
+  assert.deepEqual(f.games(), before);
+  const id = crypto.randomUUID();
+  assert.equal(f.post('student.login', { accessCode: CODES[2] }, id).ok, true);
+  assert.equal(f.post('student.login', { accessCode: CODES[2] }, id).ok, true);
+  assert.equal(f.post('student.get', { accessCode: CODES[2] }).ok, true);
+  const account = detail(f, token, 'league-003').account;
+  assert.equal(account.loginCount, 1); assert.equal(account.recordVersion, 19);
+  assert.equal(account.firstLoginAt, '2026-12-19T12:00:00.000Z');
+  assert.equal(f.post('student.logout', { accessCode: CODES[2] }).data.loggedOut, true);
+  const activity = f.admin(token, 'admin.activity.list', { gameId: 'league-003', eventType: 'login', limit: 50 });
+  assert.equal(activity.data.activity.length, 1);
+  assert.deepEqual(f.games(), before);
+});
+
+test('account issuance, hash-only storage, disable/reactivate, regeneration, reset and delete preserve existing students and extra columns', () => {
+  const f = fixture(), token = f.login(), original = f.games(), issued = create(f, token, 2);
+  assert.equal(issued.issued.length, 2);
+  const [first, second] = issued.issued;
+  assert.notEqual(first.accessCode, second.accessCode);
+  assert.equal(f.rows().find(row => row.gameId === first.gameId).codeHash, hash(first.accessCode));
+  assert.equal(f.post('student.login', { accessCode: first.accessCode }).ok, true);
+  assertStudentProjection(f.post('student.get', { accessCode: first.accessCode }).data.record);
+  let account = detail(f, token, first.gameId).account;
+  const change = (operation, confirmation) => {
+    const result = f.admin(token, 'admin.accounts.change', { operation, targets: [target(account)], confirmation });
+    assert.equal(result.ok, true); if (operation !== 'delete') account = detail(f, token, first.gameId).account;
+    return result.data;
+  };
+  change('disable'); assert.equal(f.post('student.get', { accessCode: first.accessCode }).error.code, 'AUTH');
+  change('reactivate'); assert.equal(f.post('student.get', { accessCode: first.accessCode }).ok, true);
+  const beforeRegenerate = f.rows().find(row => row.gameId === first.gameId).state;
+  const replacement = change('regenerate', 'REGENERATE').issued[0].accessCode;
+  assert.equal(f.post('student.get', { accessCode: first.accessCode }).error.code, 'AUTH');
+  assert.equal(f.post('student.get', { accessCode: replacement }).ok, true);
+  assert.deepEqual(f.rows().find(row => row.gameId === first.gameId).state, beforeRegenerate);
+  const selected = f.post('student.save', { accessCode: replacement, sport: 'football', expectedVersion: beforeRegenerate.version });
+  assert.equal(selected.ok, true); account = detail(f, token, first.gameId).account;
+  change('reset', 'RESET');
+  const reset = f.post('student.get', { accessCode: replacement }).data.record;
+  assert.equal(reset.sport, null); assert.equal(reset.stage, 'sport-selection');
+  change('delete', 'DELETE');
+  assert.equal(f.post('student.get', { accessCode: replacement }).error.code, 'AUTH');
+  assert.equal(f.post('student.get', { accessCode: second.accessCode }).ok, true);
+  assert.deepEqual(f.games().slice(0, 4), original);
+  const stored = JSON.stringify([...f.sheets.values()].filter(sheet => sheet.name !== 'Games').map(sheet => sheet.cells));
+  for (const plaintext of [first.accessCode, second.accessCode, replacement]) assert.equal(stored.includes(plaintext), false, 'Codes must never enter metadata, backup, journal or receipts');
+  const backups = f.admin(token, 'admin.backups.list');
+  assert.ok(backups.data.backups.length >= 3);
+});
+
+test('per-account feature overrides, default restoration and global locks preserve game state and block recruiting mutations', () => {
+  const f = fixture(), token = f.login(), before = f.games();
+  let account = detail(f, token, 'league-003').account;
+  const global = f.admin(token, 'admin.controls.get').data;
+  assert.equal(f.admin(token, 'admin.controls.set', { feature: 'teamStats', enabled: true, expectedFeatureVersion: global.featureVersion }).ok, true);
+  assert.equal(f.post('student.get', { accessCode: CODES[2] }).data.record.features.teamStats, true);
+  assert.equal(f.admin(token, 'admin.controls.set', { feature: 'teamStats', enabled: false, targets: [target(account)] }).ok, true);
+  assert.equal(f.post('student.get', { accessCode: CODES[2] }).data.record.features.teamStats, false);
+  account = detail(f, token, 'league-003').account;
+  assert.equal(f.admin(token, 'admin.controls.set', { feature: 'teamStats', enabled: null, targets: [target(account)] }).ok, true);
+  const restored = f.post('student.get', { accessCode: CODES[2] }).data.record;
+  assert.equal(restored.features.teamStats, true);
+  account = detail(f, token, 'league-003').account;
+  assert.equal(f.admin(token, 'admin.controls.set', { feature: 'recruiting', enabled: false, targets: [target(account)] }).ok, true);
+  const player = restored.league.candidates.find(item => item.recruitable);
+  const rejected = f.post('student.league.sign', { accessCode: CODES[2], expectedVersion: restored.version, playerId: player.id });
+  assert.equal(rejected.ok, false); assert.equal(rejected.error.code, 'FEATURE_LOCKED');
+  assert.deepEqual(f.games(), before);
+});
+
+test('archive/restore, named batches, predestructive backups and typed bulk confirmation retain all account data', () => {
+  const f = fixture(), token = f.login(), before = f.games();
+  const batch = f.admin(token, 'admin.batches.create', { name: 'Spring fixture', expectedAdminVersion: overview(f, token).adminVersion });
+  assert.equal(batch.ok, true);
+  const issued = f.admin(token, 'admin.accounts.create', { quantity: 2, batchId: batch.data.batch.batchId, expectedAdminVersion: batch.data.adminVersion });
+  assert.equal(issued.ok, true);
+  let accounts = issued.data.accounts;
+  const archived = f.admin(token, 'admin.accounts.change', { operation: 'archive', targets: accounts.map(target) });
+  assert.equal(archived.ok, true); assert.ok(archived.data.backup);
+  for (const code of issued.data.issued) assert.equal(f.post('student.get', { accessCode: code.accessCode }).error.code, 'AUTH');
+  accounts = archived.data.accounts;
+  const restored = f.admin(token, 'admin.accounts.change', { operation: 'restore', targets: accounts.map(target) });
+  assert.equal(restored.ok, true); accounts = restored.data.accounts;
+  for (const code of issued.data.issued) assert.equal(f.post('student.get', { accessCode: code.accessCode }).ok, true);
+  const rejected = f.admin(token, 'admin.accounts.change', { operation: 'delete', targets: accounts.map(target), confirmation: 'DELETE' });
+  assert.equal(rejected.error.code, 'CONFIRMATION_REQUIRED');
+  const deleted = f.admin(token, 'admin.accounts.change', { operation: 'delete', targets: accounts.map(target), confirmation: 'DELETE 2' });
+  assert.equal(deleted.ok, true); assert.ok(deleted.data.backup);
+  assert.deepEqual(f.games(), before);
+  const downloaded = f.admin(token, 'admin.backups.download', { backupId: deleted.data.backup.backupId });
+  assert.equal(downloaded.ok, true); assert.equal(downloaded.data.snapshot.format, 'sm400-private-backup-v1');
+  assert.equal(downloaded.data.snapshot.rows.length, 5);
+  assert.equal(f.post('admin.backups.download', { sessionToken: CODES[0], backupId: deleted.data.backup.backupId }).error.code, 'AUTH_EXPIRED');
+});
+
+test('a durable instructor journal recovers a partial Games write before any student read and exact replay never duplicates issuance', () => {
+  const f = fixture(), token = f.login(), before = f.games();
+  const request = f.request('admin.accounts.create', { sessionToken: token, quantity: 2, batchId: 'legacy', expectedAdminVersion: overview(f, token).adminVersion });
+  f.failNextWrite('Games', 2, 1, 20);
+  const failed = f.postRequest(request);
+  assert.equal(failed.ok, false); assert.equal(failed.error.code, 'UNAVAILABLE'); assert.equal(failed.error.retryable, true);
+  assert.equal(JSON.stringify(failed).includes('Private spreadsheet'), false);
+  assert.equal(f.jsonTab('_InstructorJournal').complete, undefined);
+  const restored = f.post('student.get', { accessCode: CODES[2] });
+  assert.equal(restored.ok, true); assert.equal(restored.data.record.version, 19);
+  assert.equal(f.rows().length, 5);
+  assert.equal(f.jsonTab('_InstructorJournal').complete, true);
+  const replay = f.postRequest(request);
+  assert.equal(replay.ok, true); assert.equal(replay.data.replayed, true);
+  assert.deepEqual(replay.data.issued, []); assert.equal(replay.data.codesUnavailable, true);
+  assert.equal(f.rows().length, 5);
+  assert.deepEqual(f.games().slice(0, 4), before);
+  const ids = replay.data.affectedIds;
+  assert.equal(new Set(ids).size, 2);
+  const events = f.jsonTab('_InstructorState').audit.filter(event => event.requestId === request.requestId);
+  assert.equal(events.length, 1);
+});
+
+test('recovery completes metadata and feature updates after the Games image committed but metadata failed', () => {
+  const f = fixture(), token = f.login(), before = f.games();
+  const controls = f.admin(token, 'admin.controls.get').data;
+  const request = f.request('admin.controls.set', { sessionToken: token, feature: 'teamStats', enabled: true, expectedFeatureVersion: controls.featureVersion });
+  f.failNextWrite('_InstructorState', 1, 1, 1);
+  assert.equal(f.postRequest(request).error.code, 'UNAVAILABLE');
+  const read = f.post('student.get', { accessCode: CODES[2] });
+  assert.equal(read.ok, true); assert.equal(read.data.record.features.teamStats, true);
+  assert.equal(f.jsonTab('_InstructorJournal').complete, true);
+  assert.equal(f.postRequest(request).data.replayed, true);
+  assert.deepEqual(f.games(), before);
+});
+
+test('account and record concurrency counters reject stale administrative changes without losing newer student progress', () => {
+  const f = fixture(), token = f.login(), original = detail(f, token, 'league-001').account;
+  assert.equal(f.post('student.save', { accessCode: CODES[0], sport: 'soccer', expectedVersion: original.recordVersion }).ok, true);
+  const stale = f.admin(token, 'admin.accounts.change', { operation: 'reset', targets: [target(original)], confirmation: 'RESET' });
+  assert.equal(stale.error.code, 'CONFLICT');
+  const record = f.post('student.get', { accessCode: CODES[0] }).data.record;
+  assert.equal(record.sport, 'soccer'); assert.equal(record.version, original.recordVersion + 1);
+  assert.equal(f.rows()[0].extra[0], 'original-extra-0');
+  const privateBefore = f.rows()[2];
+  assert.equal(privateBefore.state.retainedPrivate.marker, 'preserve-original-2');
+});
+
+test('malformed media, query credentials and arbitrary admin payloads fail closed with sanitized JSON responses', () => {
+  const f = fixture(), token = f.login();
+  const query = f.context.doPost({ queryString: 'token=not-a-real-token', postData: { type: 'text/plain', contents: '{}' } });
+  assert.equal(query.mimeType, 'application/json'); assert.equal(JSON.parse(query.text).error.code, 'VALIDATION');
+  const media = f.context.doPost({ queryString: null, postData: { type: 'application/x-www-form-urlencoded', contents: 'adminToken=not-a-real-token' } });
+  assert.equal(JSON.parse(media.text).error.code, 'VALIDATION');
+  assert.equal(JSON.parse(f.context.doGet().text).error.code, 'VALIDATION');
+  const forged = f.admin(token, 'admin.accounts.detail', { gameId: 'league-003', raw: true });
+  assert.equal(forged.error.code, 'VALIDATION');
+  const publicRead = f.post('student.get', { accessCode: CODES[2] });
+  assertStudentProjection(publicRead.data.record);
+  assert.equal(f.network.length, 0, 'The fixture must never contact external services');
+});
+
+test('private Google bootstrap writes credentials only to Script Properties once and rejects student or future setup attempts', () => {
+  const f = fixture(), original = f.games();
+  const fields = { adminToken: MASTER, clientId: CLIENT, clientSecret: SECRET, ownerEmail: 'owner-fixture@gmail.com' };
+  const denied = f.post('admin.auth.setupGoogle', { ...fields, adminToken: CODES[0] });
+  assert.equal(denied.ok, false); assert.equal(denied.error.code, 'AUTH');
+  assert.equal(f.properties.GOOGLE_OAUTH_CLIENT_SECRET, undefined);
+  const result = f.post('admin.auth.setupGoogle', fields);
+  assert.equal(result.ok, true); assert.deepEqual(result.data, { configured: true });
+  assert.equal(f.properties.GOOGLE_OAUTH_CLIENT_ID, CLIENT);
+  assert.equal(f.properties.GOOGLE_OAUTH_CLIENT_SECRET, SECRET);
+  assert.equal(f.properties.GOOGLE_ADMIN_EMAIL, 'owner-fixture@gmail.com');
+  assert.equal(f.properties.GOOGLE_OAUTH_SETUP_DONE, 'true');
+  assert.equal(f.properties.INSTRUCTOR_AUTH_STATE, undefined, 'Setup does not create a session or auth-state receipt');
+  assert.equal(f.post('admin.auth.info').data.googleConfigured, true);
+  assert.deepEqual(f.games(), original);
+  const persisted = JSON.stringify([...f.sheets.values()].map(sheet => sheet.cells));
+  for (const credential of [MASTER, SECRET, 'owner-fixture@gmail.com']) {
+    assert.equal(JSON.stringify(result).includes(credential), false);
+    assert.equal(persisted.includes(credential), false, 'No secret or owner email belongs in the game, metadata, journal or audit');
+  }
+  assert.equal(f.jsonTab('_InstructorState').audit.filter(event => event.type === 'instructor.auth-configured').length, 1);
+  assert.equal(f.post('admin.auth.setupGoogle', fields).error.code, 'ALREADY_CONFIGURED');
+  assert.equal(f.post('admin.auth.setupGoogle', { ...fields, ownerEmail: 'someone-else@gmail.com' }).error.code, 'ALREADY_CONFIGURED');
+  assert.equal(f.events.filter(event => event.type === 'properties').length, 1);
+  delete f.properties.GOOGLE_OAUTH_CLIENT_ID;
+  assert.equal(f.post('admin.auth.setupGoogle', fields).error.code, 'ALREADY_CONFIGURED', 'An incomplete config cannot bypass the permanent setup marker');
+});
+
+test('two pre-lock setup snapshots cannot overwrite the Google owner or client after the first setup commits', () => {
+  const f = fixture();
+  // Both services capture unconfigured initialProperties before either holds
+  // the lock, matching two concurrent Apps Script executions.
+  const first = f.context.storageService_(), second = f.context.storageService_();
+  const fields = { adminToken: MASTER, clientId: CLIENT, clientSecret: SECRET, ownerEmail: 'owner-fixture@gmail.com' };
+  assert.equal(clone(first.handle(f.request('admin.auth.setupGoogle', fields))).ok, true);
+  const alternative = { ...fields, clientId: '222222222222-another_client.apps.googleusercontent.com', clientSecret: SECRET + '-different', ownerEmail: 'someone-else@gmail.com' };
+  const denied = clone(second.handle(f.request('admin.auth.setupGoogle', alternative)));
+  assert.equal(denied.ok, false); assert.equal(denied.error.code, 'ALREADY_CONFIGURED');
+  assert.equal(f.properties.GOOGLE_OAUTH_CLIENT_ID, CLIENT); assert.equal(f.properties.GOOGLE_OAUTH_CLIENT_SECRET, SECRET);
+  assert.equal(f.properties.GOOGLE_ADMIN_EMAIL, fields.ownerEmail);
+  assert.equal(f.events.filter(event => event.type === 'properties').length, 1);
+});

@@ -145,6 +145,10 @@ class PythonAppsScriptContractTests(unittest.TestCase):
                     instructor.set_feature(client, config, directory, "teamStats", False, 0)
                 self.assertEqual(conflict.exception.code, "CONFLICT")
                 instructor.set_feature(client, config, directory, "teamStats", False, 1)
+                locked = instructor.set_feature(client, config, directory, "recruiting", False, 2)
+                self.assertFalse(locked["features"]["recruiting"])
+                self.assertFalse(instructor.list_records(client, config["adminToken"])[0]["features"]["recruiting"])
+                instructor.set_feature(client, config, directory, "recruiting", True, 3)
                 self.assertEqual(instructor.list_records(client, config["adminToken"]), records)
                 first_code = instructor.access_code_rows(directory)[0]["accessCode"]
                 created = storage_client.validate_record(client.send(storage_client.new_request(

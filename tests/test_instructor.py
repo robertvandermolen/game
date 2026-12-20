@@ -457,6 +457,27 @@ class InstructorOnboardingTests(unittest.TestCase):
             instructor.set_feature(stale, self.config, self.directory, "teamStats", False, 0)
         self.assertFalse(instructor.pending_paths(self.directory))
 
+    def test_recruiting_feature_keeps_legacy_defaults_and_accepts_explicit_locked_state(self):
+        legacy = {"traditionalScouting": True, "teamStats": False, "advancedAnalytics": False, "gameLog": False}
+        self.assertTrue(storage_client.validate_features({"features": legacy, "featureVersion": 0})["features"]["recruiting"])
+        locked = storage_client.validate_features({"features": {**legacy, "recruiting": False}, "featureVersion": 1})
+        self.assertFalse(locked["features"]["recruiting"])
+        self.assertFalse(storage_client.validate_record({**ONBOARDING_RECORD, "features": locked["features"]})["features"]["recruiting"])
+        for invalid in (None, "false", 0):
+            with self.subTest(invalid=invalid), self.assertRaises(storage_client.TransportError):
+                storage_client.validate_features({"features": {**legacy, "recruiting": invalid}, "featureVersion": 0})
+
+    def test_feature_cli_supports_recruiting_without_exposing_credentials(self):
+        flags = {"traditionalScouting": True, "teamStats": False, "advancedAnalytics": False, "gameLog": False, "recruiting": False}
+        client = ScriptedClient([{"features": flags, "featureVersion": 1}])
+        with patch.object(instructor, "client_and_config", return_value=(client, self.config)), patch("sys.stdout", io.StringIO()) as output:
+            status = instructor.main(["--local-dir", str(self.directory), "features", "disable", "--feature", "recruiting", "--expected-feature-version", "0"])
+        self.assertEqual(status, 0)
+        self.assertEqual(client.requests[0]["feature"], "recruiting")
+        self.assertFalse(client.requests[0]["enabled"])
+        self.assertNotIn(self.config["adminToken"], output.getvalue())
+        self.assertFalse(instructor.pending_paths(self.directory))
+
     def test_recruiting_schema_is_accepted_but_private_or_large_league_fields_are_not_printed(self):
         record = {**ONBOARDING_RECORD, "saveSchemaVersion": 3, "league": {"seed": "private"}, "serverOnly": "private"}
         self.assertEqual(storage_client.validate_record(record), {**ONBOARDING_RECORD, "saveSchemaVersion": 3})
@@ -529,6 +550,30 @@ class InstructorOnboardingTests(unittest.TestCase):
         with self.assertRaises(storage_client.TransportError):
             instructor.backup_records(client, self.config, self.directory)
         self.assertFalse((self.directory / "backups").exists())
+
+    def test_legacy_backup_preserves_sixty_records_beyond_the_previous_capacity(self):
+        snapshot = {**self.snapshot, "saveSchemaVersion": 3, "rows": [
+            {"gameId": f"league-{index:03d}", "codeHash": hashlib.sha256(f"fixture-{index}".encode()).hexdigest(),
+             "enabled": index % 2 == 1, "state": {"sport": None, "version": index, "privateField": {"preserved": index}}}
+            for index in range(1, 61)
+        ]}
+        path = instructor.backup_records(ScriptedClient([{"snapshot": snapshot}]), self.config, self.directory)
+        self.assertEqual(json.loads(path.read_text()), snapshot)
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+
+    def test_legacy_backup_rejects_a_thousand_records_without_writing_any_file(self):
+        snapshot = {**self.snapshot, "rows": [self.snapshot["rows"][0]] * 1000}
+        with self.assertRaises(storage_client.TransportError):
+            instructor.backup_records(ScriptedClient([{"snapshot": snapshot}]), self.config, self.directory)
+        self.assertFalse((self.directory / "backups").exists())
+
+    def test_raw_backup_transport_keeps_its_explicit_eight_mebibyte_response_bound(self):
+        self.assertEqual(storage_client.MAX_BACKUP_RESPONSE_BYTES, 8 * 1024 * 1024)
+        opener = EchoOpener(raw=b"x" * (storage_client.MAX_BACKUP_RESPONSE_BYTES + 1))
+        client = storage_client.ApiClient(API_URL, opener=opener)
+        with self.assertRaisesRegex(storage_client.TransportError, "exceeded the size limit"):
+            client.send(storage_client.new_request("admin.backup", adminToken=self.config["adminToken"]))
+        self.assertEqual(len(opener.requests), 1)
 
     def test_sport_only_verification_refuses_to_change_created_team(self):
         organization = {
