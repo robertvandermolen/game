@@ -23,7 +23,6 @@ let divisionChoice = null;
 const DIVIDED_SPORTS = ["basketball", "soccer", "volleyball"];
 let draft = { ...DEFAULT_BRANDING };
 let savedDraft = "";
-let draftTimer;
 let activeWrite = null;
 let pendingIntent = null;
 let needsReload = false;
@@ -33,7 +32,6 @@ let homeRevision = 0;
 let sessionRevision = 0;
 let preparingConfirmation = false;
 let loggingOut = false;
-let draftFlush = null;
 let statusMessage = "";
 let statusError = false;
 let management = null;
@@ -47,6 +45,7 @@ const selectedSport = () => {
 };
 const normalizeName = normalizeTeamName;
 const normalizedDraft = () => ({ ...draft, homeCity: normalizeName(draft.homeCity), nickname: normalizeName(draft.nickname) });
+const hasUnsavedTeamSetup = () => !!session?.record && !session.record.organization && signature(normalizedDraft()) !== savedDraft;
 const validName = validTeamName;
 
 function notify(message = "", error = false) {
@@ -153,7 +152,6 @@ function showSavedStage() {
 }
 
 function showSports() {
-  clearTimeout(draftTimer);
   view = "sports";
   window.scrollTo?.(0, 0);
   document.body.dataset.screen = "sports";
@@ -236,8 +234,9 @@ function selectDivision(id) {
 async function continueToTeam() {
   if (!sportChoice || activeWrite || session.hasPendingSave) return;
   if (session.record.sport === sportChoice) { notify(); showTeam(); return; }
+  const keepDraft = { ...draft }, keepEdits = hasUnsavedTeamSetup();
   const success = await write(() => session.save(sportChoice), "sport");
-  if (success) { draft = { ...session.record.teamDraft }; savedDraft = signature(normalizedDraft()); showTeam(); }
+  if (success) { draft = keepEdits ? keepDraft : { ...session.record.teamDraft }; savedDraft = signature(session.record.teamDraft); showTeam(); }
 }
 
 function colorField(slot, label) {
@@ -289,7 +288,7 @@ function showTeam() {
       document.querySelector(`[data-logo="${LOGOS[next].id}"]`).focus();
     });
   }
-  $("back-to-sports").addEventListener("click", async () => { if (await flushDraft()) { notify(); showSports(); } });
+  $("back-to-sports").addEventListener("click", () => { notify(); showSports(); });
   $("create-team").addEventListener("click", () => void openConfirmation());
   paintSwatches();
   bindRecovery();
@@ -316,12 +315,11 @@ function paintSwatches() {
 }
 
 function changedDraft(repaintLogos = false) {
-  clearTimeout(draftTimer);
   if (session.hasPendingSave) notify("Save not confirmed. Retry the same save or reload saved progress.", true);
   else if (needsReload) notify("Your saved progress changed elsewhere. Reload to continue.", true);
-  else notify();
+  else notify("Preview only. Save your choices by confirming Create Team.");
   void paintBranding(repaintLogos);
-  if (!loggingOut && validDraft()) draftTimer = setTimeout(() => void flushDraft(), 1300);
+  validDraft();
 }
 
 function validDraft() {
@@ -355,29 +353,6 @@ async function paintBranding(repaintLogos = false) {
       if (target) target.innerHTML = rendered[index];
     });
   }
-}
-
-async function flushDraft() {
-  if (draftFlush) return draftFlush;
-  draftFlush = flushDraftWork();
-  try { return await draftFlush; }
-  finally { draftFlush = null; }
-}
-
-async function flushDraftWork() {
-  clearTimeout(draftTimer);
-  while (view === "team") {
-    if (activeWrite) { await activeWrite; if (view !== "team") return true; }
-    if (session.hasPendingSave || needsReload || !validDraft()) return false;
-    const current = normalizedDraft();
-    if (signature(current) === savedDraft) return true;
-    const targetSignature = signature(current);
-    const succeeded = await write(() => session.saveDraft(session.record.sport, current), "draft");
-    if (!succeeded) return false;
-    savedDraft = signature(session.record.teamDraft);
-    if (signature(normalizedDraft()) === targetSignature) draft = { ...session.record.teamDraft };
-  }
-  return !session?.hasPendingSave;
 }
 
 async function write(operation, intent) {
@@ -417,14 +392,13 @@ async function retrySave() {
     pendingIntent = null;
     if (intent === "create" || session.record.organization) { dialog.close(); adoptRecord(); showHome(); }
     else if (intent === "sport") { adoptRecord(); showTeam(); }
-    else { savedDraft = signature(session.record.teamDraft); notify("Progress saved"); if (signature(normalizedDraft()) !== savedDraft) void flushDraft(); }
+    else { savedDraft = signature(session.record.teamDraft); notify("Progress saved"); }
   } catch (error) { activeWrite = null; handleError(error); }
   syncControls();
 }
 
 async function reloadRecord() {
   if (activeWrite) return;
-  clearTimeout(draftTimer);
   activeWrite = session.refresh();
   notify("Loading saved progress…");
   try { await activeWrite; activeWrite = null; dialog.close(); adoptRecord(); showSavedStage(); }
@@ -441,7 +415,7 @@ async function openConfirmation() {
   let current;
   let logo;
   try {
-    if (!await flushDraft() || generation !== sessionRevision || view !== "team") return;
+    if (generation !== sessionRevision || view !== "team") return;
     current = normalizedDraft();
     logo = await renderLogo(current.logoId, current);
   } catch {
@@ -473,7 +447,6 @@ async function openConfirmation() {
 }
 
 async function showHome() {
-  clearTimeout(draftTimer);
   view = "home";
   management?.dispose();
   management = createManagement({ root, session, onLogout: () => void logout() });
@@ -488,11 +461,7 @@ async function logout() {
   homeRevision += 1;
   preparingConfirmation = false;
   syncControls();
-  clearTimeout(draftTimer);
-  let failedFlush = false;
-  try { if (view === "team" && !session.hasPendingSave && !needsReload) await flushDraft(); }
-  catch { failedFlush = true; }
-  const unconfirmed = failedFlush || session.hasPendingSave || (view === "team" && signature(normalizedDraft()) !== savedDraft);
+  const unconfirmed = session.hasPendingSave, unsavedSetup = hasUnsavedTeamSetup();
   session.logout();
   draft = { ...DEFAULT_BRANDING };
   sportChoice = null;
@@ -504,13 +473,13 @@ async function logout() {
   statusMessage = "";
   loggingOut = false;
   dialog.close();
-  showWelcome(unconfirmed ? "Logged out. Unsaved changes were not confirmed; log in again to check saved progress." : "");
+  showWelcome(unconfirmed ? "Logged out. A save was not confirmed; log in again to check saved progress." : unsavedSetup ? "Logged out. Team setup changes were not saved because Create Team was not confirmed." : "");
   $("access-code").focus();
 }
 
 dialog.addEventListener("cancel", (event) => { if (activeWrite) event.preventDefault(); });
 window.addEventListener("beforeunload", (event) => {
-  if (activeWrite || session?.hasPendingSave || (view === "team" && signature(normalizedDraft()) !== savedDraft)) {
+  if (activeWrite || session?.hasPendingSave || hasUnsavedTeamSetup()) {
     event.preventDefault(); event.returnValue = "";
   }
 });

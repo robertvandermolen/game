@@ -40,8 +40,11 @@ acceptance. Current recruiting acceptance is recorded in the
 
 The website uses existing issued access codes. Server-confirmed progress
 determines the next screen: sport selection, team creation, or team home.
-Drafts and confirmed teams are stored in the restricted Google Sheet through
-the owner-executed Apps Script API; browser-only storage is never a fallback.
+Team-name, color and logo edits remain in page memory until the student confirms
+**Create Team**. Returning to sport selection does not save those edits, and
+reloading or logging out discards them. Confirmed teams are stored in the
+restricted Google Sheet through the owner-executed Apps Script API; browser-only
+storage is never a fallback. Existing saved teams are unchanged.
 Once **Create Team** is confirmed, its sport and identity are locked for the
 student. An instructor can reset one game while preserving its access code.
 
