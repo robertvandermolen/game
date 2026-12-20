@@ -29,11 +29,13 @@ Python `setup`, clear Games, initialize replacement rows, or rotate credentials.
    a separately bound project would have a different script lock. The existing
    deployment was prepared with Core and the adapter combined in `Code.gs`.
    For that layout, replace **all** contents of `Code.gs` with the prepared
-   combined source in `.local/recruiting-review/AppsScript.gs` (League, Core,
-   then the adapter). Regenerate that review file after any source edits:
+   combined source in `.local/deployment/AppsScript.gs` (League, Core,
+   then the adapter). Regenerate that private deployment source bundle after
+   any source edits:
 
    ```bash
-   cat backend/apps_script/League.gs backend/apps_script/Core.gs backend/apps_script/Code.gs > .local/recruiting-review/AppsScript.gs
+   mkdir -p .local/deployment
+   cat backend/apps_script/League.gs backend/apps_script/Core.gs backend/apps_script/Code.gs > .local/deployment/AppsScript.gs
    ```
 
    Alternatively, use three separate files containing the repository's

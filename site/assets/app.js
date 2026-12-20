@@ -1,10 +1,11 @@
-import { ApiError, createApi, createSession, DEFAULT_BRANDING } from "./api.js";
+import { createApi, createSession, DEFAULT_BRANDING } from "./api.js";
 import { SPORTS, LOGOS } from "./catalog.js";
 import { renderLogo, renderSportIcon, colorsHaveLowContrast } from "./branding.js";
 import { renderJersey } from "./jerseys.js";
 import { athleticText, escapeText as esc } from "./athletic-type.js";
 import { stageForRecord, normalizeTeamName, validTeamName } from "./progression.js";
 import { createManagement } from "./management.js";
+import { LIVE_GAME_URL, isCanonicalGameLocation, bootstrapGame } from "./deployment.js";
 
 const root = document.getElementById("app");
 const dialog = document.getElementById("team-confirmation");
@@ -116,6 +117,11 @@ function showWelcome(message = "") {
     $("enter-game").disabled = true;
     $("access-code").disabled = true;
   }
+}
+
+function showCanonicalGameLink() {
+  document.body.dataset.screen = "welcome";
+  root.innerHTML = `<main class="welcome-screen"><div class="welcome-panel"><h1 class="welcome-title" aria-label="Sports Analytics, SM 400">${athleticText("SPORTS", { className: "welcome-sports", stretch: true })}${athleticText("ANALYTICS", { className: "welcome-analytics", stretch: true })}<span class="welcome-course"><span></span>${athleticText("SM 400", { className: "welcome-course-text", stretch: true })}<span></span></span></h1><p>Play Sports Analytics at the game’s website.</p><a class="primary-button enter-button" href="${LIVE_GAME_URL}"><span>Open Game</span>${arrow}</a></div></main>`;
 }
 
 function adoptRecord() {
@@ -463,21 +469,20 @@ window.addEventListener("beforeunload", (event) => {
   }
 });
 
-showWelcome();
+if (isCanonicalGameLocation(location.href)) showWelcome();
 try {
-  const response = await fetch(new URL("./config.json", import.meta.url), { cache: "no-store" });
-  if (!response.ok) throw new Error("Missing public configuration");
-  const config = await response.json();
-  const loopback = ["127.0.0.1", "localhost"].includes(location.hostname);
-  const localReview = loopback && config.localReview === true;
-  if (loopback && !localReview) throw new ApiError("LOCAL_REVIEW_REQUIRED", "Use the isolated local review server.");
-  // The explicit local review server routes the same API to an isolated disk
-  // store. It never forwards a request to the configured Google endpoint.
-  api = createApi(config.apiUrl, localReview ? {
-    fetchFn: (_endpoint, options) => fetch(new URL("/__local/api", location.origin), options),
-  } : {});
-  session = createSession(api);
-  showWelcome();
-} catch (error) {
-  showWelcome(error.code === "LOCAL_REVIEW_REQUIRED" ? "Start the isolated local review server to test fictional saves." : "The game is temporarily unavailable. Please try again later.");
+  const initialized = await bootstrapGame({
+    pageUrl: location.href,
+    loadConfig: async () => {
+      const response = await fetch(new URL("./config.json", import.meta.url), { cache: "no-store" });
+      if (!response.ok) throw new Error("Missing public configuration");
+      return response.json();
+    },
+    makeApi: createApi,
+    makeSession: createSession,
+  });
+  if (initialized.kind === "canonical-link") showCanonicalGameLink();
+  else { api = initialized.api; session = initialized.session; showWelcome(); }
+} catch {
+  showWelcome("The game is temporarily unavailable. Please try again later.");
 }

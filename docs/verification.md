@@ -71,7 +71,8 @@ Pages workflow succeeds; a locally served frontend is not published-site proof.
    progress**, rather than overwrite the first change.
 9. Attempt a draft save while offline. It must show **Save not confirmed**.
    Reconnect and use **Retry save**; verify the same request applies at most
-   once. Never infer persistence from a local preview.
+   once. Confirm persistence with a readable Google save response and a fresh
+   login to the published game using the same issued code.
 10. With instructor permissions, attempt a sport-only update to a created test
     team; it must receive `FINALIZED`. Back up and deliberately test a versioned
     reset of that test game. The same issued code must return to sport selection,

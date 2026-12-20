@@ -13,7 +13,7 @@ The new onboarding actions require updated Apps Script code at the existing
 | File under `.local/` | Purpose |
 | --- | --- |
 | `config.json` | Private instructor token and public API URL |
-| `access-codes.csv` | Fictional game IDs, codes, environment, and matching website URL |
+| `access-codes.csv` | Issued live game IDs, codes and the published website URL |
 | `initial-records.json` | Hash-only initialization records |
 | `pending-request.json`, `pending-race-*.json` | Exact unconfirmed mutation requests |
 | `backups/snapshot-*.json` | Instructor-only raw storage snapshots |
@@ -23,13 +23,11 @@ The tools create private directories with mode `700` and files with mode
 contain access-code hashes, receipts, and raw server state students must not
 receive. Keep code distribution and any real identities outside this app.
 
-The familiar `access-codes.csv` can contain both issued live codes and isolated
-review codes. Its extended columns are
-`gameId,accessCode,environment,gameUrl,sportVariant`; the original two-column
-format remains supported as live-only. Use the exact `gameUrl` beside a code:
-`local-review` rows use the loopback preview, and `live` rows use the published
-Pages site. Copy only the complete `accessCode` cell. Instructor commands and
-integration verification exclude local review rows from Google requests.
+Use issued codes only at the
+[published game](https://robertvandermolen.github.io/game/). Copy the complete
+`accessCode` cell rather than its game ID or the whole CSV row. The original
+`gameId,accessCode` CSV format remains supported. Additional website or sport
+metadata does not create a separate game environment.
 
 Git ignores do not prevent OneDrive synchronization. If the existing files
 are outside synced folders, pass their directory before every subcommand:
@@ -60,8 +58,8 @@ it does not print access-code hashes or raw private state.
 
 Stages are `sport-selection`, `team-creation`, and `team-home`. Progress is
 saved on the server. Once **Create Team** is confirmed, students cannot change
-its sport or identity; an instructor must explicitly reset it. A local preview
-or an unconfirmed save is not a committed team.
+its sport or identity; an instructor must explicitly reset it. An unconfirmed
+save is not a committed team.
 
 ## Back up private storage
 

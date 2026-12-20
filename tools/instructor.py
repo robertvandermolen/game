@@ -20,7 +20,6 @@ import secrets
 import sys
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 from storage_client import (
     ApiClient,
@@ -39,9 +38,7 @@ from storage_client import (
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LOCAL = PROJECT_ROOT / ".local"
-LIVE_GAME_URL = "https://robertvandermolen.github.io/game/"
-LEGACY_CODE_FIELDS = ["gameId", "accessCode"]
-UNIFIED_CODE_FIELDS = ["gameId", "accessCode", "environment", "gameUrl", "sportVariant"]
+CODE_FIELDS = ["gameId", "accessCode"]
 
 
 def ensure_private_directory(directory: Path) -> None:
@@ -146,93 +143,28 @@ def client_and_config(directory: Path) -> tuple[ApiClient, dict[str, str]]:
 
 
 def access_code_rows(directory: Path) -> list[dict[str, str]]:
-    """Read either issued-code format, retaining explicit environment boundaries."""
+    """Read the private two-column issued-code mapping without changing it."""
     path = directory / "access-codes.csv"
     if path.is_symlink():
         raise ConfigurationError("The access-code file must not be a symbolic link.")
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
-        if reader.fieldnames not in (LEGACY_CODE_FIELDS, UNIFIED_CODE_FIELDS):
+        if reader.fieldnames != CODE_FIELDS:
             raise ConfigurationError("The private access-code file has invalid columns.")
-        legacy = reader.fieldnames == LEGACY_CODE_FIELDS
         rows = []
-        identities: set[tuple[str, str]] = set()
+        game_ids: set[str] = set()
         codes: set[str] = set()
-        for raw in reader:
-            if set(raw) != set(reader.fieldnames) or any(not isinstance(value, str) for value in raw.values()):
+        for row in reader:
+            if set(row) != set(CODE_FIELDS) or any(not isinstance(value, str) for value in row.values()):
                 raise ConfigurationError("The private access-code file contains an incomplete row.")
-            validate_game_id(raw["gameId"])
-            validate_code(raw["accessCode"])
-            row = {**raw, "environment": "live", "gameUrl": LIVE_GAME_URL, "sportVariant": ""} if legacy else dict(raw)
-            environment = row["environment"]
-            if environment not in {"live", "local-review"}:
-                raise ConfigurationError("Access-code environments must be live or local-review.")
-            valid_url = row["gameUrl"] == LIVE_GAME_URL if environment == "live" else False
-            if environment == "local-review":
-                try:
-                    parsed = urlsplit(row["gameUrl"])
-                    port = parsed.port
-                    valid_url = (parsed.scheme == "http" and port is not None and 1 <= port <= 65535
-                        and parsed.netloc == f"127.0.0.1:{port}" and parsed.path == "/game/"
-                        and not parsed.query and not parsed.fragment)
-                except ValueError:
-                    valid_url = False
-            if not valid_url:
-                raise ConfigurationError("An access-code game URL does not match its environment.")
-            if len(row["sportVariant"]) > 64 or any(ord(character) < 32 or ord(character) == 127 for character in row["sportVariant"]):
-                raise ConfigurationError("An access-code sport variant is invalid.")
-            identity = (environment, row["gameId"])
-            if identity in identities or row["accessCode"] in codes:
+            validate_game_id(row["gameId"])
+            validate_code(row["accessCode"])
+            if row["gameId"] in game_ids or row["accessCode"] in codes:
                 raise ConfigurationError("The private access-code file contains duplicate games or codes.")
-            identities.add(identity)
+            game_ids.add(row["gameId"])
             codes.add(row["accessCode"])
-            rows.append(row)
+            rows.append(dict(row))
     return rows
-
-
-def live_code_rows(directory: Path) -> list[dict[str, str]]:
-    return [row for row in access_code_rows(directory) if row["environment"] == "live"]
-
-
-def live_row_for_code(directory: Path, code: str, *, allow_unknown: bool = False) -> dict[str, str] | None:
-    validate_code(code)
-    path = directory / "access-codes.csv"
-    if allow_unknown and not path.exists() and not path.is_symlink():
-        return None
-    matches = [row for row in access_code_rows(directory) if secrets.compare_digest(code, row["accessCode"])]
-    if matches and matches[0]["environment"] == "local-review":
-        raise ConfigurationError("This is a local-review code. Open " + matches[0]["gameUrl"] + "; no live API request was sent.")
-    if len(matches) != 1:
-        if allow_unknown:
-            return None
-        raise ConfigurationError("No unique live game matches that code in the private access-code file.")
-    return matches[0]
-
-
-def require_live_game(directory: Path, game_id: str) -> None:
-    validate_game_id(game_id)
-    path = directory / "access-codes.csv"
-    if not path.exists() and not path.is_symlink():
-        return
-    rows = access_code_rows(directory)
-    if any(row["gameId"] == game_id and row["environment"] == "live" for row in rows):
-        return
-    if any(row["gameId"] == game_id and row["environment"] == "local-review" for row in rows):
-        raise ConfigurationError("This game belongs to local review. Use its local game URL; no live API request was sent.")
-    # Manual game-ID operations historically allowed IDs absent from the local
-    # mapping. Preserve that behavior; only known local-review targets are blocked.
-
-
-def require_live_mutation(directory: Path, request: dict[str, Any]) -> None:
-    """Guard new writes and durable retries before they can reach the live API."""
-    if request.get("action") in {"admin.save", "admin.resetTeam"}:
-        require_live_game(directory, request.get("gameId"))
-    elif request.get("action") == "student.save":
-        live_row_for_code(directory, request.get("accessCode"), allow_unknown=True)
-    elif request.get("action") == "admin.initialize":
-        for record in request.get("records", []):
-            if isinstance(record, dict):
-                require_live_game(directory, record.get("gameId"))
 
 
 def mutation(client: ApiClient, directory: Path, request: dict[str, Any]) -> dict[str, Any]:
@@ -241,7 +173,6 @@ def mutation(client: ApiClient, directory: Path, request: dict[str, Any]) -> dic
         raise ConfigurationError(
             "An earlier save is unconfirmed. Use retry to resend that exact request first."
         )
-    require_live_mutation(directory, request)
     write_json(pending, request, exclusive=True)
     return send_pending(client, pending, request)
 
@@ -255,7 +186,6 @@ def pending_paths(directory: Path) -> list[Path]:
 
 
 def send_pending(client: ApiClient, pending: Path, request: dict[str, Any]) -> dict[str, Any]:
-    require_live_mutation(pending.parent, request)
     try:
         result = client.send(request)
     except ApiError as error:
@@ -308,9 +238,7 @@ def list_records(client: ApiClient, token: str) -> list[dict[str, Any]]:
     return [validate_record(record) for record in records]
 
 
-def student_record(client: ApiClient, code: str, directory: Path | None = None) -> dict[str, Any]:
-    if directory is not None:
-        live_row_for_code(directory, code, allow_unknown=True)
+def student_record(client: ApiClient, code: str) -> dict[str, Any]:
     return validate_record(client.send(new_request("student.get", accessCode=validate_code(code))).get("record"))
 
 
@@ -329,7 +257,11 @@ def set_feature(client: ApiClient, config: dict[str, str], directory: Path, feat
 
 def game_id_for_code(directory: Path, code: str) -> str:
     """Resolve an instructor-supplied code using only the private local mapping."""
-    return live_row_for_code(directory, code)["gameId"]
+    validate_code(code)
+    matches = [row["gameId"] for row in access_code_rows(directory) if secrets.compare_digest(code, row["accessCode"])]
+    if len(matches) != 1:
+        raise ConfigurationError("No unique fictional game matches that code in the private local file.")
+    return matches[0]
 
 
 def reset_team(
@@ -382,7 +314,6 @@ def verify_concurrency(client: ApiClient, directory: Path, code: str) -> str:
     """Journal two real concurrent test writes before sending either one."""
     if pending_paths(directory):
         raise ConfigurationError("Resolve pending mutations with retry before the concurrency check.")
-    live_row_for_code(directory, code, allow_unknown=True)
     before = student_record(client, code)
     requests = [
         new_request("student.save", accessCode=code, sport=sport, expectedVersion=before["version"])
@@ -419,9 +350,9 @@ def verify_concurrency(client: ApiClient, directory: Path, code: str) -> str:
 def verify_integration(client: ApiClient, config: dict[str, str], directory: Path) -> list[str]:
     """Run only when authorized: changes the first nonfinalized fictional fixture."""
     messages = []
-    codes = live_code_rows(directory)
+    codes = access_code_rows(directory)
     if len(codes) < 2:
-        raise ConfigurationError("The integration check needs at least two live fictional setup records.")
+        raise ConfigurationError("The integration check needs at least two fictional setup records.")
     health = client.send(new_request("health"))
     if health.get("service") != "sports-storage" or health.get("storageReady") is not True:
         raise TransportError("The storage health check did not pass.")
@@ -591,7 +522,7 @@ def main(argv: list[str] | None = None) -> int:
                 confirmations.append(send_pending(client, pending, request))
             result = {"confirmations": confirmations}
         elif args.command == "student-get":
-            result = {"record": student_record(client, getpass.getpass("Access code (hidden): ").strip(), args.local_dir)}
+            result = {"record": student_record(client, getpass.getpass("Access code (hidden): ").strip())}
         elif args.command == "verify":
             for message in verify_integration(client, config, args.local_dir):
                 print("PASS: " + message)

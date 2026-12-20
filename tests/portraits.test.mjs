@@ -116,7 +116,7 @@ function installDOM({ fail = false, pending = null } = {}) {
 test("runtime renders all 247 catalog records under /game/, preserves unmasked pixels and fits long names with leading zeros", async () => {
   const dom = installDOM();
   try {
-    const kit = createKit(catalog, "http://127.0.0.1/game/assets/portraits/index.mjs");
+    const kit = createKit(catalog, "https://robertvandermolen.github.io/game/assets/portraits/index.mjs");
     const canvas = new FakeCanvas();
     for (const [sport, ids] of Object.entries(kit.pools)) for (const portraitId of ids) {
       assert.equal(await kit.renderPortrait(canvas, { sport, portraitId, team: { ...team, name: "A VERY LONG FICTIONAL TEAM NICKNAME" }, number: "02" }), "photo");
@@ -125,7 +125,7 @@ test("runtime renders all 247 catalog records under /game/, preserves unmasked p
       assert.deepEqual([...canvas.context.frame.subarray(4, 8)], [56, 78, 90, 255], "unmasked faces/arms/shoulders remain untouched");
     }
     assert.equal(dom.requests.length, 494);
-    assert.ok(dom.requests.every(url => url.startsWith("http://127.0.0.1/game/assets/portraits/")));
+    assert.ok(dom.requests.every(url => url.startsWith("https://robertvandermolen.github.io/game/assets/portraits/")));
     assert.ok(canvas.context.calls.some(([kind, text]) => kind === "fillText" && text === "02"));
     assert.ok(canvas.context.calls.some(([kind, text]) => kind === "fillText" && text === "A VERY LONG FICTIONAL"));
     const normal = catalog["womens-basketball"].wb00;
@@ -138,7 +138,7 @@ test("runtime renders all 247 catalog records under /game/, preserves unmasked p
 test("missing photo and unsupported sports use the jersey fallback; invalid IDs and colors are rejected", async () => {
   const dom = installDOM({ fail: true });
   try {
-    const kit = createKit(catalog, "http://127.0.0.1/game/assets/portraits/index.mjs");
+    const kit = createKit(catalog, "https://robertvandermolen.github.io/game/assets/portraits/index.mjs");
     const canvas = new FakeCanvas();
     assert.equal(await kit.renderPortrait(canvas, { sport: "football", portraitId: "fb00", team, number: "00" }), "jersey");
     const before = dom.requests.length;
@@ -155,7 +155,7 @@ test("a superseded runtime decode cannot repaint a canvas after its newer fallba
   let finish;
   const dom = installDOM({ pending: new Promise(resolve => { finish = resolve; }) });
   try {
-    const kit = createKit(catalog, "http://127.0.0.1/game/assets/portraits/index.mjs");
+    const kit = createKit(catalog, "https://robertvandermolen.github.io/game/assets/portraits/index.mjs");
     const canvas = new FakeCanvas();
     const old = kit.renderPortrait(canvas, { sport: "football", portraitId: "fb00", team, number: 12 });
     assert.equal(await kit.renderPortrait(canvas, { sport: "baseball", portraitId: null, team, number: "00" }), "jersey");

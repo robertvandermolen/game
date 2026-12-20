@@ -13,7 +13,7 @@ import { stageForRecord, normalizeTeamName, validTeamName } from "../site/assets
 // Only module imports and the network bootstrap are replaced. Layout, Google
 // transport, and real-browser accessibility remain separate acceptance checks.
 const source = await readFile(new URL("../site/assets/app.js", import.meta.url), "utf8");
-const bootstrap = source.lastIndexOf("\nshowWelcome();\ntry {");
+const bootstrap = source.lastIndexOf("\nif (isCanonicalGameLocation(location.href)) showWelcome();\ntry {");
 assert.ok(bootstrap > 0, "Locate the application bootstrap without replacing UI behavior");
 const uiSource = source.slice(0, bootstrap).replace(/^import .+;\n/gm, "");
 const clone = (value) => structuredClone(value);

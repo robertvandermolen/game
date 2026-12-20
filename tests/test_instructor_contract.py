@@ -108,12 +108,6 @@ class PythonAppsScriptContractTests(unittest.TestCase):
             config = instructor.load_config(directory)
             with (directory / "access-codes.csv").open(newline="") as stream:
                 issued = list(csv.DictReader(stream))
-            local_code = "L" * 43
-            with (directory / "access-codes.csv").open("w", encoding="utf-8", newline="") as stream:
-                writer = csv.DictWriter(stream, fieldnames=instructor.UNIFIED_CODE_FIELDS)
-                writer.writeheader()
-                writer.writerow({"gameId": "league-811", "accessCode": local_code, "environment": "local-review", "gameUrl": "http://127.0.0.1:8765/game/", "sportVariant": "fresh-onboarding"})
-                writer.writerows({**row, "environment": "live", "gameUrl": instructor.LIVE_GAME_URL, "sportVariant": ""} for row in issued)
             process = subprocess.Popen(
                 [NODE, "-e", RUNNER, str(ROOT / "backend/apps_script/Core.gs")],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -129,7 +123,6 @@ class PythonAppsScriptContractTests(unittest.TestCase):
                     opener=opener,
                 )
                 messages = instructor.verify_integration(client, config, directory)
-                self.assertNotIn(local_code, json.dumps(opener.requests), "The first local-review row must never become a live verification fixture")
                 self.assertEqual([request["accessCode"] for request in opener.requests if request["action"] == "student.get"][:2], [row["accessCode"] for row in issued[:2]])
                 self.assertEqual(len(messages), 8)
                 self.assertIn("simultaneous", messages[5])
@@ -153,7 +146,7 @@ class PythonAppsScriptContractTests(unittest.TestCase):
                 self.assertEqual(conflict.exception.code, "CONFLICT")
                 instructor.set_feature(client, config, directory, "teamStats", False, 1)
                 self.assertEqual(instructor.list_records(client, config["adminToken"]), records)
-                first_code = instructor.live_code_rows(directory)[0]["accessCode"]
+                first_code = instructor.access_code_rows(directory)[0]["accessCode"]
                 created = storage_client.validate_record(client.send(storage_client.new_request(
                     "student.createTeam", accessCode=first_code, sport="football",
                     expectedVersion=records[0]["version"], branding={

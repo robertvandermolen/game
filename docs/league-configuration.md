@@ -1,7 +1,7 @@
 # Fictional league and recruiting configuration
 
-`backend/apps_script/League.gs` is the shared pure domain module for Apps Script
-V8 and the isolated local review server. It uses no network service, athlete
+`backend/apps_script/League.gs` is the pure domain module for the live Apps Script
+V8 backend and nonplayable automated tests. It uses no network service, athlete
 identity, model, or future performance rating. All names, reports, interviews,
 statistics, teams and history are fictional. Photographs are supplied separately
 by SMWC Athletics and are never used to infer a player record.
@@ -10,7 +10,7 @@ Existing onboarding selections map explicitly: `basketball` →
 `womens-basketball`, `soccer` → `womens-soccer`, and `volleyball` →
 `womens-volleyball`. `football`, `baseball`, and `softball` retain their keys.
 The generator also supports the three corresponding `mens-` variants for
-configuration and isolated review, without adding a student setup step. A
+configuration and automated fixtures, without adding a student setup step. A
 variant may use an existing organization with the same sport family.
 
 ## Defaults
@@ -131,7 +131,7 @@ have no invented medical explanation and do not predict future availability.
 Reports state the limited observed-game sample. Historical records and reports
 are available for traditional scouting; there is no simulation engine here.
 
-## Local verification
+## Automated verification
 
 Run `node --test tests/league.test.cjs` (or use the Node binary bundled with the
 local ChatGPT application if Node is not on `PATH`). The suite covers all nine

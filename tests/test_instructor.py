@@ -156,99 +156,76 @@ class LocalFilesTests(unittest.TestCase):
         self.assertIn("ADMIN_TOKEN_HASH=", output.getvalue())
 
 
-class UnifiedAccessCodeTests(unittest.TestCase):
+class AccessCodeCsvTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name) / "private"
         instructor.setup_files(self.directory, 2)
         self.config = instructor.load_config(self.directory)
-        with (self.directory / "access-codes.csv").open(newline="") as stream:
-            self.legacy = list(csv.DictReader(stream))
-        self.live = [{**row, "environment": "live", "gameUrl": instructor.LIVE_GAME_URL, "sportVariant": ""} for row in self.legacy]
-        self.local = {"gameId": "league-811", "accessCode": "L" * 43, "environment": "local-review", "gameUrl": "http://127.0.0.1:8765/game/", "sportVariant": "fresh-onboarding"}
+        self.path = self.directory / "access-codes.csv"
+        with self.path.open(newline="") as stream:
+            self.rows = list(csv.DictReader(stream))
 
-    def write_rows(self, rows, fields=None):
-        with (self.directory / "access-codes.csv").open("w", encoding="utf-8", newline="") as stream:
-            writer = csv.DictWriter(stream, fieldnames=fields or instructor.UNIFIED_CODE_FIELDS)
+    def write_rows(self, rows):
+        with self.path.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=instructor.CODE_FIELDS)
             writer.writeheader()
             writer.writerows(rows)
 
-    def test_legacy_two_column_codes_keep_existing_lookup_and_normalize_to_live(self):
-        rows = instructor.access_code_rows(self.directory)
-        self.assertEqual(rows, self.live)
-        self.assertEqual(instructor.game_id_for_code(self.directory, self.legacy[0]["accessCode"]), self.legacy[0]["gameId"])
+    def test_two_column_codes_preserve_exact_values_and_support_prompt_lookup(self):
+        self.assertEqual(instructor.access_code_rows(self.directory), self.rows)
+        self.assertEqual(instructor.game_id_for_code(self.directory, self.rows[0]["accessCode"]), self.rows[0]["gameId"])
 
-    def test_unified_codes_preserve_values_and_filter_live_even_with_local_first(self):
-        self.write_rows([self.local, *self.live])
-        self.assertEqual(instructor.access_code_rows(self.directory), [self.local, *self.live])
-        self.assertEqual(instructor.live_code_rows(self.directory), self.live)
-        self.assertEqual(instructor.game_id_for_code(self.directory, self.live[1]["accessCode"]), self.live[1]["gameId"])
-
-    def test_invalid_environment_urls_and_duplicate_codes_fail_closed(self):
-        variants = [
-            [{**self.local, "environment": "preview"}, *self.live],
-            [{**self.local, "gameUrl": instructor.LIVE_GAME_URL}, *self.live],
-            [{**self.local, "gameUrl": "http://localhost:8765/game/"}, *self.live],
-            [{**self.local, "gameUrl": "http://127.0.0.1:8765/game/?code=hidden"}, *self.live],
-            [{**self.local, "gameUrl": "http://127.0.0.1:99999/game/"}, *self.live],
-            [self.local, {**self.live[0], "gameUrl": "http://127.0.0.1:8765/game/"}],
-            [self.local, {**self.live[0], "accessCode": self.local["accessCode"]}],
-            [self.local, self.local, *self.live],
-        ]
-        for rows in variants:
+    def test_duplicate_game_ids_or_codes_fail_closed(self):
+        for rows in ([self.rows[0], self.rows[0]], [self.rows[0], {**self.rows[1], "accessCode": self.rows[0]["accessCode"]}]):
             with self.subTest(rows=rows):
                 self.write_rows(rows)
+                with self.assertRaisesRegex(storage_client.ConfigurationError, "duplicate"):
+                    instructor.access_code_rows(self.directory)
+
+    def test_invalid_headers_incomplete_rows_and_malformed_values_fail_closed(self):
+        invalid = [
+            "accessCode,gameId\n",
+            "gameId,accessCode,unexpectedColumn\n",
+            "gameId,accessCode\nleague-001\n",
+            "gameId,accessCode\nleague-001," + "A" * 43 + ",unexpected\n",
+            "gameId,accessCode\nunknown," + "A" * 43 + "\n",
+            "gameId,accessCode\nleague-001,incomplete-code\n",
+        ]
+        for contents in invalid:
+            with self.subTest(contents=contents):
+                self.path.write_text(contents, encoding="utf-8")
                 with self.assertRaises(storage_client.ConfigurationError):
                     instructor.access_code_rows(self.directory)
 
-    def test_local_prompted_reset_and_student_get_fail_before_any_api_request(self):
-        self.write_rows([self.local, *self.live])
-        client = ScriptedClient([])
-        for command in (["reset-team", "--prompt-code", "--expected-version", "0"], ["student-get"]):
-            with self.subTest(command=command):
-                errors = io.StringIO()
-                with patch.object(instructor, "client_and_config", return_value=(client, self.config)), patch.object(instructor.getpass, "getpass", return_value=self.local["accessCode"]), patch("sys.stderr", errors):
-                    status = instructor.main(["--local-dir", str(self.directory), *command])
-                self.assertEqual(status, 1)
-                self.assertIn("local-review code", errors.getvalue())
-                self.assertIn(self.local["gameUrl"], errors.getvalue())
-                self.assertNotIn(self.local["accessCode"], errors.getvalue())
-        self.assertEqual(client.requests, [])
-        self.assertFalse(instructor.pending_paths(self.directory))
+    def test_access_code_mapping_refuses_symlinks_without_touching_the_target(self):
+        target = Path(self.temporary.name) / "protected-codes.csv"
+        target.write_bytes(self.path.read_bytes())
+        before = target.read_bytes()
+        self.path.unlink()
+        self.path.symlink_to(target)
+        with self.assertRaisesRegex(storage_client.ConfigurationError, "symbolic link"):
+            instructor.access_code_rows(self.directory)
+        self.assertEqual(target.read_bytes(), before)
 
-    def test_local_ids_and_codes_are_rejected_for_mutations_and_durable_retries(self):
-        self.write_rows([self.local, *self.live])
-        client = ScriptedClient([])
-        requests = [
-            storage_client.new_request("admin.resetTeam", adminToken=self.config["adminToken"], gameId=self.local["gameId"], expectedVersion=0),
-            storage_client.new_request("admin.save", adminToken=self.config["adminToken"], gameId=self.local["gameId"], sport="soccer", expectedVersion=0),
-            storage_client.new_request("student.save", accessCode=self.local["accessCode"], sport="soccer", expectedVersion=0),
-            storage_client.new_request("admin.initialize", adminToken=self.config["adminToken"], records=[{"gameId": self.local["gameId"], "codeHash": "0" * 64, "sport": None}]),
-        ]
-        for request in requests:
-            with self.subTest(action=request["action"]):
-                with self.assertRaisesRegex(storage_client.ConfigurationError, "local.review"):
-                    instructor.mutation(client, self.directory, request)
-                self.assertFalse(instructor.pending_paths(self.directory))
-        pending = self.directory / "pending-request.json"
-        instructor.write_json(pending, requests[0], exclusive=True)
-        with self.assertRaisesRegex(storage_client.ConfigurationError, "local review"):
-            instructor.send_pending(client, pending, requests[0])
-        self.assertTrue(pending.exists())
-        self.assertEqual(client.requests, [])
+    def test_unknown_prompted_code_has_a_clear_error_without_printing_the_code(self):
+        code = "U" * 43
+        with self.assertRaises(storage_client.ConfigurationError) as raised:
+            instructor.game_id_for_code(self.directory, code)
+        self.assertNotIn(code, str(raised.exception))
+        self.assertIn("No unique fictional game", str(raised.exception))
 
-    def test_unknown_manual_live_ids_keep_existing_backend_behavior(self):
-        self.write_rows([self.local, *self.live])
+    def test_unknown_manual_ids_keep_existing_backend_validation_behavior(self):
         client = ScriptedClient([{"record": {**RECORD, "gameId": "league-999"}}])
         result = instructor.reset_team(client, self.config, self.directory, "league-999", 0)
         self.assertEqual(result["record"]["gameId"], "league-999")
         self.assertEqual(len(client.requests), 1)
 
-    def test_verification_rejects_insufficient_live_records_before_any_api_call(self):
-        self.write_rows([self.local, self.live[0]])
+    def test_verification_requires_two_issued_records_before_any_api_call(self):
+        self.write_rows(self.rows[:1])
         client = ScriptedClient([])
-        with self.assertRaisesRegex(storage_client.ConfigurationError, "two live"):
+        with self.assertRaisesRegex(storage_client.ConfigurationError, "two fictional"):
             instructor.verify_integration(client, self.config, self.directory)
         self.assertEqual(client.requests, [])
 

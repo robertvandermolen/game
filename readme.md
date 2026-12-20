@@ -1,6 +1,10 @@
 # SM 400 Sports Analytics
 
-Project site: https://robertvandermolen.github.io/game/
+The only playable game is the [published project site](https://robertvandermolen.github.io/game/).
+Development uses the existing source and nonplayable automated tests. See
+[AGENTS.md](AGENTS.md) for the permanent live-only project rule.
+The [live-only cleanup manifest](docs/live-only-cleanup.md) lists the removed
+playable copies and the source, assets, live credentials and backups preserved.
 
 **Current milestone: first playable recruiting round.** Persistent fictional
 leagues, team home, last-season roster statistics, player and recruit reports,
@@ -11,15 +15,13 @@ mobile controls. Board settings survive profile/report navigation. The existing
 Apps Script deployment is version 4 at the same URL, with existing codes and
 records preserved by the backed-up schema migration.
 
-Start the isolated [local recruiting review](docs/recruiting-local-review.md)
-with synthetic codes and disk-backed saves; it does not use Google or existing
-class records. Review the [backend upgrade, backup and rollback procedure](docs/recruiting-upgrade.md)
+Review the [backend upgrade, backup and rollback procedure](docs/recruiting-upgrade.md)
 before future backend updates. See the [release verification](docs/recruiting-release.md)
 for deployment status and live acceptance. Future
 simulation, advanced analytics, and all grading remain outside this milestone.
 
-**Previously verified live onboarding:** Apps Script deployment version 2 is live at the
-existing API URL. The complete Games tab was backed up before schema migration;
+**Previously verified live onboarding:** Earlier onboarding used Apps Script
+deployment version 2 at the existing API URL. The complete Games tab was backed up before schema migration;
 all three issued codes and their record versions were preserved during migration.
 The published Pages flow passed login, draft persistence, final team creation,
 independent Incognito retrieval, failed-save retry, and instructor reset checks.
@@ -28,7 +30,8 @@ fresh onboarding after private backups and the test-game reset. That is historic
 test state, not an inspection of current class records. See the [recorded acceptance results](docs/verification.md#onboarding-rollout-acceptance)
 for the historical 105 offline checks, tested viewports, and browser limits.
 Those results establish the earlier onboarding rollout, not recruiting browser
-acceptance. See the [local recruiting verification](docs/recruiting-verification.md) for the current milestone.
+acceptance. Current recruiting acceptance is recorded in the
+[release verification](docs/recruiting-release.md).
 
 ## Onboarding and storage
 
@@ -57,11 +60,11 @@ for service constraints.
 | `site/assets/images/`, `site/assets/sports/`, `site/assets/logos/` | Authorized public photo, sport icons, and team logos |
 | `site/assets/portraits/` | Approved v3 portrait runtime, masks, font and license |
 | `backend/apps_script/` | Server validation, authorization, storage, migration, and private backup actions |
-| `tools/` | Local Python instructor management and isolated Node review server |
+| `tools/` | Python instructor management of the existing live Google backend |
 | `tests/` | Offline backend, frontend, and Python checks with fictional fixtures |
 | `mockups/`, `SM400-Assets/` | Design references and supplied asset originals/manifest |
 | `docs/` | Setup, instructor procedures, architecture, and verification records |
-| `.local/` | Ignored private credentials, fictional codes, backups, and retry journals |
+| `.local/` | Ignored private credentials, issued live codes, backups, deployment source bundles and retry journals |
 
 Only `site/` is deployed by Pages. The approved portrait runtime belongs in the
 public frontend; source packages, references, review-only portraits, and local
@@ -81,8 +84,8 @@ real people outside the application.
 
 Server validation, script locks, expected record versions, and durable request
 receipts protect changes. Failed responses remain unconfirmed and can be
-retried with the same request ID. The live onboarding migration uses
-`saveSchemaVersion: 2`. The locally prepared recruiting upgrade adds schema 3
+retried with the same request ID. The earlier onboarding migration used
+`saveSchemaVersion: 2`. The deployed recruiting upgrade uses schema 3
 while preserving existing code hashes, versions and unrelated server state;
 the request API remains version 1. Instructor feature settings have a separate
 revision and do not rewrite student records.

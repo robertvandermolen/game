@@ -22,9 +22,8 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 git diff --check
 ```
 
-Results: 152 Node tests passed, one opt-in local HTTP integration test skipped,
-and 45 Python tests passed. The existing local HTTP integration acceptance and
-all 247 approved portraits were previously checked separately. New controller
+At release, 152 Node tests and 45 Python tests passed. All 247 approved
+portraits were previously checked separately. New controller
 and helper tests cover all nine sport variants, reversible sorting, combined
 filters, independent boards, profile/back restoration and mobile controls.
 
@@ -91,9 +90,8 @@ in native Chrome on 2026-12-19, including a separate Incognito session and a
 | Final reset | league-001 returned to sport selection at version 32 and league-002 at version 8; all original codes/hashes survived; preserved code 001 reopened fresh sport selection |
 | Existing progress | league-003 remained exactly equal to its post-migration baseline, including version 19 and its softball organization |
 
-The complete 14-code CSV was byte-for-byte unchanged during deployment. Use
-its `live` rows and their `gameUrl` for the published website; isolated local
-review codes remain local. No private configuration, credentials, code lists,
+The code CSV was byte-for-byte unchanged during deployment. Issued live codes
+belong to the published website. No private configuration, credentials, code lists,
 backups, instructor data or unapproved portrait collections were published.
 
 ## Remaining limits
