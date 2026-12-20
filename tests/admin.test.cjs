@@ -334,3 +334,29 @@ test('deleting an entire custom semester removes its empty batch while preservin
   assert.equal(batches.some(item => item.batchId === 'legacy'), true);
   assert.deepEqual(f.db.rows.map(row => row.gameId), ['league-001', 'league-002', 'league-003']);
 });
+
+test('new dashboard issuance resamples numeric/hyphen prefixes for lossless CSV while preserving legacy credentials', () => {
+  const f = fixture();
+  const legacy = '-1' + 'A'.repeat(41);
+  f.db.rows[0].codeHash = hash(legacy);
+  const existing = clone(f.db.rows);
+  const candidates = ['1'.repeat(43), '-1' + 'b'.repeat(41), 'C'.repeat(43)];
+  let attempts = 0;
+  f.deps.newToken = () => candidates[attempts++];
+  const result = f.send('admin.accounts.create', { quantity: 1, expectedAdminVersion: 0 });
+  assert.equal(attempts, 3, 'Nonletter-leading random tokens are resampled, not modified');
+  const issued = result.issued[0];
+  assert.match(issued.accessCode, /^[A-Za-z][A-Za-z0-9_-]{42}$/);
+  assert.equal(issued.accessCode, 'C'.repeat(43));
+  assert.equal(f.db.rows.find(row => row.gameId === issued.gameId).codeHash, hash(issued.accessCode));
+  assert.equal(JSON.stringify(f.db.commits).includes(issued.accessCode), false);
+  assert.deepEqual(f.db.rows.slice(0, existing.length), existing, 'Existing minus-leading credentials and saved progress remain unchanged');
+  const exhausted = fixture();
+  let rejectedAttempts = 0;
+  exhausted.deps.newToken = () => { rejectedAttempts++; return '-1' + 'D'.repeat(41); };
+  rejects('UNAVAILABLE', () => exhausted.send('admin.accounts.create', { quantity: 1, expectedAdminVersion: 0 }));
+  assert.equal(rejectedAttempts, 8, 'The existing bounded allocation loop is retained');
+  assert.equal(exhausted.db.commits.length, 0);
+  assert.equal(exhausted.db.backups.length, 0);
+  assert.equal(exhausted.db.rows.length, 3);
+});

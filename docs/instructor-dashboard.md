@@ -66,6 +66,8 @@ a bulk operation; review the displayed count before confirming.
 
 **Create accounts** accepts a quantity from **1 to 30** and an optional semester
 batch. Every account receives a unique random code; only its hash is stored.
+New dashboard codes begin with a letter to avoid spreadsheet numeric/formula
+coercion when exported, while all existing issued codes remain valid.
 Newly issued codes appear in a masked issuance panel, where you can reveal,
 copy, or download them as a private CSV. Save that CSV before leaving the page
 or logging out. The dashboard cannot reconstruct a code from its stored hash
@@ -268,6 +270,6 @@ Pure and mocked tests cover authorization, private projections, code issuance,
 regeneration, status changes, resets/deletion, batches, feature overrides,
 concurrent versions, interrupted transaction replay and bounded audit retention.
 Live Google sign-in, deployed transport, temporary-account lifecycle and mobile
-acceptance must also be verified on the existing infrastructure. Final recorded
-results belong in [verification.md](verification.md); this guide does not claim
-that an unperformed deployment or browser check passed.
+acceptance were verified on the existing infrastructure. See the
+[dashboard release record](instructor-dashboard-release.md) for the performed
+checks, preservation results and browser limitations.

@@ -240,6 +240,9 @@ var AdminCore = (function () {
         for (var attempt = 0; attempt < 8; attempt++) {
           var value = deps.newToken();
           if (!TOKEN.test(value || '')) fail('UNAVAILABLE', 'The secure account-code source is unavailable.');
+          // Keep newly exported CSV cells textual without altering any issued
+          // legacy code or accepting fewer random bytes from the generator.
+          if (!/^[A-Za-z]/.test(value)) continue;
           hashed = deps.hash(value);
           if (HASH.test(hashed) && hashes.indexOf(hashed) === -1) { code = value; hashes.push(hashed); break; }
         }
