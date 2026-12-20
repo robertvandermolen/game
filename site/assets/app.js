@@ -1,11 +1,11 @@
-import { createApi, createSession, DEFAULT_BRANDING } from "./api.js";
-import { SPORTS, LOGOS } from "./catalog.js";
-import { renderLogo, renderSportIcon, colorsHaveLowContrast } from "./branding.js";
-import { renderJersey } from "./jerseys.js";
-import { athleticText, escapeText as esc } from "./athletic-type.js";
-import { stageForRecord, normalizeTeamName, validTeamName } from "./progression.js";
-import { createManagement } from "./management.js";
-import { LIVE_GAME_URL, isCanonicalGameLocation, bootstrapGame } from "./deployment.js";
+import { createApi, createSession, DEFAULT_BRANDING } from "./api.js?v=20261220-leagues";
+import { SPORTS, LOGOS, sportFamily, sportLabel } from "./catalog.js?v=20261220-leagues";
+import { renderLogo, renderSportIcon, colorsHaveLowContrast } from "./branding.js?v=20261220-leagues";
+import { renderJersey } from "./jerseys.js?v=20261220-leagues";
+import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261220-leagues";
+import { stageForRecord, normalizeTeamName, validTeamName } from "./progression.js?v=20261220-leagues";
+import { createManagement } from "./management.js?v=20261220-leagues";
+import { LIVE_GAME_URL, isCanonicalGameLocation, bootstrapGame } from "./deployment.js?v=20261220-leagues";
 
 const root = document.getElementById("app");
 const dialog = document.getElementById("team-confirmation");
@@ -18,6 +18,9 @@ let api;
 let session;
 let view = "welcome";
 let sportChoice = null;
+let sportFamilyChoice = null;
+let divisionChoice = null;
+const DIVIDED_SPORTS = ["basketball", "soccer", "volleyball"];
 let draft = { ...DEFAULT_BRANDING };
 let savedDraft = "";
 let draftTimer;
@@ -37,7 +40,11 @@ let management = null;
 
 const $ = (id) => document.getElementById(id);
 const signature = (value) => JSON.stringify(value);
-const selectedSport = () => SPORTS.find((sport) => sport.id === (sportChoice || session?.record?.sport));
+const selectedSport = () => {
+  const id = sportChoice || session?.record?.sport;
+  const family = SPORTS.find(sport => sport.id === sportFamily(id));
+  return family ? { ...family, id, label: sportLabel(id) } : undefined;
+};
 const normalizeName = normalizeTeamName;
 const normalizedDraft = () => ({ ...draft, homeCity: normalizeName(draft.homeCity), nickname: normalizeName(draft.nickname) });
 const validName = validTeamName;
@@ -128,6 +135,8 @@ function adoptRecord() {
   sessionRevision += 1;
   const record = session.record;
   sportChoice = record.sport;
+  sportFamilyChoice = sportFamily(record.sport);
+  divisionChoice = record.sport && DIVIDED_SPORTS.includes(sportFamilyChoice) ? (record.sport.startsWith("mens-") ? "mens" : "womens") : null;
   draft = { ...record.teamDraft };
   savedDraft = signature(normalizedDraft());
   needsReload = false;
@@ -148,7 +157,7 @@ function showSports() {
   view = "sports";
   window.scrollTo?.(0, 0);
   document.body.dataset.screen = "sports";
-  root.innerHTML = `<div class="game-shell">${header()}<main class="sport-screen"><h1 class="screen-heading">${athleticText("SELECT YOUR SPORT")}</h1><p class="sport-subtitle">You’ll manage a team in this sport for the semester.</p><div class="sport-grid" role="radiogroup" aria-label="Sport">${SPORTS.map((sport, index) => `<button type="button" class="sport-card${sportChoice === sport.id ? " is-selected" : ""}" role="radio" aria-checked="${sportChoice === sport.id}" tabindex="${sportChoice === sport.id || (!sportChoice && index === 0) ? "0" : "-1"}" data-sport="${sport.id}" data-write-control><span class="sport-card-icon" aria-hidden="true"></span><span class="sport-card-label">${sport.label}</span><span class="sport-check">${check}</span></button>`).join("")}</div><button id="continue" class="primary-button sports-continue" type="button" data-write-control><span>Continue</span>${arrow}</button>${statusMarkup()}</main></div>`;
+  root.innerHTML = `<div class="game-shell">${header()}<main class="sport-screen"><h1 class="screen-heading">${athleticText("SELECT YOUR SPORT")}</h1><p class="sport-subtitle">You’ll manage a team in this sport for the semester.</p><div class="sport-grid" role="radiogroup" aria-label="Sport">${SPORTS.map((sport, index) => `<button type="button" class="sport-card${sportFamilyChoice === sport.id ? " is-selected" : ""}" role="radio" aria-checked="${sportFamilyChoice === sport.id}" tabindex="${sportFamilyChoice === sport.id || (!sportFamilyChoice && index === 0) ? "0" : "-1"}" data-sport="${sport.id}" data-write-control><span class="sport-card-icon" aria-hidden="true"></span><span class="sport-card-label">${sport.label}</span><span class="sport-check">${check}</span></button>`).join("")}</div>${divisionMarkup()}<button id="continue" class="primary-button sports-continue" type="button" data-write-control><span>Continue</span>${arrow}</button>${statusMarkup()}</main></div>`;
   for (const card of document.querySelectorAll("[data-sport]")) {
     card.addEventListener("click", () => selectSport(card.dataset.sport));
     card.addEventListener("keydown", (event) => {
@@ -160,6 +169,16 @@ function showSports() {
       document.querySelector(`[data-sport="${SPORTS[next].id}"]`).focus();
     });
   }
+  for (const button of document.querySelectorAll("[data-division]")) {
+    button.addEventListener("click", () => selectDivision(button.dataset.division));
+    button.addEventListener("keydown", event => {
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const id = event.key === "Home" ? "womens" : event.key === "End" ? "mens" : button.dataset.division === "womens" ? "mens" : "womens";
+      selectDivision(id);
+      document.querySelector(`[data-division="${id}"]`).focus();
+    });
+  }
   $("continue").addEventListener("click", () => void continueToTeam());
   bindRecovery();
   void paintSports();
@@ -168,7 +187,7 @@ function showSports() {
 async function paintSports() {
   const revision = ++sportRevision;
   for (const sport of SPORTS) {
-    const svg = await renderSportIcon(sport.id, { color: sportChoice === sport.id ? "#FFFFFF" : "#85C4EE", selected: sportChoice === sport.id });
+    const svg = await renderSportIcon(sport.id, { color: sportFamilyChoice === sport.id ? "#FFFFFF" : "#85C4EE", selected: sportFamilyChoice === sport.id });
     if (revision !== sportRevision || view !== "sports") return;
     const target = document.querySelector(`[data-sport="${sport.id}"] .sport-card-icon`);
     if (target) target.innerHTML = svg;
@@ -177,15 +196,41 @@ async function paintSports() {
 
 function selectSport(id) {
   if (activeWrite || session.hasPendingSave || needsReload) return;
-  sportChoice = id;
+  if (sportFamilyChoice !== id) divisionChoice = null;
+  sportFamilyChoice = id;
+  sportChoice = DIVIDED_SPORTS.includes(id) ? divisionChoice ? divisionChoice + "-" + id : null : id;
   for (const card of document.querySelectorAll("[data-sport]")) {
     const selected = card.dataset.sport === id;
     card.classList.toggle("is-selected", selected);
     card.setAttribute("aria-checked", String(selected));
     card.tabIndex = selected ? 0 : -1;
   }
+  updateDivisionControls();
   syncControls();
   void paintSports();
+}
+
+function divisionMarkup() {
+  return `<section class="division-choice" id="division-choice"${DIVIDED_SPORTS.includes(sportFamilyChoice) ? "" : " hidden"}><h2>Choose your league</h2><div class="division-options" role="radiogroup" aria-label="League">${[["womens", "Women’s"], ["mens", "Men’s"]].map(([id, label], index) => `<button type="button" class="division-option${divisionChoice === id ? " is-selected" : ""}" role="radio" aria-checked="${divisionChoice === id}" tabindex="${divisionChoice === id || (!divisionChoice && index === 0) ? "0" : "-1"}" data-division="${id}" data-write-control>${label}</button>`).join("")}</div></section>`;
+}
+
+function updateDivisionControls() {
+  const group = $("division-choice");
+  if (group) group.hidden = !DIVIDED_SPORTS.includes(sportFamilyChoice);
+  for (const button of document.querySelectorAll("[data-division]")) {
+    const selected = button.dataset.division === divisionChoice;
+    button.classList.toggle("is-selected", selected);
+    button.setAttribute("aria-checked", String(selected));
+    button.tabIndex = selected || (!divisionChoice && button.dataset.division === "womens") ? 0 : -1;
+  }
+}
+
+function selectDivision(id) {
+  if (activeWrite || session.hasPendingSave || needsReload || !DIVIDED_SPORTS.includes(sportFamilyChoice) || !["womens", "mens"].includes(id)) return;
+  divisionChoice = id;
+  sportChoice = id + "-" + sportFamilyChoice;
+  updateDivisionControls();
+  syncControls();
 }
 
 async function continueToTeam() {
@@ -452,6 +497,8 @@ async function logout() {
   session.logout();
   draft = { ...DEFAULT_BRANDING };
   sportChoice = null;
+  sportFamilyChoice = null;
+  divisionChoice = null;
   savedDraft = "";
   pendingIntent = null;
   needsReload = false;

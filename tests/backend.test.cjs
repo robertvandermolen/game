@@ -578,8 +578,11 @@ function teamFields(overrides = {}) {
   };
 }
 
-test('all six asset sports can be saved and finalized with each sport retained', () => {
-  assert.deepEqual(clone(Storage.sports).sort(), ['baseball', 'basketball', 'football', 'soccer', 'softball', 'volleyball']);
+test('legacy sports and explicit variants can be saved and finalized with each sport retained', () => {
+  assert.deepEqual(clone(Storage.sports).sort(), [
+    'baseball', 'basketball', 'football', 'mens-basketball', 'mens-soccer', 'mens-volleyball',
+    'soccer', 'softball', 'volleyball', 'womens-basketball', 'womens-soccer', 'womens-volleyball'
+  ]);
   for (const sport of Storage.sports) {
     const f = fixture();
     f.initialize();

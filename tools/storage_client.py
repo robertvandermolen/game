@@ -16,7 +16,12 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-SPORTS = ("basketball", "soccer", "baseball", "softball", "volleyball", "football")
+# Keep legacy IDs valid without changing existing records or private imports.
+SPORTS = (
+    "basketball", "soccer", "baseball", "softball", "volleyball", "football",
+    "mens-basketball", "womens-basketball", "mens-soccer", "womens-soccer",
+    "mens-volleyball", "womens-volleyball",
+)
 LOGO_IDS = {
     "foxes", "comets", "summit", "tempest", "wings", "breakers", "royals",
     "pilots", "mustangs", "anchors", "guardians", "inferno",

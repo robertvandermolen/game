@@ -1,6 +1,7 @@
-import { athleticText, escapeText as esc } from "./athletic-type.js";
-import { renderLogo } from "./branding.js";
-import { createPortraitObserver } from "./player-portraits.js";
+import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261220-leagues";
+import { renderLogo } from "./branding.js?v=20261220-leagues";
+import { createPortraitObserver } from "./player-portraits.js?v=20261220-leagues";
+import { sportFamily, sportLabel } from "./catalog.js?v=20261220-leagues";
 
 const LOCK_COPY = "Unlocks later in the semester";
 const ARROW = '<svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 10h19m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
@@ -147,7 +148,7 @@ export function createManagement({ root, session, onLogout }) {
     const org = organization();
     const last = state?.lastSeasonRecord;
     const seasonRecord = last ? last.wins + "–" + last.losses + (last.draws ? "–" + last.draws : "") : "—";
-    return '<section class="team-banner" aria-label="Organization summary"><div class="banner-watermark" data-team-logo></div><div class="banner-identity"><div class="banner-logo" data-team-logo></div><div><p>' + esc(state?.sportLabel || org.sport) + '</p><h1>' + esc(org.homeCity + " " + org.nickname) + '</h1></div></div><dl class="banner-numbers"><div><dt>Last season</dt><dd>' + seasonRecord + '</dd></div><div><dt>Roster</dt><dd>' + (state ? state.roster.length + " / " + state.totalSpots : "—") + '</dd></div><div><dt>Recruiting budget</dt><dd>' + (state ? formatMoney(state.budget) : "—") + '</dd></div></dl></section>';
+    return '<section class="team-banner" aria-label="Organization summary"><div class="banner-watermark" data-team-logo></div><div class="banner-identity"><div class="banner-logo" data-team-logo></div><div><p>' + esc(state?.sportLabel || sportLabel(org.sport)) + '</p><h1>' + esc(org.homeCity + " " + org.nickname) + '</h1></div></div><dl class="banner-numbers"><div><dt>Last season</dt><dd>' + seasonRecord + '</dd></div><div><dt>Roster</dt><dd>' + (state ? state.roster.length + " / " + state.totalSpots : "—") + '</dd></div><div><dt>Recruiting budget</dt><dd>' + (state ? formatMoney(state.budget) : "—") + '</dd></div></dl></section>';
   }
 
   function feedback() {
@@ -222,7 +223,7 @@ export function createManagement({ root, session, onLogout }) {
   }
 
   function playerSummary(player, recruiting) {
-    const extraStats = league().sportKey.endsWith("basketball") ? [
+    const extraStats = sportFamily(league().sportKey) === "basketball" ? [
       { key: "minPerGame", label: "MIN", format: "decimal1" },
       { key: "threePct", label: "3PT %", format: "percent1" },
       { key: "ftPct", label: "FT %", format: "percent1" },
@@ -287,7 +288,7 @@ export function createManagement({ root, session, onLogout }) {
   }
 
   function statistics(player, all) {
-    const cols = !all && league().sportKey.endsWith("basketball") ? [
+    const cols = !all && sportFamily(league().sportKey) === "basketball" ? [
       { key: "minPerGame", label: "MIN", format: "decimal1" },
       { key: "ppg", label: "PTS", format: "decimal1" },
       { key: "rpg", label: "REB", format: "decimal1" },

@@ -1,6 +1,6 @@
-import { SPORTS, LOGOS, DEFAULT_COLORS } from "./catalog.js";
+import { SPORTS, SPORT_IDS, LOGOS, DEFAULT_COLORS, sportFamily, sportLabel } from "./catalog.js?v=20261220-leagues";
 
-export { SPORTS, LOGOS, DEFAULT_COLORS } from "./catalog.js";
+export { SPORTS, LOGOS, DEFAULT_COLORS } from "./catalog.js?v=20261220-leagues";
 
 export function escapeXml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({
@@ -143,12 +143,12 @@ export async function renderLogo(id, colors = DEFAULT_COLORS, options = {}) {
 }
 
 export async function renderSportIcon(id, { color = "#85C4EE", selected = false, ...options } = {}) {
-  const entry = SPORTS.find((sport) => sport.id === id);
+  const entry = SPORT_IDS.includes(id) && SPORTS.find((sport) => sport.id === sportFamily(id));
   if (!entry) throw new RangeError("Choose a sport from the catalog.");
   const paint = normalizeColor(selected ? "#FFFFFF" : color);
   const source = sanitizeSvg(await (options.loadSvg || loadOriginal)(entry.iconUrl))
     .replace(/#85C4EE/gi, paint);
-  return rootAttributes(source, { ...options, label: options.label || entry.label });
+  return rootAttributes(source, { ...options, label: options.label || sportLabel(id) });
 }
 
 function luminance(color) {

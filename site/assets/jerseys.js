@@ -1,6 +1,6 @@
-import { SPORTS, DEFAULT_COLORS } from "./catalog.js";
-import { escapeXml, normalizeColor, sanitizeSvg, contrastRatio } from "./branding.js";
-import { athleticText } from "./athletic-type.js";
+import { SPORT_IDS, DEFAULT_COLORS, sportFamily, sportLabel } from "./catalog.js?v=20261220-leagues";
+import { escapeXml, normalizeColor, sanitizeSvg, contrastRatio } from "./branding.js?v=20261220-leagues";
+import { athleticText } from "./athletic-type.js?v=20261220-leagues";
 
 let drawingSequence = 0;
 
@@ -133,18 +133,19 @@ export function renderJersey({
   secondaryColor = DEFAULT_COLORS.secondaryColor,
   logoSvg = "", number = 40,
 } = {}) {
-  const template = Object.prototype.hasOwnProperty.call(TEMPLATES, sport) ? TEMPLATES[sport] : null;
+  const family = sportFamily(sport);
+  const template = SPORT_IDS.includes(sport) && Object.prototype.hasOwnProperty.call(TEMPLATES, family) ? TEMPLATES[family] : null;
   if (!template) throw new RangeError("Choose a sport from the catalog.");
   const primary = normalizeColor(primaryColor);
   const secondary = normalizeColor(secondaryColor);
   const city = teamText(homeCity, "Your city");
   const name = teamText(nickname, "Your team");
-  const label = `${city} ${name} ${SPORTS.find((item) => item.id === sport).label} jersey`;
+  const label = `${city} ${name} ${sportLabel(sport)} jersey`;
   const prefix = `jersey-${++drawingSequence}`;
   const body = template.body;
   const textColor = contrastRatio(primary, "#FFFFFF") >= contrastRatio(primary, "#07152D") ?
     "#FFFFFF" : "#07152D";
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 520" class="jersey-art jersey-${sport}" role="img" aria-labelledby="${prefix}-title" focusable="false">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 520" class="jersey-art jersey-${family}" role="img" aria-labelledby="${prefix}-title" focusable="false">
     <title id="${prefix}-title">${escapeXml(label)}</title>
     <defs>
       <clipPath id="${prefix}-cut"><path d="${body}"/></clipPath>

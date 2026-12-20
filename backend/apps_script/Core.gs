@@ -8,7 +8,9 @@ var SportsStorage = (function () {
   var MAX_RECEIPTS = 16;
   var SAVE_SCHEMA_VERSION = 3;
   var FEATURE_NAMES = ['teamStats', 'advancedAnalytics', 'gameLog', 'recruiting'];
-  var SPORTS = ['basketball', 'soccer', 'baseball', 'softball', 'volleyball', 'football'];
+  // Legacy IDs remain valid so existing records retain their original sport.
+  var SPORTS = ['basketball', 'soccer', 'baseball', 'softball', 'volleyball', 'football',
+    'mens-basketball', 'womens-basketball', 'mens-soccer', 'womens-soccer', 'mens-volleyball', 'womens-volleyball'];
   var LOGOS = ['foxes', 'comets', 'summit', 'tempest', 'wings', 'breakers', 'royals', 'pilots', 'mustangs', 'anchors', 'guardians', 'inferno'];
   var BRANDING_FIELDS = ['homeCity', 'nickname', 'primaryColor', 'secondaryColor', 'logoId'];
   var TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;

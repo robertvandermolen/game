@@ -1,3 +1,5 @@
+import { SPORT_IDS } from "./catalog.js?v=20261220-leagues";
+
 export const SPORTS = Object.freeze([
   "basketball", "soccer", "volleyball", "baseball", "softball", "football",
 ]);
@@ -130,7 +132,7 @@ export function validateLeague(value) {
 export function validateRecord(record) {
   if (!record || typeof record !== "object" || Array.isArray(record) ||
       !/^league-[0-9]{3}$/.test(record.gameId) ||
-      !(record.sport === null || SPORTS.includes(record.sport)) ||
+      !(record.sport === null || SPORT_IDS.includes(record.sport)) ||
       !Number.isSafeInteger(record.version) || record.version < 0 ||
       typeof record.updatedAt !== "string" || !Number.isFinite(Date.parse(record.updatedAt))) {
     throw new ApiError("TRANSPORT", "The backend returned an invalid record.", { uncertain: true });
@@ -141,7 +143,7 @@ export function validateRecord(record) {
   if (record.organization != null) {
     const org = record.organization;
     const branding = validateBranding(org, true);
-    if (typeof org.organizationId !== "string" || !org.organizationId || !SPORTS.includes(org.sport) ||
+    if (typeof org.organizationId !== "string" || !org.organizationId || !SPORT_IDS.includes(org.sport) ||
         org.sport !== record.sport || org.creationStatus !== "created" || !Number.isFinite(Date.parse(org.createdAt))) {
       throw new ApiError("TRANSPORT", "The server returned an invalid organization.", { uncertain: true });
     }
@@ -294,7 +296,7 @@ export function createSession(api) {
       return exclusive(async () => {
         if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
         if (pending) throw new ApiError("PENDING", "Retry or reload the unresolved save first.");
-        if (!SPORTS.includes(sport)) throw new ApiError("VALIDATION", "Select a supported sport.");
+        if (!SPORT_IDS.includes(sport)) throw new ApiError("VALIDATION", "Select a supported sport.");
         pending = api.makeRequest("student.save", {
           accessCode, sport, expectedVersion: record.version,
         });

@@ -10,6 +10,23 @@ export const SPORTS = Object.freeze([
   id, label, iconUrl: `./assets/sports/svg/${id}.svg`,
 })));
 
+export const SPORT_IDS = Object.freeze([
+  ...SPORTS.map(({ id }) => id),
+  "mens-basketball", "womens-basketball",
+  "mens-soccer", "womens-soccer",
+  "mens-volleyball", "womens-volleyball",
+]);
+
+export function sportFamily(id) {
+  return typeof id === "string" ? id.replace(/^(?:mens|womens)-/, "") : id;
+}
+
+export function sportLabel(id) {
+  const label = SPORTS.find((sport) => sport.id === sportFamily(id))?.label;
+  if (!label) return typeof id === "string" ? id : "";
+  return (id.startsWith("mens-") ? "Men's " : id.startsWith("womens-") ? "Women's " : "") + label;
+}
+
 export const LOGOS = Object.freeze([
   ["foxes", "Foxes"], ["comets", "Comets"], ["summit", "Summit"],
   ["tempest", "Tempest"], ["wings", "Wings"], ["breakers", "Breakers"],

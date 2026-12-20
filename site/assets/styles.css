@@ -228,3 +228,12 @@ noscript { display: block; padding: 30px; color: #fff; }
 }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; } }
+
+.division-choice { margin: 28px auto 0; text-align: center; max-width: 540px; }
+.division-choice[hidden] { display: none; }
+.division-choice h2 { margin: 0 0 14px; font-size: clamp(19px, 1.65vw, 26px); color: #fff; }
+.division-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.division-option { padding: 15px 20px; min-height: 52px; border: 2px solid #709bc6; border-radius: 10px; background: #0b284b; color: #dcebf8; font: inherit; font-size: 20px; cursor: pointer; }
+.division-option.is-selected { background: #85c4ee; border-color: #85c4ee; color: #071d38; }
+.division-option:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+.division-option:disabled { opacity: .6; cursor: wait; }
