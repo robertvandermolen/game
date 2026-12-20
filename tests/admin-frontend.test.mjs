@@ -6,9 +6,9 @@ import vm from "node:vm";
 import { createAdminSession, ADMIN_URL, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "../site/assets/admin-api.js";
 
 test("chosen code lists preserve case and CSV values and reject invalid or repeated entries", () => {
-  const codes = ["Fixture-Alpha2027", "Fixture-alpha2027", "F".repeat(64)];
+  const codes = ["1", "Fixture-Alpha2027", "Fixture-alpha2027", " Space !?É ", "F".repeat(80), "Unicode\u2028separator"];
   assert.deepEqual(chosenAccessCodes(codes.join("\r\n") + "\r\n"), codes);
-  for (const invalid of ["", "TooShort", "1Invalid2027", "Fixture With Space", " Fixture-Alpha2027", "Fixture-Alpha2027\u2028", "F".repeat(65), "Fixture-Alpha2027\nFixture-Alpha2027", codes.join("\n") + "\n\n", Array(31).fill("Fixture-Alpha2027").join("\n")]) assert.throws(() => chosenAccessCodes(invalid), { code: "VALIDATION" });
+  for (const invalid of ["", "Fixture-Alpha2027\nFixture-Alpha2027", codes.join("\n") + "\n\n", Array.from({ length: 31 }, (_, index) => String(index)).join("\n")]) assert.throws(() => chosenAccessCodes(invalid), { code: "VALIDATION" });
   const csv = csvDocument(["gameId", "accessCode"], codes.map((code, index) => ["league-00" + index, code]));
   for (const code of codes) assert.ok(csv.includes('"' + code + '"'));
 });
@@ -29,11 +29,11 @@ test("teacher dialogs send chosen creation and code replacement with exact revis
   await create[3](new Map([["codeMode", "random"], ["quantity", "3"], ["batchId", ""]]));
   assert.equal(calls[1].fields.quantity, 3); assert.equal(Object.hasOwn(calls[1].fields, "accessCodes"), false);
   context.changeFixture();
-  const change = dialogs[1], form = new Map([["accessCode", "Fixture-Edited2027"], ["repeatCode", "Fixture-Edited2027"]]);
-  assert.equal(change[4].expected, "CHANGE CODE"); assert.ok(change[1].includes('pattern="[A-Za-z][A-Za-z0-9_\\-]{11,63}"'));
+  const change = dialogs[1], form = new Map([["accessCode", "1"], ["repeatCode", "1"]]);
+  assert.equal(change[4].expected, "CHANGE CODE"); assert.doesNotMatch(change[1], /\b(?:pattern|minlength|maxlength)=/);
   assert.throws(() => change[4].validate(new Map([["accessCode", "Fixture-Edited2027"], ["repeatCode", "Different-Code2027"]])), /do not match/);
   change[4].validate(form); await change[3](form);
-  assert.deepEqual(JSON.parse(JSON.stringify(calls[2])), { action: "admin.accounts.change", fields: { operation: "set-code", targets: [{ gameId: "league-001", expectedVersion: 8, expectedRecordVersion: 42 }], accessCode: "Fixture-Edited2027", confirmation: "CHANGE CODE" } });
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[2])), { action: "admin.accounts.change", fields: { operation: "set-code", targets: [{ gameId: "league-001", expectedVersion: 8, expectedRecordVersion: 42 }], accessCode: "1", confirmation: "CHANGE CODE" } });
 });
 import { escapeText } from "../site/assets/athletic-type.js";
 import { createAssetLoader, renderLogo } from "../site/assets/branding.js";

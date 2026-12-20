@@ -13,11 +13,9 @@ const endpoint = "https://script.google.com/macros/s/test-deployment/exec";
 const code = "A".repeat(43); // Non-production fixture only.
 const customCode12 = "AbCd_1234-xY";
 const customCode64 = "Z" + "aB0_-".repeat(12) + "9xY";
-const acceptedCodes = [customCode12, customCode64, code, "7".repeat(43), "-" + "a".repeat(42), "_" + "a".repeat(42)];
+const acceptedCodes = ["1", " ", " Space !?É ", "A".repeat(80), customCode12, customCode64, code, "7".repeat(43), "-" + "a".repeat(42), "_" + "a".repeat(42), "Line\nbreak"];
 const malformedCodes = [
-  "", "A".repeat(11), "A".repeat(65), "1".repeat(12), "_" + "a".repeat(11), "-" + "a".repeat(11),
-  "AbCd.1234-xY", "AbCd 1234-xY", "ÉbCd_1234-xY", " " + customCode12, customCode12 + " ",
-  customCode12 + "\n", code + "\r\n", null, 123456789012, [customCode12], new String(customCode12),
+  "", null, 123456789012, [customCode12], new String(customCode12),
 ];
 const fixture = (version = 0, sport = null) => ({
   gameId: "league-001", sport, version, updatedAt: "2026-12-19T18:00:00.000Z",
@@ -72,7 +70,7 @@ test("server rejections remain visible rather than becoming successful saves", a
   await assert.rejects(api.send(api.makeRequest("student.get", { accessCode: code })), { code: "AUTH" });
 });
 
-test("student login accepts both custom boundaries and all existing generated-code prefixes literally", async () => {
+test("student login accepts every nonempty string and all existing generated-code prefixes literally", async () => {
   for (const accessCode of acceptedCodes) {
     const seen = [];
     const session = createSession({
@@ -138,7 +136,7 @@ test("custom student credentials stay in memory and a new session cannot recover
   }
 });
 
-test("the actual welcome form accepts the same code formats and submits the exact entered case", async () => {
+test("the actual welcome form has no code format limits and submits the exact entered value", async () => {
   const appSource = await readFile(new URL("../site/assets/app.js", import.meta.url), "utf8");
   const welcomeSource = appSource.slice(appSource.indexOf("function showWelcome("), appSource.indexOf("function showCanonicalGameLink("));
   const elements = new Map();
@@ -155,20 +153,15 @@ test("the actual welcome form accepts the same code formats and submits the exac
     session: { busy: false, login: async code => submitted.push(code) }, adoptRecord() {}, showSavedStage() {},
   });
   const input = root.markup.match(/<input\b[^>]*id="access-code"[^>]*>/)[0];
-  const minimum = Number(input.match(/\bminlength="(\d+)"/)[1]);
-  const maximum = Number(input.match(/\bmaxlength="(\d+)"/)[1]);
-  const pattern = new RegExp("^(?:" + input.match(/\bpattern="([^"]+)"/)[1] + ")$", "v");
-  assert.equal(minimum, 12);
-  assert.equal(maximum, 64);
-  const valid = value => typeof value === "string" && value.length >= minimum && value.length <= maximum && value === value.trim() && pattern.test(value);
-  for (const value of acceptedCodes) assert.equal(valid(value), true);
-  for (const value of malformedCodes) assert.equal(valid(value), false);
-  for (const value of [customCode12, customCode64, " " + customCode12 + " "]) {
+  assert.match(input, /\brequired\b/);
+  assert.doesNotMatch(input, /\b(?:minlength|maxlength|pattern)=/);
+  const values = ["1", " Space !?É ", "A".repeat(80), customCode12, customCode64];
+  for (const value of values) {
     elements.get("access-code").value = value;
     await elements.get("login-form").listeners.submit({ preventDefault() {} });
     assert.equal(elements.get("access-code").value, "");
   }
-  assert.deepEqual(submitted, [customCode12, customCode64, " " + customCode12 + " "], "The handler must leave rejection of whitespace to validation without changing the entered credential");
+  assert.deepEqual(submitted, values, "The handler must preserve the entered credential literally");
 });
 
 test("a lost save response preserves its exact payload and version for an idempotent retry", async () => {

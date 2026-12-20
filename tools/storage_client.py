@@ -21,7 +21,7 @@ LOGO_IDS = {
     "foxes", "comets", "summit", "tempest", "wings", "breakers", "royals",
     "pilots", "mustangs", "anchors", "guardians", "inferno",
 }
-CODE_PATTERN = re.compile(r"(?:[A-Za-z0-9_-]{43}|[A-Za-z][A-Za-z0-9_-]{11,63})\Z")
+CODE_PATTERN = re.compile(r"[\s\S]+\Z")
 ADMIN_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 GAME_PATTERN = re.compile(r"league-[0-9]{3}\Z")
 TRUSTED_HOSTS = {"script.google.com", "script.googleusercontent.com"}
@@ -66,8 +66,7 @@ def validate_api_url(value: str) -> str:
 def validate_code(value: str) -> str:
     if not isinstance(value, str) or not CODE_PATTERN.fullmatch(value):
         raise ConfigurationError(
-            "Use a generated 43-character access code or a 12–64-character code "
-            "starting with a letter and containing only letters, numbers, underscores, or hyphens."
+            "Enter an access code."
         )
     return value
 

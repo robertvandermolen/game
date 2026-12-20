@@ -56,20 +56,20 @@ function finalize(f, id = 'league-001') {
 
 test('chosen codes create distinct hash-only accounts and replay never persists or reissues plaintext', () => {
   const f = fixture(), before = clone(f.db.rows), id = crypto.randomUUID();
-  const codes = ['Fixture-Alpha-2027', 'Fixture-alpha-2027', 'L' + 'x'.repeat(63)];
+  const codes = ['1', 'Fixture-Alpha-2027', 'Fixture-alpha-2027', ' Space !?É ', 'L' + 'x'.repeat(80), 'Line\nbreak'];
   const fields = { quantity: codes.length, accessCodes: codes, expectedAdminVersion: 0 };
   const created = f.send('admin.accounts.create', fields, id);
   assert.deepEqual(created.issued.map(item => item.accessCode), codes);
   assert.deepEqual(f.db.rows.slice(0, before.length), before);
   created.issued.forEach((item, index) => assert.equal(f.db.rows.find(row => row.gameId === item.gameId).codeHash, hash(codes[index])));
-  assert.ok(codes.every(code => !JSON.stringify(f.db.commits).includes(code)));
+  assert.ok(codes.every(code => !JSON.stringify(f.db.commits).includes(JSON.stringify(code))));
   const replay = f.send('admin.accounts.create', fields, id);
   assert.equal(replay.replayed, true); assert.equal(replay.codesUnavailable, true); assert.deepEqual(replay.issued, []);
-  assert.equal(f.db.rows.length, 6);
+  assert.equal(f.db.rows.length, before.length + codes.length);
 });
 
 test('chosen codes reject duplicates, reserved keys, malformed values and count mismatches atomically', () => {
-  for (const codes of [[], ['Short'], ['1InvalidFirst2027'], ['Space InCode2027'], ['A'.repeat(65)], ['Fixture-Code2027\n'], ['Fixture-Code2027\u2028'], ['Fixture-Code2027', 'Fixture-Code2027'], ['Z'.repeat(43)], [null]]) {
+  for (const codes of [[], [''], ['Fixture-Code2027', 'Fixture-Code2027'], ['Z'.repeat(43)], [null], Array.from({ length: 31 }, (_, index) => String(index))]) {
     const f = fixture(), before = clone(f.db.rows);
     rejects('VALIDATION', () => f.send('admin.accounts.create', { quantity: Math.max(1, codes.length), accessCodes: codes, expectedAdminVersion: 0 }));
     assert.deepEqual(f.db.rows, before); assert.equal(f.db.commits.length, 0); assert.equal(f.db.backups.length, 0);
@@ -83,7 +83,7 @@ test('chosen codes reject duplicates, reserved keys, malformed values and count 
 test('changing a chosen code backs up first, revokes the old hash and preserves all game progress and other accounts', () => {
   const f = fixture(); finalize(f);
   const before = clone(f.db.rows), id = crypto.randomUUID();
-  const fields = { operation: 'set-code', targets: f.targets(['league-001']), accessCode: 'Chosen-League2027', confirmation: 'CHANGE CODE' };
+  const fields = { operation: 'set-code', targets: f.targets(['league-001']), accessCode: '1', confirmation: 'CHANGE CODE' };
   rejects('CONFIRMATION_REQUIRED', () => f.send('admin.accounts.change', { ...fields, confirmation: '' }));
   assert.equal(f.db.backups.length, 0);
   const changed = f.send('admin.accounts.change', fields, id);
@@ -93,7 +93,7 @@ test('changing a chosen code backs up first, revokes the old hash and preserves 
   assert.equal(changed.accounts[0].accountVersion, 1);
   assert.equal(f.db.backups.length, 1);
   assert.deepEqual(f.db.backups[0].snapshot.rows, before);
-  assert.ok(!JSON.stringify(f.db.commits).includes(fields.accessCode));
+  assert.ok(!JSON.stringify(f.db.commits).includes(JSON.stringify(fields.accessCode)));
   assert.equal(f.send('admin.accounts.change', fields, id).replayed, true);
   assert.equal(f.db.backups.length, 1);
   rejects('CONFLICT', () => f.send('admin.accounts.change', { ...fields, accessCode: 'Different-Code2027' }));

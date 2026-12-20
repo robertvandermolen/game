@@ -143,7 +143,7 @@ class LocalFilesTests(unittest.TestCase):
     def test_instructor_config_keeps_generated_token_validation_independent_of_custom_student_codes(self):
         instructor.setup_files(self.directory, 2)
         config = instructor.load_config(self.directory)
-        for token in ("AbCd_1234-xY", "Z" + "aB0_-" * 12 + "9xY"):
+        for token in ("1", " Space !?É ", "A" * 80, "AbCd_1234-xY", "Z" + "aB0_-" * 12 + "9xY"):
             self.assertEqual(storage_client.validate_code(token), token)
             instructor.write_json(self.directory / "config.json", {**config, "adminToken": token})
             with self.subTest(length=len(token)), self.assertRaises(storage_client.ConfigurationError) as raised:
@@ -191,8 +191,8 @@ class AccessCodeCsvTests(unittest.TestCase):
         self.assertEqual(instructor.access_code_rows(self.directory), self.rows)
         self.assertEqual(instructor.game_id_for_code(self.directory, self.rows[0]["accessCode"]), self.rows[0]["gameId"])
 
-    def test_custom_code_boundaries_preserve_case_in_private_mapping_and_student_requests(self):
-        codes = ("AbCd_1234-xY", "Z" + "aB0_-" * 12 + "9xY")
+    def test_custom_codes_preserve_literal_values_in_private_mapping_and_student_requests(self):
+        codes = ("1", " Space !?É ")
         rows = [{**row, "accessCode": code} for row, code in zip(self.rows, codes)]
         self.write_rows(rows)
         self.assertEqual(instructor.access_code_rows(self.directory), rows)
@@ -200,8 +200,9 @@ class AccessCodeCsvTests(unittest.TestCase):
         for row in rows:
             self.assertEqual(instructor.game_id_for_code(self.directory, row["accessCode"]), row["gameId"])
             instructor.student_record(client, row["accessCode"])
-            with self.assertRaises(storage_client.ConfigurationError):
-                instructor.game_id_for_code(self.directory, row["accessCode"].lower())
+            if row["accessCode"].lower() != row["accessCode"]:
+                with self.assertRaises(storage_client.ConfigurationError):
+                    instructor.game_id_for_code(self.directory, row["accessCode"].lower())
         self.assertEqual([request["accessCode"] for request in client.requests], list(codes))
 
     def test_duplicate_game_ids_or_codes_fail_closed(self):
@@ -218,7 +219,7 @@ class AccessCodeCsvTests(unittest.TestCase):
             "gameId,accessCode\nleague-001\n",
             "gameId,accessCode\nleague-001," + "A" * 43 + ",unexpected\n",
             "gameId,accessCode\nunknown," + "A" * 43 + "\n",
-            "gameId,accessCode\nleague-001,short-code\n",
+            "gameId,accessCode\nleague-001,\n",
         ]
         for contents in invalid:
             with self.subTest(contents=contents):
@@ -258,8 +259,9 @@ class AccessCodeCsvTests(unittest.TestCase):
 
 
 class TransportTests(unittest.TestCase):
-    def test_student_code_validator_accepts_both_custom_boundaries_and_legacy_generated_prefixes(self):
+    def test_student_code_validator_accepts_nonempty_literal_strings_and_legacy_generated_prefixes(self):
         for code in (
+            "1", " ", " Space !?É ", "A" * 80, "Line\nbreak",
             "AbCd_1234-xY", "Z" + "aB0_-" * 12 + "9xY", "A" * 43,
             "7" * 43, "-" + "a" * 42, "_" + "a" * 42,
         ):
@@ -268,9 +270,7 @@ class TransportTests(unittest.TestCase):
 
     def test_student_code_validator_rejects_malformed_input_without_disclosing_it(self):
         for code in (
-            "", "A" * 11, "A" * 65, "1" * 12, "_" + "a" * 11, "-" + "a" * 11,
-            "AbCd.1234-xY", "AbCd 1234-xY", "ÉbCd_1234-xY", " AbCd_1234-xY",
-            "AbCd_1234-xY ", "AbCd_1234-xY\n", "A" * 43 + "\r\n", None, 123456789012, ["A" * 43],
+            "", None, 123456789012, ["A" * 43],
         ):
             with self.subTest(code=code), self.assertRaises(storage_client.ConfigurationError) as raised:
                 storage_client.validate_code(code)

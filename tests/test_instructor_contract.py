@@ -108,11 +108,10 @@ class PythonAppsScriptContractTests(unittest.TestCase):
             config = instructor.load_config(directory)
             with (directory / "access-codes.csv").open(newline="") as stream:
                 issued = list(csv.DictReader(stream))
-            # Exercise the same private mapping and hash-only setup protocol with
-            # the minimum and maximum custom-code lengths. The third generated
-            # code remains unchanged as an existing-client compatibility check.
-            issued[0]["accessCode"] = "AbCd_1234-xY"
-            issued[1]["accessCode"] = "Z" + "aB0_-" * 12 + "9xY"
+            # Exercise literal custom values in the private mapping and hash-only
+            # setup protocol. Keep the third generated code for compatibility.
+            issued[0]["accessCode"] = "1"
+            issued[1]["accessCode"] = " Space !?É "
             with (directory / "access-codes.csv").open("w", newline="") as stream:
                 writer = csv.DictWriter(stream, fieldnames=instructor.CODE_FIELDS)
                 writer.writeheader()
@@ -144,7 +143,7 @@ class PythonAppsScriptContractTests(unittest.TestCase):
                 self.assertEqual(len(records), 3)
                 self.assertEqual(instructor.student_record(client, issued[2]["accessCode"])["gameId"], "league-003")
                 with self.assertRaises(storage_client.ApiError) as wrong_case:
-                    instructor.student_record(client, issued[0]["accessCode"].lower())
+                    instructor.student_record(client, issued[1]["accessCode"].lower())
                 self.assertEqual(wrong_case.exception.code, "AUTH")
                 self.assertEqual(records[0]["sport"], "volleyball")
                 self.assertIsNone(records[1]["sport"])

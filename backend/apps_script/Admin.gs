@@ -256,7 +256,7 @@ var AdminCore = (function () {
       var hashes = rows.map(function (row) { return row.codeHash; });
       if (deps.adminTokenHash) hashes.push(deps.adminTokenHash);
       return values.map(function (code) {
-        if (typeof code !== 'string' || code.trim() !== code || !/^[A-Za-z][A-Za-z0-9_-]{11,63}$/.test(code)) fail('VALIDATION', 'Use 12–64 characters, starting with a letter; use only letters, numbers, hyphens and underscores. Codes are case-sensitive.');
+        if (typeof code !== 'string' || code.length === 0) fail('VALIDATION', 'Enter an access code.');
         var hashed = deps.hash(code);
         if (!HASH.test(hashed)) fail('UNAVAILABLE', 'The access-code hash could not be verified.');
         if (hashes.indexOf(hashed) !== -1) fail('VALIDATION', 'An access code is already in use or reserved. Choose a different code for each account.');
