@@ -75,8 +75,17 @@ Use both account and game revisions, durable idempotency receipts, the existing
 shared script lock, verified private backups before destructive changes, and
 recoverable transactions. No Sheets read may occur before acquiring that lock.
 
-Test changes with temporary anonymous accounts on the existing live backend,
-then remove only those test accounts. Never reset, regenerate, disable, delete,
+When live verification is needed, use temporary anonymous accounts on the
+existing live backend, then remove only those test accounts. Never reset, regenerate, disable, delete,
 log in to, or otherwise modify existing student accounts as part of testing
 unless the user explicitly authorizes that specific change. Preserve all
 existing game rows, issued codes, instructor credentials and private backups.
+
+
+Keep verification proportional to the change. For small, reversible interface,
+text or table-layout edits, prefer user verification and do not run automated
+test suites unless requested. For functional changes, run the smallest relevant
+set of meaningful checks. Broaden testing only when the change affects shared
+behavior, authentication, storage, concurrency or unresolved failures. Preserve
+the existing tests; do not run broad regression suites by default. Honor an
+explicit request to skip testing for the current change.
