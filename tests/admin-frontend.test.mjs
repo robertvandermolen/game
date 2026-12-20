@@ -5,6 +5,7 @@ import { webcrypto } from "node:crypto";
 import vm from "node:vm";
 import { createAdminSession, ADMIN_URL, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "../site/assets/admin-api.js";
 import { escapeText } from "../site/assets/athletic-type.js";
+import { createAssetLoader, renderLogo } from "../site/assets/branding.js";
 import { statValue, money, heightLabel, filterAndSortPlayers } from "../site/assets/management.js";
 
 const failure = code => Object.assign(Error("Isolated fixture " + code), { code });
@@ -145,13 +146,13 @@ test("student preview honors stage and locks, excludes instructor metadata and n
   const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
   const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
   assert.ok(bootstrap > 0);
-  const context = vm.createContext({ document: { getElementById: () => root, activeElement: null, querySelectorAll: () => [] }, esc: escapeText, statValue, money, heightLabel, filterAndSortPlayers, localDate, accountTargets, filteredAccounts, ADMIN_URL, ADMIN_TIME_ZONE: "America/Indiana/Indianapolis", Date, Intl, setTimeout: () => 1, clearTimeout() {}, createPortraitObserver: () => () => {}, renderLogo: async () => "", fixtureRecord: record, fixtureAccount: account, calls });
+  const context = vm.createContext({ document: { getElementById: () => root, activeElement: null, querySelectorAll: () => [] }, esc: escapeText, statValue, money, heightLabel, filterAndSortPlayers, localDate, accountTargets, filteredAccounts, ADMIN_URL, ADMIN_TIME_ZONE: "America/Indiana/Indianapolis", Date, Intl, URL, setTimeout: () => 1, clearTimeout() {}, createPortraitObserver: () => () => {}, createAssetLoader, renderLogo: async () => "", fixtureRecord: record, fixtureAccount: account, calls });
   vm.runInContext(source.slice(0, bootstrap) + '\nsession={authenticated:true,expiresAt:Date.now()+45000,hasPending:false,call:(...args)=>calls.push(args)};detail={account:fixtureAccount,record:fixtureRecord,activity:[{message:"PRIVATE-AUDIT-FIXTURE"}],decisionHistory:{signedPlayerIds:[],shortlistedPlayerIds:[]},instructorOnly:{available:false,note:"PRIVATE-TEACHING-FIXTURE"}};accounts=[fixtureAccount];section="account";preview=true;globalThis.showFixture=(tab,id=null,playerTab="overview")=>{detailTab=tab;playerId=id;previewPlayerTab=playerTab;render();};globalThis.replaceFixtureRecord=next=>{detail.record=next;};globalThis.inspectFixture=tab=>{preview=false;detailTab=tab;playerId=null;render();};', context);
   for (const tab of ["overview", "roster", "recruiting", "decisions", "instructor"]) {
     context.showFixture(tab);
     assert.match(root.innerHTML, /Instructor preview · Read only/);
     assert.equal(/data-account-operation|data-confirm-sign|data-sign=|data-create-team|data-create-accounts|data-override/.test(root.innerHTML), false);
-    assert.equal(/First login|Latest login|Successful logins|Account activity|Recorded decisions|Decisions &amp; activity|Instructor-only information/.test(root.innerHTML), false);
+    assert.equal(/First login|Latest login|Recorded logins|Account activity|Recorded decisions|Decisions &amp; activity|Instructor-only information/.test(root.innerHTML), false);
     for (const privateValue of ["PRIVATE-STATUS-FIXTURE", "PRIVATE-AUDIT-FIXTURE", "PRIVATE-TEACHING-FIXTURE", "league-001", "isolated-readonly-league"]) assert.equal(root.innerHTML.includes(privateValue), false, privateValue + " stays outside student preview");
   }
   context.showFixture("roster", record.league.roster[0].id, "scouting");
@@ -178,4 +179,43 @@ test("student preview honors stage and locks, excludes instructor metadata and n
   assert.match(root.innerHTML, /First login/); assert.match(root.innerHTML, /PRIVATE-STATUS-FIXTURE/);
   context.inspectFixture("decisions"); assert.match(root.innerHTML, /PRIVATE-AUDIT-FIXTURE/);
   context.inspectFixture("instructor"); assert.match(root.innerHTML, /PRIVATE-TEACHING-FIXTURE/);
+});
+
+test("dashboard distinguishes unknown legacy login history and account table renders approved recolored logos from the game asset base", async () => {
+  const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
+  const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
+  const approvedLogo = await readFile(new URL("../site/assets/logos/svg/mustangs.svg", import.meta.url), "utf8");
+  const requests = [];
+  let markup = "", slots = [];
+  const root = {
+    get innerHTML() { return markup; },
+    set innerHTML(value) { markup = value; slots = [...value.matchAll(/class="account-avatar" data-logo="([^"]+)"/g)].map(([, gameId]) => ({ dataset: { logo: gameId }, innerHTML: "" })); },
+    contains: element => slots.includes(element), querySelector: () => null,
+    querySelectorAll: selector => selector === "[data-logo], [data-preview-logo]" ? slots : [],
+  };
+  const trackedSince = "2027-01-02T15:00:00.000Z";
+  const account = { gameId: "league-001", accountVersion: 0, recordVersion: 2, teamName: "Fixture City Mustangs", sport: "basketball", status: "active", stage: "team-home", createdAt: null, firstLoginAt: null, lastLoginAt: null, loginCount: 0, organization: { homeCity: "Fixture City", nickname: "Mustangs", logoId: "mustangs", primaryColor: "#123456", secondaryColor: "#ABCDEF" } };
+  const context = vm.createContext({ document: { getElementById: () => root, activeElement: null, querySelectorAll: () => [] }, esc: escapeText, localDate, filteredAccounts, accountTargets, statValue, money, heightLabel, filterAndSortPlayers, ADMIN_URL, ADMIN_TIME_ZONE: "America/Indiana/Indianapolis", URL, Intl, Date, createAssetLoader, renderLogo, setTimeout: () => 1, clearTimeout() {}, createPortraitObserver: () => () => {},
+    fetch: async (url, options) => { requests.push({ url: String(url), options }); return { ok: true, text: async () => approvedLogo }; }, fixtureAccount: account, trackedSince });
+  vm.runInContext(source.slice(0, bootstrap) + '\nsession={authenticated:true,expiresAt:Date.now()+45000,hasPending:false};accounts=[fixtureAccount];overview={summary:{total:3,active:3,disabled:0,neverLoggedIn:0,unknownLoginHistory:3,teamsCreated:1,recruitingComplete:0},historyAvailableFrom:trackedSince};section="dashboard";render();globalThis.showAccountsFixture=()=>{section="accounts";render();};globalThis.showAccountFixture=()=>{section="account";detail={account:fixtureAccount,record:{organization:fixtureAccount.organization},activity:[]};detailTab="overview";render();};', context);
+  assert.match(markup, /<dt>Never logged in<\/dt><dd>0<\/dd>/);
+  assert.match(markup, /excludes 3 existing accounts with unknown earlier login history/);
+  assert.ok(markup.includes(localDate(trackedSince)), "recording start appears in the dashboard caption");
+  assert.match(markup, /their earlier use cannot be determined/);
+  context.showAccountsFixture();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(markup, /Recorded logins/);
+  assert.match(markup, /Not recorded/);
+  assert.ok(markup.includes("Fixture City Mustangs"));
+  assert.equal(slots.length, 1);
+  assert.match(slots[0].innerHTML, /<svg/);
+  assert.match(slots[0].innerHTML, /Mustangs team logo/);
+  assert.ok(slots[0].innerHTML.includes("#123456"));
+  assert.ok(slots[0].innerHTML.includes("#ABCDEF"));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "https://robertvandermolen.github.io/game/assets/logos/svg/mustangs.svg");
+  assert.equal(requests[0].options.credentials, "same-origin");
+  context.showAccountFixture();
+  assert.match(markup, /<dt>Recorded logins<\/dt><dd>0<\/dd>/);
+  assert.doesNotMatch(markup, /Successful logins/);
 });
