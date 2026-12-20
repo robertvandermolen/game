@@ -13,7 +13,7 @@ const SECRET = 'GOCSPX-adapter-test-only-secret';
 const MODULES = ['League.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
 const SOURCES = MODULES.map(name => [name, fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8')]);
 
-function fixture({ google = false } = {}) {
+function fixture({ google = true } = {}) {
   let held = false, clock = Date.parse('2026-12-19T12:00:00.000Z'), failure = null, nonce = null;
   const events = [], sheets = new Map(), network = [], reads = [];
   const properties = { SPREADSHEET_ID: 'sheet_' + 's'.repeat(30), ADMIN_TOKEN_HASH: hash(MASTER) };
@@ -104,7 +104,15 @@ function fixture({ google = false } = {}) {
     return value;
   };
   const post = (action, fields = {}, requestId) => postRequest(request(action, fields, requestId));
-  const login = () => { const result = post('admin.auth.login', { adminToken: MASTER }); assert.equal(result.ok, true); return result.data.sessionToken; };
+  const login = () => {
+    const state = crypto.randomBytes(32).toString('base64url'), verifier = crypto.randomBytes(32).toString('base64url');
+    const started = post('admin.auth.start', { state, verifierHash: hash(verifier) });
+    assert.equal(started.ok, true);
+    const result = post('admin.auth.finish', { challengeId: started.data.challengeId, state, verifier, code: '4/fixture-code' });
+    assert.equal(result.ok, true);
+    assert.equal(result.data.method, 'google');
+    return result.data.sessionToken;
+  };
   const admin = (sessionToken, action, fields = {}, requestId) => post(action, { sessionToken, ...fields }, requestId);
   function jsonTab(name) {
     const data = sheets.get(name)?.cells;
@@ -131,24 +139,25 @@ function assertStudentProjection(record) {
   for (const secret of [MASTER, ...CODES, SECRET, 'private-test-league-seed-only']) assert.equal(text.includes(secret), false);
 }
 
-test('full adapter authenticates both private-key and Google flows, expires sessions, revokes logout and preserves original rows', () => {
+test('full adapter authenticates only Google, expires sessions, revokes logout and preserves original rows', () => {
   const f = fixture({ google: true }), original = f.games();
   assert.equal(f.post('admin.dashboard.overview', { sessionToken: CODES[0] }).error.code, 'AUTH_EXPIRED');
   assert.equal(f.post('admin.auth.login', { adminToken: CODES[0] }).error.code, 'AUTH');
-  const key = f.login();
+  assert.equal(f.post('admin.auth.login', { adminToken: MASTER }).error.code, 'AUTH');
+  const first = f.login();
   assert.deepEqual(f.games(), original);
-  assert.equal(overview(f, key).summary.total, 3);
+  assert.equal(overview(f, first).summary.total, 3);
   const state = crypto.randomBytes(32).toString('base64url'), verifier = crypto.randomBytes(32).toString('base64url');
   const start = f.post('admin.auth.start', { state, verifierHash: hash(verifier) });
   assert.equal(start.ok, true);
   const finished = f.post('admin.auth.finish', { challengeId: start.data.challengeId, state, verifier, code: '4/fixture-code' });
   assert.equal(finished.ok, true); assert.equal(finished.data.method, 'google');
-  assert.equal(f.network.length, 1);
+  assert.equal(f.network.length, 2);
   assert.equal(f.properties.GOOGLE_ADMIN_SUB, '111111111111111111111');
   assert.deepEqual(f.games(), original);
-  const loggedOut = f.post('admin.auth.logout', { sessionToken: key });
+  const loggedOut = f.post('admin.auth.logout', { sessionToken: first });
   assert.equal(loggedOut.data.loggedOut, true);
-  assert.equal(f.admin(key, 'admin.dashboard.overview').error.code, 'AUTH_EXPIRED');
+  assert.equal(f.admin(first, 'admin.dashboard.overview').error.code, 'AUTH_EXPIRED');
   assert.equal(overview(f, finished.data.sessionToken).summary.total, 3);
   f.advance(15 * 60000);
   assert.equal(f.admin(finished.data.sessionToken, 'admin.dashboard.overview').error.code, 'AUTH_EXPIRED');
@@ -385,7 +394,7 @@ test('account and record concurrency counters reject stale administrative change
 });
 
 test('malformed media, query credentials and arbitrary admin payloads fail closed with sanitized JSON responses', () => {
-  const f = fixture(), token = f.login();
+  const f = fixture(), token = f.login(), exchanges = f.network.length;
   const query = f.context.doPost({ queryString: 'token=not-a-real-token', postData: { type: 'text/plain', contents: '{}' } });
   assert.equal(query.mimeType, 'application/json'); assert.equal(JSON.parse(query.text).error.code, 'VALIDATION');
   const media = f.context.doPost({ queryString: null, postData: { type: 'application/x-www-form-urlencoded', contents: 'adminToken=not-a-real-token' } });
@@ -395,11 +404,11 @@ test('malformed media, query credentials and arbitrary admin payloads fail close
   assert.equal(forged.error.code, 'VALIDATION');
   const publicRead = f.post('student.get', { accessCode: CODES[2] });
   assertStudentProjection(publicRead.data.record);
-  assert.equal(f.network.length, 0, 'The fixture must never contact external services');
+  assert.equal(f.network.length, exchanges, 'Malformed and student requests do not trigger another mocked Google exchange');
 });
 
 test('private Google bootstrap writes credentials only to Script Properties once and rejects student or future setup attempts', () => {
-  const f = fixture(), original = f.games();
+  const f = fixture({ google: false }), original = f.games();
   const fields = { adminToken: MASTER, clientId: CLIENT, clientSecret: SECRET, ownerEmail: 'owner-fixture@gmail.com' };
   const denied = f.post('admin.auth.setupGoogle', { ...fields, adminToken: CODES[0] });
   assert.equal(denied.ok, false); assert.equal(denied.error.code, 'AUTH');
@@ -427,7 +436,7 @@ test('private Google bootstrap writes credentials only to Script Properties once
 });
 
 test('two pre-lock setup snapshots cannot overwrite the Google owner or client after the first setup commits', () => {
-  const f = fixture();
+  const f = fixture({ google: false });
   // Both services capture unconfigured initialProperties before either holds
   // the lock, matching two concurrent Apps Script executions.
   const first = f.context.storageService_(), second = f.context.storageService_();

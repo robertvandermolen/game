@@ -46,7 +46,7 @@ function fixture() {
   let now = Date.parse("2027-01-01T12:00:00.000Z"), handler;
   const requests = [];
   const transport = { makeRequest: (action, fields = {}) => ({ apiVersion: 1, action, requestId: "fixture-" + (requests.length + 1), ...fields }),
-    async send(request) { requests.push(structuredClone(request)); if (handler) return handler(request); if (request.action === "admin.auth.login" || request.action === "admin.auth.finish") return { sessionToken: token, expiresAt: new Date(now + 45 * 60000).toISOString() }; return { ok: true }; } };
+    async send(request) { requests.push(structuredClone(request)); if (handler) return handler(request); if (request.action === "admin.auth.finish") return { sessionToken: token, expiresAt: new Date(now + 45 * 60000).toISOString() }; return { ok: true }; } };
   const session = createAdminSession("fixture-endpoint", { transport, now: () => now });
   return { session, requests, setHandler(fn) { handler = fn; }, advance(ms) { now += ms; } };
 }
@@ -59,7 +59,7 @@ test("admin page is available only under the existing live admin path", () => {
 test("admin session admits only administrative requests and rejects request metadata replacement", async () => {
   const f = fixture();
   await assert.rejects(f.session.call("admin.accounts.list"), { code: "SESSION_EXPIRED" });
-  await f.session.login({ adminToken: "K".repeat(43) });
+  await f.session.googleFinish({});
   await f.session.call("admin.accounts.list");
   assert.equal(f.requests.at(-1).sessionToken, token);
   assert.equal(f.requests.at(-1).adminToken, undefined);
@@ -68,7 +68,7 @@ test("admin session admits only administrative requests and rejects request meta
 });
 
 test("uncertain administrative writes retain the exact request and block another write until retry", async () => {
-  const f = fixture(); await f.session.login({ adminToken: "K".repeat(43) });
+  const f = fixture(); await f.session.googleFinish({});
   let attempts = 0;
   f.setHandler(request => { if (request.action === "admin.accounts.create" && attempts++ === 0) throw failure("TRANSPORT"); return { issued: [], codesUnavailable: true }; });
   await assert.rejects(f.session.call("admin.accounts.create", { quantity: 2, expectedAdminVersion: 3 }), { code: "TRANSPORT" });
@@ -82,7 +82,7 @@ test("uncertain administrative writes retain the exact request and block another
 });
 
 test("account renaming retains its exact write request until the outcome is confirmed", async () => {
-  const f = fixture(); await f.session.login({ adminToken: "K".repeat(43) });
+  const f = fixture(); await f.session.googleFinish({});
   let attempts = 0;
   f.setHandler(() => { if (attempts++ === 0) throw failure("TRANSPORT"); return { renamed: true }; });
   await assert.rejects(f.session.call("admin.accounts.rename", { target: { gameId: "league-001", expectedVersion: 2, expectedRecordVersion: 3 }, homeCity: "Fixture City", nickname: "Foxes" }), { code: "TRANSPORT" });
@@ -94,10 +94,10 @@ test("account renaming retains its exact write request until the outcome is conf
 });
 
 test("lightweight verification keeps the session credential in memory and never extends its deadline", async () => {
-  const f = fixture(); await f.session.login({ adminToken: "K".repeat(43) });
+  const f = fixture(); await f.session.googleFinish({});
   const deadline = f.session.expiresAt;
   f.advance(60000);
-  f.setHandler(request => { assert.equal(request.action, "admin.auth.session"); assert.equal(request.sessionToken, token); return { method: "key", expiresAt: new Date(deadline).toISOString() }; });
+  f.setHandler(request => { assert.equal(request.action, "admin.auth.session"); assert.equal(request.sessionToken, token); return { method: "google", expiresAt: new Date(deadline).toISOString() }; });
   await f.session.verify();
   assert.equal(f.session.expiresAt, deadline);
   assert.equal(f.session.authenticated, true);
@@ -110,7 +110,7 @@ test("lightweight verification keeps the session credential in memory and never 
 });
 
 test("conflicts end a pending operation, authentication expiry clears private session, and logout clears before its response", async () => {
-  const f = fixture(); await f.session.login({ adminToken: "K".repeat(43) });
+  const f = fixture(); await f.session.googleFinish({});
   f.setHandler(() => { throw failure("CONFLICT"); });
   await assert.rejects(f.session.call("admin.accounts.change", {}), { code: "CONFLICT" });
   assert.equal(f.session.hasPending, false);
@@ -118,7 +118,7 @@ test("conflicts end a pending operation, authentication expiry clears private se
   f.setHandler(() => { throw failure("AUTH_EXPIRED"); });
   await assert.rejects(f.session.call("admin.accounts.list"), { code: "AUTH_EXPIRED" });
   assert.equal(f.session.authenticated, false);
-  f.setHandler(null); await f.session.login({ adminToken: "K".repeat(43) });
+  f.setHandler(null); await f.session.googleFinish({});
   let resolve; f.setHandler(() => new Promise(done => { resolve = done; }));
   const logout = f.session.logout();
   assert.equal(f.session.authenticated, false);
@@ -127,7 +127,7 @@ test("conflicts end a pending operation, authentication expiry clears private se
 });
 
 test("absolute expiration prevents requests and overlapping operations are refused", async () => {
-  const f = fixture(); await f.session.login({ adminToken: "K".repeat(43) });
+  const f = fixture(); await f.session.googleFinish({});
   let resolve; f.setHandler(() => new Promise(done => { resolve = done; }));
   const request = f.session.call("admin.accounts.list");
   await assert.rejects(f.session.call("admin.accounts.list"), { code: "BUSY" });

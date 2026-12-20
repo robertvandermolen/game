@@ -1,5 +1,5 @@
 import { SPORT_IDS, sportLabel } from "./catalog.js?v=20261220-leagues";
-import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261220-dashboard-speed";
+import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261220-google-only";
 import { escapeText as esc } from "./athletic-type.js?v=20261220-leagues";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261220-leagues";
 import { createPortraitObserver } from "./player-portraits.js?v=20261220-leagues";
@@ -40,15 +40,8 @@ function clearPrivateState() {
 }
 function loginScreen(message = "") {
   clearPrivateState();
-  root.innerHTML = '<main class="admin-login"><div class="login-card"><div class="login-brand"><strong>SM 400</strong><span>Sports Analytics · Instructor</span></div><h1>Instructor sign in</h1><p>Manage anonymous accounts and game progress.</p><div id="google-signin"></div><form id="admin-login"><label class="field">Instructor access key<input type="password" id="admin-key" required autocomplete="off" spellcheck="false"></label><button class="button primary" type="submit">Sign in</button></form><p class="login-note">Instructor authorization is checked by the server. Student access codes do not grant access. Your session expires automatically.</p><p role="status" class="login-note">' + esc(message) + '</p><a href="../">Return to game</a></div></main>';
+  root.innerHTML = '<main class="admin-login"><div class="login-card"><div class="login-brand"><strong>SM 400</strong><span>Sports Analytics · Instructor</span></div><h1>Instructor sign in</h1><p>Manage anonymous accounts and game progress.</p><div id="google-signin"><p class="login-note">Loading Google sign-in…</p></div><p class="login-note">Instructor authorization is checked by the server. Student access codes do not grant access. Your session expires automatically.</p><p role="status" class="login-note">' + esc(message) + '</p><a href="../">Return to game</a></div></main>';
   renderGoogleSignIn();
-  document.getElementById("admin-login").addEventListener("submit", async event => {
-    event.preventDefault(); if (busy) return; const input = document.getElementById("admin-key"), credential = input.value; input.value = ""; busy = true;
-    setLoginBusy();
-    try { await queueRequest(() => session.login({ adminToken: credential })); lastVerifiedAt = Date.now(); armExpiration(); busy = false; await loadOverview().catch(readFailure); }
-    catch (error) { session.clear(); loginScreen(error.message || "Sign in could not be verified."); }
-    finally { busy = false; if (session.authenticated) render(); }
-  });
 }
 function rememberGoogle(enabled) {
   try { if (enabled) localStorage.setItem(GOOGLE_AUTO_KEY, "true"); else localStorage.removeItem(GOOGLE_AUTO_KEY); } catch {}
@@ -60,13 +53,12 @@ function setLoginBusy() {
   for (const control of root.querySelectorAll(".login-card button")) control.disabled = busy;
 }
 function renderGoogleSignIn() {
-  const google = document.getElementById("google-signin"), form = document.getElementById("admin-login");
-  if (!google || !form || !authInfo.googleConfigured) return;
+  const google = document.getElementById("google-signin");
+  if (!google || authInfo.googleConfigured === undefined) return;
+  if (!authInfo.googleConfigured) { google.innerHTML = '<p class="login-note">Google sign-in is temporarily unavailable. Please try again later.</p>'; return; }
   google.innerHTML = '<div class="google-actions"><button class="button primary" type="button" id="google-login">Sign in with Google</button><button class="button small" type="button" id="google-switch">Use another Google account</button></div><p class="login-note google-note">Google sign-in can resume automatically on this browser. Log out to stop automatic sign-in.</p>';
   document.getElementById("google-login").addEventListener("click", () => void startGoogle());
   document.getElementById("google-switch").addEventListener("click", () => void startGoogle({ switchAccount: true }));
-  form.hidden = !authInfo.keyConfigured;
-  if (authInfo.keyConfigured && !form.querySelector("[data-key-note]")) { const heading = document.createElement("p"); heading.dataset.keyNote = ""; heading.className = "login-note"; heading.textContent = "Or use your private instructor access key."; form.prepend(heading); }
   setLoginBusy();
 }
 async function startGoogle(options = {}) {

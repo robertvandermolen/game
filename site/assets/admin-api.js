@@ -2,7 +2,7 @@ import { createApi, ApiError } from "./api.js?v=20261220-leagues";
 
 export const ADMIN_URL = "https://robertvandermolen.github.io/game/admin/";
 export const ADMIN_TIME_ZONE = "America/Indiana/Indianapolis";
-const ACTIONS = new Set(["admin.auth.login", "admin.auth.logout", "admin.dashboard.overview", "admin.accounts.list", "admin.accounts.detail", "admin.accounts.create", "admin.accounts.rename", "admin.accounts.change", "admin.activity.list", "admin.controls.get", "admin.controls.set", "admin.batches.list", "admin.batches.create", "admin.batches.change", "admin.backups.list", "admin.backups.create", "admin.backups.download", "admin.settings.get"]);
+const ACTIONS = new Set(["admin.auth.logout", "admin.dashboard.overview", "admin.accounts.list", "admin.accounts.detail", "admin.accounts.create", "admin.accounts.rename", "admin.accounts.change", "admin.activity.list", "admin.controls.get", "admin.controls.set", "admin.batches.list", "admin.batches.create", "admin.batches.change", "admin.backups.list", "admin.backups.create", "admin.backups.download", "admin.settings.get"]);
 const WRITES = new Set(["admin.accounts.create", "admin.accounts.rename", "admin.accounts.change", "admin.controls.set", "admin.batches.create", "admin.batches.change", "admin.backups.create"]);
 
 export function isAdminLocation(value) {
@@ -73,11 +73,6 @@ export function createAdminSession(endpoint, { transport = createApi(endpoint), 
     authInfo() { return exclusive(() => transport.send(transport.makeRequest("admin.auth.info"))); },
     googleStart(fields) { return exclusive(() => transport.send(transport.makeRequest("admin.auth.start", fields))); },
     googleFinish(fields) { return exclusive(async () => { clear(); return adopt(await transport.send(transport.makeRequest("admin.auth.finish", fields))); }); },
-    login(credential) { return exclusive(async () => {
-      clear();
-      const data = await transport.send(transport.makeRequest("admin.auth.login", { ...credential }));
-      return adopt(data);
-    }); },
     verify() { return exclusive(async () => {
       if (!live()) { clear(); throw new ApiError("SESSION_EXPIRED", "Your instructor session expired. Sign in again."); }
       try {

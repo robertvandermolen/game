@@ -49,6 +49,10 @@ session hashes, raw game records, audit history and private backups outside
 public source and student API projections. A public OAuth client ID and the
 existing public Apps Script endpoint are configuration, not credentials.
 
+Instructor dashboard sign-in is Google-only. Do not reintroduce an instructor
+access-code, password or fallback login. Preserve private maintenance credentials
+and tools separately; they are not a dashboard sign-in method.
+
 Instructor sessions expire and are revocable. Keep session credentials only in
 memory; a short-lived browser-bound OAuth state/PKCE verifier may use session
 storage only during the Google redirect and must be removed on return. Never

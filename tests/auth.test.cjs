@@ -46,7 +46,12 @@ function fixture(overrides = {}) {
     calls.authorization = new URL(result.data.authorizationUrl);
     return { challengeId: result.data.challengeId, state, verifier, code: '4/fixture-one-time-code' };
   }
-  return { service, dependencies, config, send, request, start, calls, events, pins,
+  function googleLogin() {
+    const result = send('admin.auth.finish', start());
+    assert.equal(result.ok, true);
+    return result.data;
+  }
+  return { service, dependencies, config, send, request, start, googleLogin, calls, events, pins,
     get stored() { return stored && clone(stored); }, get writes() { return writes; },
     get locked() { return held; }, advance: milliseconds => { time += milliseconds; },
     changeClaims: fn => { claimsChange = fn; }, changeResponse: fn => { responseChange = fn; },
@@ -58,12 +63,12 @@ test('public auth readiness reveals no owner, secret, master key or auth state',
   const f = fixture();
   const response = f.send('admin.auth.info');
   assert.equal(response.ok, true);
-  assert.deepEqual(response.data, { googleConfigured: true, keyConfigured: true, sessionMinutes: 45, clientId: CLIENT, redirectUri: REDIRECT });
+  assert.deepEqual(response.data, { googleConfigured: true, keyConfigured: false, sessionMinutes: 45, clientId: CLIENT, redirectUri: REDIRECT });
   for (const secret of [SECRET, MASTER, 'owner-fixture@gmail.com', SUB]) assert.equal(JSON.stringify(response).includes(secret), false);
   assert.equal(f.writes, 0);
   assert.equal(f.locked, false);
   const noGoogle = fixture({ clientId: '', allowedEmail: '' });
-  assert.deepEqual(noGoogle.send('admin.auth.info').data, { googleConfigured: false, keyConfigured: true, sessionMinutes: 45 });
+  assert.deepEqual(noGoogle.send('admin.auth.info').data, { googleConfigured: false, keyConfigured: false, sessionMinutes: 45 });
   assert.equal(noGoogle.send('admin.auth.start', { state: random(), verifierHash: hash(random()) }).error.code, 'NOT_CONFIGURED');
 });
 
@@ -170,29 +175,52 @@ test('first-use email binding requires Google authority; pinned subjects survive
   assert.equal(pinned.send('admin.auth.finish', finish).ok, true);
 });
 
-test('the existing private master key exchanges for a session and every student code is rejected', () => {
-  const f = fixture();
-  assert.equal(f.send('admin.auth.login', { adminToken: STUDENT }).error.code, 'AUTH');
-  assert.equal(f.send('admin.auth.login', { adminToken: random() }).error.code, 'AUTH');
-  const result = f.send('admin.auth.login', { adminToken: MASTER });
-  assert.equal(result.ok, true);
-  assert.equal(result.data.method, 'key');
-  assert.equal(f.service.authenticate(result.data.sessionToken).actorId, 'owner');
-  assert.equal(JSON.stringify(f.stored).includes(MASTER), false);
-  const collision = fixture({ adminTokenHash: hash(STUDENT) });
-  assert.equal(collision.send('admin.auth.login', { adminToken: STUDENT }).error.code, 'AUTH');
-  const unavailableCheck = fixture();
-  unavailableCheck.dependencies.isStudentCodeHash = () => undefined;
-  assert.equal(unavailableCheck.send('admin.auth.login', { adminToken: MASTER }).error.code, 'AUTH');
-  const missingCheck = fixture(); delete missingCheck.dependencies.isStudentCodeHash;
-  assert.equal(missingCheck.send('admin.auth.info').data.keyConfigured, false);
+test('Google-only dashboard sign-in rejects all codes and never issues a key session', () => {
+  for (const overrides of [{}, { clientId: '', clientSecret: '', allowedEmail: '' }, { adminTokenHash: hash(STUDENT) }]) {
+    const f = fixture(overrides);
+    let reads = 0;
+    f.dependencies.readState = () => { reads += 1; return null; };
+    assert.equal(f.send('admin.auth.info').data.keyConfigured, false);
+    for (const adminToken of [MASTER, STUDENT, random(), '', 'short', null, 123, {}]) {
+      const response = f.send('admin.auth.login', { adminToken });
+      assert.equal(response.ok, false);
+      assert.equal(response.error.code, 'AUTH');
+      assert.equal(response.data, undefined);
+    }
+    assert.equal(reads, 0, 'Rejected code sign-ins never read private auth or game state');
+    assert.equal(f.writes, 0);
+    assert.equal(f.stored, null);
+    assert.equal(f.events.length, 0);
+    assert.equal(f.calls.length, 0);
+    assert.equal(f.locked, false);
+  }
+});
+
+test('Google-only authorization rejects stored key sessions while preserving valid Google sessions', () => {
+  const f = fixture(), google = f.googleLogin(), keyToken = random();
+  const previous = f.stored, issuedAt = Date.parse('2026-12-19T12:00:00.000Z');
+  previous.sessions.push({ tokenHash: hash(keyToken), bindingHash: hash('key:' + f.config.adminTokenHash), method: 'key',
+    issuedAt, lastSeenAt: issuedAt, expiresAt: issuedAt + 45 * 60000 });
+  f.replaceStored(previous);
+  const writes = f.writes;
+  known('AUTH_EXPIRED', () => f.service.authenticate(keyToken));
+  assert.equal(f.send('admin.auth.session', { sessionToken: keyToken }).error.code, 'AUTH_EXPIRED');
+  assert.equal(f.writes, writes, 'Rejected key sessions cannot refresh their activity');
+  assert.deepEqual(f.stored, previous, 'Old auth state remains parseable without rewriting it');
+  assert.equal(f.service.authenticate(google.sessionToken).method, 'google');
+  assert.equal(f.send('admin.auth.session', { sessionToken: google.sessionToken }).data.method, 'google');
+  assert.equal(f.send('admin.auth.info').data.googleConfigured, true);
+  assert.equal(f.send('admin.auth.login', { adminToken: MASTER }).error.code, 'AUTH');
+  assert.deepEqual(f.stored, previous, 'A code cannot add a replacement key session');
+  assert.equal(f.events.filter(event => event.type === 'instructor.login').length, 1);
+  assert.equal(f.locked, false);
 });
 
 test('idle and absolute expiration are enforced server side even while the page remains open', () => {
-  const idle = fixture(), a = idle.send('admin.auth.login', { adminToken: MASTER }).data;
+  const idle = fixture(), a = idle.googleLogin();
   idle.advance(15 * 60000);
   known('AUTH_EXPIRED', () => idle.service.authenticate(a.sessionToken));
-  const active = fixture(), b = active.send('admin.auth.login', { adminToken: MASTER }).data;
+  const active = fixture(), b = active.googleLogin();
   for (let count = 0; count < 4; count++) { active.advance(10 * 60000); assert.equal(active.service.authenticate(b.sessionToken).actorId, 'owner'); }
   active.advance(5 * 60000);
   known('AUTH_EXPIRED', () => active.service.authenticate(b.sessionToken));
@@ -205,27 +233,27 @@ test('idle and absolute expiration are enforced server side even while the page 
 });
 
 test('lightweight session checks authorize the current token without extending its deadline or issuing credentials', () => {
-  const f = fixture(), login = f.send('admin.auth.login', { adminToken: MASTER }).data;
+  const f = fixture(), login = f.googleLogin();
   const original = clone(f.stored.sessions[0]);
   f.advance(10 * 60000);
   const response = f.send('admin.auth.session', { sessionToken: login.sessionToken });
   assert.equal(response.ok, true);
-  assert.deepEqual(response.data, { actorId: 'owner', method: 'key', issuedAt: '2026-12-19T12:00:00.000Z', expiresAt: login.expiresAt });
+  assert.deepEqual(response.data, { actorId: 'owner', method: 'google', issuedAt: '2026-12-19T12:00:00.000Z', expiresAt: login.expiresAt });
   assert.equal(f.stored.sessions[0].tokenHash, original.tokenHash);
   assert.equal(f.stored.sessions[0].expiresAt, original.expiresAt);
   assert.equal(f.stored.sessions[0].lastSeenAt, original.lastSeenAt + 10 * 60000);
   assert.equal(f.events.length, 1, 'verification neither logs in nor creates an instructor auth event');
   assert.equal(JSON.stringify(response).includes(login.sessionToken), false);
-  f.config.adminTokenHash = hash(random());
+  f.config.allowedSub = 'another-subject';
   assert.equal(f.send('admin.auth.session', { sessionToken: login.sessionToken }).error.code, 'AUTH_EXPIRED');
   assert.equal(f.send('admin.auth.session', { sessionToken: STUDENT }).error.code, 'AUTH_EXPIRED');
-  const idle = fixture(), idleLogin = idle.send('admin.auth.login', { adminToken: MASTER }).data;
+  const idle = fixture(), idleLogin = idle.googleLogin();
   idle.advance(15 * 60000);
   assert.equal(idle.send('admin.auth.session', { sessionToken: idleLogin.sessionToken }).error.code, 'AUTH_EXPIRED');
 });
 
 test('logout revokes server authority, is safely repeatable and does not change game data', () => {
-  const f = fixture(), login = f.send('admin.auth.login', { adminToken: MASTER }).data;
+  const f = fixture(), login = f.googleLogin();
   assert.equal(f.send('admin.auth.logout', { sessionToken: login.sessionToken }).data.loggedOut, true);
   known('AUTH_EXPIRED', () => f.service.authenticate(login.sessionToken));
   assert.equal(f.send('admin.auth.logout', { sessionToken: login.sessionToken }).data.loggedOut, true);
@@ -233,10 +261,10 @@ test('logout revokes server authority, is safely repeatable and does not change 
   assert.equal(Object.keys(f.stored).includes('rows'), false);
 });
 
-test('changing a private key, Google client or authorized subject revokes previously issued sessions', () => {
-  const key = fixture(), a = key.send('admin.auth.login', { adminToken: MASTER }).data;
+test('private bootstrap key changes preserve Google sessions while Google client and owner changes revoke them', () => {
+  const key = fixture(), a = key.googleLogin();
   key.config.adminTokenHash = hash(random());
-  known('AUTH_EXPIRED', () => key.service.authenticate(a.sessionToken));
+  assert.equal(key.service.authenticate(a.sessionToken).method, 'google');
   for (const change of [config => { config.clientId = '222222222222-other_client.apps.googleusercontent.com'; }, config => { config.allowedSub = 'another-subject'; }, config => { config.clientSecret = ''; }]) {
     const f = fixture(), finish = f.start();
     const session = f.send('admin.auth.finish', finish).data;
@@ -260,8 +288,8 @@ test('request allowlists reject forged JWTs, arbitrary redirects, fields, action
 });
 
 test('bounded private state fits one script property and evicts old sessions and challenges', () => {
-  const f = fixture(), first = f.send('admin.auth.login', { adminToken: MASTER }).data;
-  for (let i = 0; i < 12; i++) { f.start(); f.send('admin.auth.login', { adminToken: MASTER }); }
+  const f = fixture(), first = f.googleLogin();
+  for (let i = 0; i < 12; i++) { f.googleLogin(); f.start(); }
   assert.equal(f.stored.sessions.length, 8);
   assert.equal(f.stored.challenges.length, 8);
   assert.ok(Buffer.byteLength(JSON.stringify(f.stored), 'utf8') < 8500);
@@ -280,15 +308,15 @@ test('provider, storage, token generation and throttle failures are sanitized an
     d => { d.writeState = () => { throw Error('private spreadsheet ID'); }; },
     d => { d.newToken = () => 'bad'; }
   ]) {
-    const f = fixture(); mutate(f.dependencies);
-    const response = f.send('admin.auth.login', { adminToken: MASTER });
+    const f = fixture(), finish = f.start(); mutate(f.dependencies);
+    const response = f.send('admin.auth.finish', finish);
     assert.equal(response.error.code, 'UNAVAILABLE');
     assert.equal(response.error.retryable, true);
     assert.equal(JSON.stringify(response).includes('private spreadsheet'), false);
     assert.equal(f.locked, false);
   }
   const f = fixture(); f.dependencies.throttle = () => false;
-  assert.equal(f.send('admin.auth.login', { adminToken: MASTER }).error.code, 'BUSY');
+  assert.equal(f.send('admin.auth.start', { state: random(), verifierHash: hash(random()) }).error.code, 'BUSY');
   assert.equal(f.writes, 0);
   assert.equal(f.locked, false);
 });
@@ -300,7 +328,7 @@ test('untrusted browser JWT claims never reach the trusted exchange parser and c
   assert.equal(f.calls.length, 0);
   const before = f.stored; before.sessions = [{ tokenHash: hash('bad') }];
   f.replaceStored(before);
-  assert.equal(f.send('admin.auth.login', { adminToken: MASTER }).error.code, 'UNAVAILABLE');
+  assert.equal(f.send('admin.auth.start', { state: random(), verifierHash: hash(random()) }).error.code, 'UNAVAILABLE');
   assert.equal(f.locked, false);
   const invalidProvider = fixture(), request = invalidProvider.start();
   invalidProvider.changeResponse(() => ({ token_type: 'Bearer', id_token: 'not-a-jwt' }));

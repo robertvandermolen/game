@@ -73,9 +73,9 @@ var InstructorAuth = (function () {
       if (typeof hashed !== 'string' || !HASH.test(hashed)) fail('UNAVAILABLE', 'Instructor sign-in is temporarily unavailable.');
       return hashed;
     }
-    function keyConfigured() { return typeof config.adminTokenHash === 'string' && HASH.test(config.adminTokenHash) && typeof dependencies.isStudentCodeHash === 'function'; }
+    function bootstrapKeyConfigured() { return typeof config.adminTokenHash === 'string' && HASH.test(config.adminTokenHash) && typeof dependencies.isStudentCodeHash === 'function'; }
     function requireMasterKey(token) {
-      if (!keyConfigured()) fail('NOT_CONFIGURED', 'Instructor key sign-in is not configured.');
+      if (!bootstrapKeyConfigured()) fail('NOT_CONFIGURED', 'Private Google setup is not configured.');
       if (typeof token !== 'string' || !TOKEN.test(token)) fail('AUTH', 'Instructor access could not be verified.');
       var tokenHash = digest(token);
       if (!equal(tokenHash, config.adminTokenHash) || dependencies.isStudentCodeHash(tokenHash) !== false) fail('AUTH', 'Instructor access could not be verified.');
@@ -134,18 +134,19 @@ var InstructorAuth = (function () {
       if (dependencies.recordAuthEvent) dependencies.recordAuthEvent({ type: type, actorId: 'owner', method: method, requestId: requestId, at: iso(time) });
     }
     function binding(value, method) {
-      if (method === 'key') return keyConfigured() ? digest('key:' + config.adminTokenHash) : null;
+      // Legacy key sessions remain parseable but never authorize the dashboard.
+      if (method !== 'google') return null;
       var subject = config.allowedSub || value.pinnedSub;
       return googleConfigured() && subject ? digest('google:' + config.clientId + ':' + subject) : null;
     }
-    function session(value, method, time, requestId, tokenExpiry) {
+    function googleSession(value, time, requestId, tokenExpiry) {
       var token = fresh(value.sessions.map(function (entry) { return entry.tokenHash; }));
       var expires = Math.min(time + SESSION_MS, tokenExpiry || Infinity);
-      value.sessions.push({ tokenHash: digest(token), bindingHash: binding(value, method), method: method, issuedAt: time, lastSeenAt: time, expiresAt: expires });
+      value.sessions.push({ tokenHash: digest(token), bindingHash: binding(value, 'google'), method: 'google', issuedAt: time, lastSeenAt: time, expiresAt: expires });
       value.sessions = value.sessions.slice(-8);
       persist(value);
-      event('instructor.login', method, requestId, time);
-      return { sessionToken: token, expiresAt: iso(expires), method: method };
+      event('instructor.login', 'google', requestId, time);
+      return { sessionToken: token, expiresAt: iso(expires), method: 'google' };
     }
     function fields(request, extra, optional) {
       var required = ['apiVersion', 'action', 'requestId'].concat(extra), allowed = required.concat(optional || []);
@@ -158,7 +159,7 @@ var InstructorAuth = (function () {
       var tokenHash = digest(token);
       var found = value.sessions.filter(function (item) { return equal(item.tokenHash, tokenHash); })[0];
       if (!found) fail('AUTH_EXPIRED', 'Your instructor session ended. Sign in again.');
-      if (!equal(found.bindingHash, binding(value, found.method))) fail('AUTH_EXPIRED', 'Instructor access changed. Sign in again.');
+      if (found.method !== 'google' || !equal(found.bindingHash, binding(value, found.method))) fail('AUTH_EXPIRED', 'Instructor access changed. Sign in again.');
       // Only an authenticated request updates activity; the original deadline
       // remains fixed. Avoid writing for every read within the same minute.
       if (time - found.lastSeenAt >= 60000) { found.lastSeenAt = time; persist(value); }
@@ -176,11 +177,12 @@ var InstructorAuth = (function () {
       return guarded(function () {
         var time = now();
         if (request.action === 'admin.auth.info') {
-          var info = { googleConfigured: googleConfigured(), keyConfigured: keyConfigured(), sessionMinutes: SESSION_MS / 60000 };
+          var info = { googleConfigured: googleConfigured(), keyConfigured: false, sessionMinutes: SESSION_MS / 60000 };
           if (info.googleConfigured) { info.clientId = config.clientId; info.redirectUri = REDIRECT; }
           return info;
         }
         throttle(request.action);
+        if (request.action === 'admin.auth.login') fail('AUTH', 'Use Google to sign in as the instructor.');
         if (request.action === 'admin.auth.setupGoogle') {
           // One-time private bootstrap only; no browser dashboard control and no
           // credential-bearing receipt, event, auth-state or game journal.
@@ -254,11 +256,7 @@ var InstructorAuth = (function () {
             value.pinnedSub = claims.sub;
             if (dependencies.pinSubject) dependencies.pinSubject(claims.sub);
           }
-          return session(value, 'google', time, request.requestId, claims.exp * 1000);
-        }
-        if (request.action === 'admin.auth.login') {
-          requireMasterKey(request.adminToken);
-          return session(value, 'key', time, request.requestId);
+          return googleSession(value, time, request.requestId, claims.exp * 1000);
         }
         if (request.action === 'admin.auth.session') return verifySession(request.sessionToken, value, time);
         if (typeof request.sessionToken !== 'string' || !TOKEN.test(request.sessionToken)) fail('AUTH', 'Instructor access could not be verified.');

@@ -6,7 +6,7 @@ Development uses the existing source and nonplayable automated tests. See
 The [live-only cleanup manifest](docs/live-only-cleanup.md) lists the removed
 playable copies and the source, assets, live credentials and backups preserved.
 
-**Current milestone: Instructor Dashboard.** The [instructor dashboard](https://robertvandermolen.github.io/game/admin/) manages anonymous accounts, instructor-chosen access codes, team-name editing, read-only league inspection, activity, feature controls and private backups. Google sign-in and expiring server-authorized sessions separate instructor access from student codes. Private instructor documentation is maintained under ignored `.local/docs/`.
+**Current milestone: Instructor Dashboard.** The [instructor dashboard](https://robertvandermolen.github.io/game/admin/) manages anonymous accounts, instructor-chosen access codes, team-name editing, read-only league inspection, activity, feature controls and private backups. Google-only sign-in and expiring server-authorized sessions separate instructor access from student codes. Private instructor documentation is maintained under ignored `.local/docs/`.
 
 **Existing game functionality is retained.** Persistent fictional
 leagues, team home, last-season roster statistics, player and recruit reports,
