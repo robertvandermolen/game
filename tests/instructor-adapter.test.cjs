@@ -15,7 +15,7 @@ const SOURCES = MODULES.map(name => [name, fs.readFileSync(path.join(__dirname, 
 
 function fixture({ google = false } = {}) {
   let held = false, clock = Date.parse('2026-12-19T12:00:00.000Z'), failure = null, nonce = null;
-  const events = [], sheets = new Map(), network = [];
+  const events = [], sheets = new Map(), network = [], reads = [];
   const properties = { SPREADSHEET_ID: 'sheet_' + 's'.repeat(30), ADMIN_TOKEN_HASH: hash(MASTER) };
   if (google) Object.assign(properties, { GOOGLE_OAUTH_CLIENT_ID: CLIENT, GOOGLE_OAUTH_CLIENT_SECRET: SECRET, GOOGLE_ADMIN_EMAIL: 'owner-fixture@gmail.com' });
   const locked = () => assert.equal(held, true, 'Every spreadsheet operation must occur under the existing script lock');
@@ -32,7 +32,7 @@ function fixture({ google = false } = {}) {
       getRange(row, column, rows = 1, columns = 1) {
         locked();
         const range = {
-          getValues() { locked(); return Array.from({ length: rows }, (_, r) => Array.from({ length: columns }, (_, c) => sheet.cells[row - 1 + r]?.[column - 1 + c] ?? '')); },
+          getValues() { locked(); reads.push({ sheet: sheet.name, row, column, rows, columns }); return Array.from({ length: rows }, (_, r) => Array.from({ length: columns }, (_, c) => sheet.cells[row - 1 + r]?.[column - 1 + c] ?? '')); },
           getFormulas() { return range.getValues().map(items => items.map(value => typeof value === 'string' && value.startsWith('=') ? value : '')); },
           setNumberFormat(format) { locked(); assert.equal(format, '@'); return range; },
           setValues(values) {
@@ -54,9 +54,9 @@ function fixture({ google = false } = {}) {
     return sheet;
   }
   const workbook = {
-    getSheetByName(name) { locked(); return sheets.get(name) || null; },
+    getSheetByName(name) { locked(); events.push({ type: 'sheet', sheet: name }); return sheets.get(name) || null; },
     insertSheet(name) { locked(); assert.equal(sheets.has(name), false); const sheet = makeSheet(name); sheets.set(name, sheet); events.push({ type: 'insert', sheet: name }); return sheet; },
-    getSheets() { locked(); return [...sheets.values()]; }
+    getSheets() { locked(); events.push({ type: 'sheets' }); return [...sheets.values()]; }
   };
   const RealDate = Date;
   class FixtureDate extends RealDate { constructor(...args) { super(...(args.length ? args : [clock])); } static now() { return clock; } }
@@ -67,7 +67,7 @@ function fixture({ google = false } = {}) {
       setProperty(name, value) { locked(); properties[name] = value; events.push({ type: 'property', name }); return this; },
       setProperties(values) { locked(); Object.assign(properties, clone(values)); events.push({ type: 'properties', names: Object.keys(values) }); return this; }
     }) },
-    SpreadsheetApp: { openById(id) { locked(); assert.equal(id, properties.SPREADSHEET_ID); return workbook; }, flush() { locked(); events.push({ type: 'flush' }); } },
+    SpreadsheetApp: { openById(id) { locked(); assert.equal(id, properties.SPREADSHEET_ID); events.push({ type: 'open' }); return workbook; }, flush() { locked(); events.push({ type: 'flush' }); } },
     LockService: { getScriptLock: () => ({ hasLock: () => held, tryLock() { if (held) return false; held = true; events.push({ type: 'lock' }); return true; }, releaseLock() { assert.equal(held, true); held = false; events.push({ type: 'release' }); } }) },
     CacheService: { getScriptCache: () => ({ get: () => null, put() {} }) },
     Utilities: { DigestAlgorithm: { SHA_256: 'SHA_256' }, Charset: { UTF_8: 'UTF_8' },
@@ -112,7 +112,7 @@ function fixture({ google = false } = {}) {
     const manifest = JSON.parse(data[0][1]);
     return JSON.parse(data.slice(1, manifest.chunks + 1).map(row => row[1]).join(''));
   }
-  return { context, post, postRequest, request, login, admin, events, network, properties, sheets, jsonTab,
+  return { context, post, postRequest, request, login, admin, events, network, reads, properties, sheets, jsonTab,
     games: () => clone(sheets.get('Games').cells.filter(row => row.some(value => value !== '' && value != null))),
     rows: () => sheets.get('Games').cells.slice(1).filter(row => row[0]).map(row => ({ gameId: row[0], codeHash: row[1], enabled: row[2], state: JSON.parse(row[3]), extra: row.slice(4) })),
     failNextWrite: (sheet, row = 2, column = 1, afterCells = 1) => { failure = { sheet, row, column, afterCells }; },
@@ -183,6 +183,75 @@ test('inspection, list and student refresh do not write game data or count stude
   const activity = f.admin(token, 'admin.activity.list', { gameId: 'league-003', eventType: 'login', limit: 50 });
   assert.equal(activity.data.activity.length, 1);
   assert.deepEqual(f.games(), before);
+});
+
+test('auth auditing and explicit student login/logout commit metadata without reading or writing a Games image', () => {
+  const f = fixture(), original = f.games(), token = f.login();
+  assert.equal(f.events.filter(event => event.type === 'write' && event.sheet === 'Games').length, 0);
+  assert.equal(f.reads.filter(read => read.sheet === 'Games' && read.row === 1).length, 1, 'Readiness and rows share the locked header check');
+  assert.equal(f.reads.filter(read => read.sheet === 'Games' && read.row === 2).length, 1, 'Auth reuses the already locked rows');
+  for (const action of ['student.login', 'student.logout']) {
+    f.reads.length = 0;
+    assert.equal(f.post(action, { accessCode: CODES[2] }).ok, true);
+    assert.equal(f.reads.filter(read => read.sheet === 'Games' && read.row === 2).length, 1);
+  }
+  assert.equal(f.post('admin.auth.logout', { sessionToken: token }).ok, true);
+  assert.equal(f.events.filter(event => event.type === 'write' && event.sheet === 'Games').length, 0);
+  assert.deepEqual(f.games(), original);
+});
+
+test('every locked game request verifies the durable journal even when an obsolete property claims it is clean', () => {
+  const f = fixture(), token = f.login();
+  for (const status of [undefined, 'clean-v1', 'pending-v1', 'unknown']) {
+    if (status === undefined) delete f.properties.INSTRUCTOR_JOURNAL_STATUS;
+    else f.properties.INSTRUCTOR_JOURNAL_STATUS = status;
+    f.reads.length = 0;
+    assert.equal(f.admin(token, 'admin.dashboard.overview').ok, true);
+    assert.equal(f.reads.filter(read => read.sheet === '_InstructorJournal').length, 1);
+  }
+});
+
+test('Google sign-in preparation and session verification stay under the shared lock without opening private Sheets', () => {
+  const f = fixture({ google: true }), token = f.login();
+  f.reads.length = 0; f.events.length = 0;
+  const journal = clone(f.sheets.get('_InstructorJournal').cells);
+  assert.equal(f.post('admin.auth.info').ok, true);
+  assert.equal(f.post('admin.auth.start', { state: crypto.randomBytes(32).toString('base64url'), verifierHash: hash('fixture-verifier') }).ok, true);
+  assert.equal(f.post('admin.auth.session', { sessionToken: token }).ok, true);
+  assert.equal(f.reads.length, 0);
+  assert.equal(f.events.filter(event => ['open', 'sheet', 'sheets', 'write', 'insert', 'flush'].includes(event.type)).length, 0);
+  assert.equal(f.events.filter(event => event.type === 'lock').length, 3);
+  assert.equal(f.events.filter(event => event.type === 'release').length, 3);
+  assert.deepEqual(f.sheets.get('_InstructorJournal').cells, journal);
+});
+
+test('a metadata-only redo recovers a failed activity write without touching any Games cell', () => {
+  const f = fixture(), token = f.login(), original = f.games();
+  const request = f.request('student.login', { accessCode: CODES[2] });
+  f.failNextWrite('_InstructorState', 1, 1, 1);
+  assert.equal(f.postRequest(request).error.code, 'UNAVAILABLE');
+  const journal = f.jsonTab('_InstructorJournal');
+  assert.equal(journal.metadataOnly, true); assert.equal(journal.image, null);
+  assert.equal(JSON.stringify(journal).includes('private-test-league-seed-only'), false);
+  assert.equal(f.post('student.get', { accessCode: CODES[2] }).ok, true);
+  assert.equal(f.jsonTab('_InstructorJournal').complete, true);
+  assert.equal(f.postRequest(request).ok, true);
+  assert.equal(detail(f, token, 'league-003').account.loginCount, 1);
+  assert.equal(f.events.filter(event => event.type === 'write' && event.sheet === 'Games').length, 0);
+  assert.deepEqual(f.games(), original);
+});
+
+test('repository rows refresh on every lock acquisition and cannot conceal another execution write', () => {
+  const f = fixture(), token = f.login();
+  const first = f.context.storageService_(), second = f.context.storageService_();
+  const shared = (service, action, fields = {}) => clone(service.handle(f.request(action, { sessionToken: token, ...fields })));
+  assert.equal(shared(first, 'admin.dashboard.overview').data.summary.total, 3);
+  const created = shared(second, 'admin.accounts.create', { quantity: 1, batchId: 'legacy', expectedAdminVersion: 0 });
+  assert.equal(created.ok, true);
+  assert.equal(shared(first, 'admin.dashboard.overview').data.summary.total, 4);
+  const issued = created.data.issued[0];
+  assert.equal(f.post('student.save', { accessCode: issued.accessCode, sport: 'soccer', expectedVersion: 0 }).ok, true);
+  assert.equal(shared(first, 'admin.accounts.detail', { gameId: issued.gameId }).data.record.sport, 'soccer');
 });
 
 test('account issuance, hash-only storage, disable/reactivate, regeneration, reset and delete preserve existing students and extra columns', () => {
@@ -274,6 +343,7 @@ test('a durable instructor journal recovers a partial Games write before any stu
   assert.equal(failed.ok, false); assert.equal(failed.error.code, 'UNAVAILABLE'); assert.equal(failed.error.retryable, true);
   assert.equal(JSON.stringify(failed).includes('Private spreadsheet'), false);
   assert.equal(f.jsonTab('_InstructorJournal').complete, undefined);
+  f.properties.INSTRUCTOR_JOURNAL_STATUS = 'clean-v1';
   const restored = f.post('student.get', { accessCode: CODES[2] });
   assert.equal(restored.ok, true); assert.equal(restored.data.record.version, 19);
   assert.equal(f.rows().length, 5);

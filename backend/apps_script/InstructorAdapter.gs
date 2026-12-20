@@ -3,26 +3,37 @@
 function instructorInfrastructure_(dependencies, initialProperties) {
   var repository = dependencies.repository;
   var properties = PropertiesService.getScriptProperties();
-  var memoMeta;
+  var memoMeta, memoBook, dashboardRows;
+  var memoSheets = Object.create(null);
   var chunkSize = 35000;
   function assertLocked() {
     if (!dependencies.lock.hasLock()) throw new Error('Instructor storage requires the script lock.');
   }
-  function book() { assertLocked(); return repository.getBook(); }
+  function book() {
+    assertLocked();
+    if (!memoBook) memoBook = repository.getBook();
+    return memoBook;
+  }
   function jsonSheet(name, create) {
-    var target = book().getSheetByName(name);
+    assertLocked();
+    if (!Object.prototype.hasOwnProperty.call(memoSheets, name)) memoSheets[name] = book().getSheetByName(name);
+    var target = memoSheets[name];
     if (!target && create) {
       target = book().insertSheet(name);
+      memoSheets[name] = target;
       // Snapshot tabs contain two text columns, not a default 26,000-cell grid.
-      if (target.getMaxColumns() > 2) target.deleteColumns(3, target.getMaxColumns() - 2);
-      if (target.getMaxRows() > 20) target.deleteRows(21, target.getMaxRows() - 20);
+      var columns = target.getMaxColumns(), rows = target.getMaxRows();
+      if (columns > 2) target.deleteColumns(3, columns - 2);
+      if (rows > 20) target.deleteRows(21, rows - 20);
     }
     return target;
   }
   function readJson(name) {
     var target = jsonSheet(name, false);
-    if (!target || target.getLastRow() < 2) return null;
-    var values = target.getRange(1, 1, target.getLastRow(), 2).getValues();
+    if (!target) return null;
+    var count = target.getLastRow();
+    if (count < 2) return null;
+    var values = target.getRange(1, 1, count, 2).getValues();
     if (values[0][0] !== 'private-json-v1') throw new Error('Private storage header is invalid.');
     var manifest = JSON.parse(values[0][1]);
     if (!Number.isSafeInteger(manifest.chunks) || manifest.chunks < 1 || manifest.chunks > 5000 || values.length < manifest.chunks + 1) throw new Error('Private storage is incomplete.');
@@ -48,7 +59,8 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     chunks.forEach(function (chunk, index) { cells.push([String(index), chunk]); });
     var count = Math.max(cells.length, target.getLastRow());
     while (cells.length < count) cells.push(['', '']);
-    if (target.getMaxRows() < count) target.insertRowsAfter(target.getMaxRows(), count - target.getMaxRows());
+    var maxRows = target.getMaxRows();
+    if (maxRows < count) target.insertRowsAfter(maxRows, count - maxRows);
     // One setValues call includes manifest, payload, and clearing old chunks.
     target.getRange(1, 1, count, 2).setNumberFormat('@').setValues(cells);
   }
@@ -57,7 +69,7 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     return memoMeta == null ? null : JSON.parse(JSON.stringify(memoMeta));
   }
   function gamesImage(rows) {
-    var target = book().getSheetByName(STORAGE_SHEET_NAME_);
+    var target = jsonSheet(STORAGE_SHEET_NAME_, false);
     var width = Math.max(4, target.getLastColumn());
     var oldCount = Math.max(0, target.getLastRow() - 1);
     var old = oldCount ? target.getRange(2, 1, oldCount, width).getValues() : [];
@@ -75,35 +87,54 @@ function instructorInfrastructure_(dependencies, initialProperties) {
   }
   function applyPlan(plan) {
     if (!plan || plan.complete === true) return;
-    if (plan.schemaVersion !== 1 || !plan.image || !Array.isArray(plan.image.values)) throw new Error('Instructor recovery journal is invalid.');
-    var target = book().getSheetByName(STORAGE_SHEET_NAME_);
-    var count = Math.max(plan.image.values.length, plan.image.previousCount);
-    var values = plan.image.values.slice();
-    while (values.length < count) values.push(Array(plan.image.width).fill(''));
-    if (target.getMaxRows() < count + 1) target.insertRowsAfter(target.getMaxRows(), count + 1 - target.getMaxRows());
-    if (count) target.getRange(2, 1, count, plan.image.width).setValues(values);
+    // Older image journals retain their original redo/verification contract.
+    // Metadata-only plans never read, rewrite, or normalize any Games cells.
+    var metadataOnly = plan.metadataOnly === true;
+    if (plan.schemaVersion !== 1 || (metadataOnly ? plan.image != null : !plan.image || !Array.isArray(plan.image.values))) throw new Error('Instructor recovery journal is invalid.');
+    if (!metadataOnly) {
+      var target = jsonSheet(STORAGE_SHEET_NAME_, false);
+      var count = Math.max(plan.image.values.length, plan.image.previousCount);
+      var values = plan.image.values.slice();
+      while (values.length < count) values.push(Array(plan.image.width).fill(''));
+      var maxRows = target.getMaxRows();
+      if (maxRows < count + 1) target.insertRowsAfter(maxRows, count + 1 - maxRows);
+      // Invalidate before writing: a partial Sheets failure must not leave a
+      // repository snapshot available to a later read in this execution.
+      if (repository.invalidate) repository.invalidate();
+      if (count) target.getRange(2, 1, count, plan.image.width).setValues(values);
+    }
     writeJson('_InstructorState', plan.nextMeta);
     if (plan.nextFeatureState) dependencies.writeFeatureState(plan.nextFeatureState);
     SpreadsheetApp.flush();
     // Re-reading under the held lock also verifies the committed manifest.
-    var verified = repository.readAll();
-    if (verified.length !== plan.image.values.length || verified.some(function (row, index) {
-      var cells = plan.image.values[index];
-      return row.gameId !== cells[0] || row.codeHash !== cells[1] || row.enabled !== cells[2] || JSON.stringify(row.state) !== cells[3];
-    })) throw new Error('Instructor transaction verification failed.');
+    if (!metadataOnly) {
+      var verified = repository.readAll();
+      if (verified.length !== plan.image.values.length || verified.some(function (row, index) {
+        var cells = plan.image.values[index];
+        return row.gameId !== cells[0] || row.codeHash !== cells[1] || row.enabled !== cells[2] || JSON.stringify(row.state) !== cells[3];
+      })) throw new Error('Instructor transaction verification failed.');
+    }
     if (JSON.stringify(readJson('_InstructorState')) !== JSON.stringify(plan.nextMeta)) throw new Error('Instructor metadata verification failed.');
     writeJson('_InstructorJournal', { complete: true, requestId: plan.requestId });
     SpreadsheetApp.flush();
     memoMeta = JSON.parse(JSON.stringify(plan.nextMeta));
   }
   function recover() {
+    assertLocked();
+    memoMeta = undefined;
+    dashboardRows = undefined;
+    memoSheets = Object.create(null);
+    // Inspect the durable journal after every lock acquisition, including work
+    // left by an older deployment that waited for this same lock.
     var plan = readJson('_InstructorJournal');
     if (plan && plan.complete !== true) applyPlan(plan);
   }
   function commit(plan) {
     assertLocked();
-    var persisted = { schemaVersion: 1, requestId: plan.requestId, image: gamesImage(plan.rows), nextMeta: plan.nextMeta,
+    var metadataOnly = plan.metadataOnly === true;
+    var persisted = { schemaVersion: 1, requestId: plan.requestId, image: metadataOnly ? null : gamesImage(plan.rows), nextMeta: plan.nextMeta,
       nextFeatureState: plan.nextFeatureState || null };
+    if (metadataOnly) persisted.metadataOnly = true;
     // All business validation precedes this durable redo journal. A failed
     // response is retried with the same request ID; redo completes BEFORE reads.
     writeJson('_InstructorJournal', persisted);
@@ -166,7 +197,7 @@ function instructorInfrastructure_(dependencies, initialProperties) {
       if (Utilities.newBlob(text).getBytes().length > 8500) throw new Error('Instructor session capacity reached.');
       properties.setProperty('INSTRUCTOR_AUTH_STATE', text);
     },
-    isStudentCodeHash: function (hash) { return repository.readAll().some(function (row) { return row.codeHash === hash; }); },
+    isStudentCodeHash: function (hash) { return (dashboardRows || repository.readAll()).some(function (row) { return row.codeHash === hash; }); },
     lock: { tryLock: function () { assertLocked(); return true; }, releaseLock: function () {} },
     flush: function () {}, throttle: dependencies.throttle,
     pinSubject: function (sub) { properties.setProperty('GOOGLE_ADMIN_SUB', sub); },
@@ -178,7 +209,7 @@ function instructorInfrastructure_(dependencies, initialProperties) {
       return true;
     },
     recordAuthEvent: function (event) {
-      var rows = repository.readAll();
+      var rows = dashboardRows || repository.readAll();
       var meta = AdminCore.normalizeMeta(readMeta(), rows, event.at);
       if (meta.audit.some(function (item) { return item.eventId === event.requestId + ':' + event.type; })) return;
       meta.audit.push({ eventId: event.requestId + ':' + event.type, requestId: event.requestId,
@@ -187,7 +218,7 @@ function instructorInfrastructure_(dependencies, initialProperties) {
         var removed = meta.audit.splice(0, meta.audit.length - AdminCore.auditRetention);
         meta.activityDroppedBefore = removed[removed.length - 1].at;
       }
-      commit({ requestId: event.requestId, rows: rows, nextMeta: meta });
+      commit({ requestId: event.requestId, rows: rows, nextMeta: meta, metadataOnly: true });
     },
     exchangeCode: function (input) {
       var response = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
@@ -205,6 +236,7 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     return AdminCore.effectiveFeatures(readMeta(), row.gameId, globalFeatures);
   };
   dependencies.handleDashboard = function (request, rows) {
+    dashboardRows = rows;
     if (request.action.indexOf('admin.auth.') === 0) {
       var result = auth.handle(request);
       if (!result.ok) SportsStorage.fail(result.error.code, result.error.message, result.error.retryable);
@@ -223,7 +255,7 @@ function instructorInfrastructure_(dependencies, initialProperties) {
       return candidate.gameId === row.gameId && nextState ? Object.assign({}, candidate, { state: nextState }) : candidate;
     });
     var nextMeta = AdminCore.recordStudentEvent(readMeta(), row, request, dependencies.now(), nextState, updatedRows);
-    commit({ requestId: request.requestId, rows: updatedRows, nextMeta: nextMeta });
+    commit({ requestId: request.requestId, rows: updatedRows, nextMeta: nextMeta, metadataOnly: !nextState });
   };
   dependencies.backup = backup;
 }

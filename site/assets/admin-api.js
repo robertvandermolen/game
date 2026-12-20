@@ -2,8 +2,8 @@ import { createApi, ApiError } from "./api.js?v=20261220-leagues";
 
 export const ADMIN_URL = "https://robertvandermolen.github.io/game/admin/";
 export const ADMIN_TIME_ZONE = "America/Indiana/Indianapolis";
-const ACTIONS = new Set(["admin.auth.login", "admin.auth.logout", "admin.dashboard.overview", "admin.accounts.list", "admin.accounts.detail", "admin.accounts.create", "admin.accounts.change", "admin.activity.list", "admin.controls.get", "admin.controls.set", "admin.batches.list", "admin.batches.create", "admin.batches.change", "admin.backups.list", "admin.backups.create", "admin.backups.download", "admin.settings.get"]);
-const WRITES = new Set(["admin.accounts.create", "admin.accounts.change", "admin.controls.set", "admin.batches.create", "admin.batches.change", "admin.backups.create"]);
+const ACTIONS = new Set(["admin.auth.login", "admin.auth.logout", "admin.dashboard.overview", "admin.accounts.list", "admin.accounts.detail", "admin.accounts.create", "admin.accounts.rename", "admin.accounts.change", "admin.activity.list", "admin.controls.get", "admin.controls.set", "admin.batches.list", "admin.batches.create", "admin.batches.change", "admin.backups.list", "admin.backups.create", "admin.backups.download", "admin.settings.get"]);
+const WRITES = new Set(["admin.accounts.create", "admin.accounts.rename", "admin.accounts.change", "admin.controls.set", "admin.batches.create", "admin.batches.change", "admin.backups.create"]);
 
 export function isAdminLocation(value) {
   try { const url = new URL(value); return url.origin === "https://robertvandermolen.github.io" && !url.username && !url.password && ["/game/admin/", "/game/admin", "/game/admin/index.html"].includes(url.pathname); }
@@ -78,6 +78,16 @@ export function createAdminSession(endpoint, { transport = createApi(endpoint), 
       const data = await transport.send(transport.makeRequest("admin.auth.login", { ...credential }));
       return adopt(data);
     }); },
+    verify() { return exclusive(async () => {
+      if (!live()) { clear(); throw new ApiError("SESSION_EXPIRED", "Your instructor session expired. Sign in again."); }
+      try {
+        const data = await transport.send(transport.makeRequest("admin.auth.session", { sessionToken }));
+        const deadline = Date.parse(data.expiresAt);
+        if (!Number.isFinite(deadline) || deadline <= now() || deadline > expiresAt) throw new ApiError("TRANSPORT", "The instructor session could not be verified.");
+        expiresAt = deadline;
+        return data;
+      } catch (error) { if (["AUTH", "AUTH_EXPIRED", "SESSION_EXPIRED", "FORBIDDEN"].includes(error.code)) clear(); throw error; }
+    }); },
     call(action, fields = {}) { return exclusive(async () => {
       if (!ACTIONS.has(action) || action.startsWith("admin.auth.")) throw new ApiError("VALIDATION", "Unsupported instructor operation.");
       if (["action", "apiVersion", "requestId", "sessionToken", "adminToken"].some(key => Object.hasOwn(fields, key))) throw new ApiError("VALIDATION", "Instructor request metadata cannot be replaced.");
@@ -95,26 +105,42 @@ export function createAdminSession(endpoint, { transport = createApi(endpoint), 
 }
 
 const GOOGLE_FLOW_KEY = "sm400-instructor-google-flow";
-export async function beginGoogleSignIn(session, { cryptoApi = globalThis.crypto, storage = globalThis.sessionStorage } = {}) {
+const GOOGLE_FLOW_MS = 5 * 60 * 1000;
+const GOOGLE_INTERACTION_ERRORS = new Set(["login_required", "interaction_required", "consent_required", "account_selection_required"]);
+export async function beginGoogleSignIn(session, { silent = false, switchAccount = false, cryptoApi = globalThis.crypto, storage = globalThis.sessionStorage, now = Date.now } = {}) {
+  if (typeof silent !== "boolean" || typeof switchAccount !== "boolean" || silent && switchAccount) throw new ApiError("VALIDATION", "Choose a supported Google sign-in option.");
   const secret = () => btoa(String.fromCharCode(...cryptoApi.getRandomValues(new Uint8Array(32)))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
   const verifier = secret(), state = secret();
   const bytes = new Uint8Array(await cryptoApi.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
   const verifierHash = [...bytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
-  const result = await session.googleStart({ state, verifierHash });
+  const result = await session.googleStart({ state, verifierHash, ...(silent ? { silent: true } : {}), ...(switchAccount ? { switchAccount: true } : {}) });
   const authorization = new URL(result.authorizationUrl);
-  if (authorization.origin !== "https://accounts.google.com" || authorization.pathname !== "/o/oauth2/v2/auth") throw new ApiError("TRANSPORT", "Google sign-in could not be started safely.");
-  storage.setItem(GOOGLE_FLOW_KEY, JSON.stringify({ verifier, state, challengeId: result.challengeId }));
+  if (authorization.origin !== "https://accounts.google.com" || authorization.pathname !== "/o/oauth2/v2/auth" || authorization.username || authorization.password || authorization.hash ||
+      authorization.searchParams.get("state") !== state || (silent && authorization.searchParams.get("prompt") !== "none") || (switchAccount && authorization.searchParams.get("prompt") !== "select_account") ||
+      typeof result.challengeId !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(result.challengeId)) throw new ApiError("TRANSPORT", "Google sign-in could not be started safely.");
+  storage.setItem(GOOGLE_FLOW_KEY, JSON.stringify({ verifier, state, challengeId: result.challengeId, silent, createdAt: now() }));
   return authorization.href;
 }
-export async function finishGoogleSignIn(session, pageUrl, { storage = globalThis.sessionStorage, clearUrl = () => {} } = {}) {
+export async function finishGoogleSignIn(session, pageUrl, { storage = globalThis.sessionStorage, clearUrl = () => {}, now = Date.now } = {}) {
   const page = new URL(pageUrl);
-  if (!page.searchParams.has("code") && !page.searchParams.has("error")) return false;
+  if (!page.searchParams.has("code") && !page.searchParams.has("error")) {
+    // Also discard an abandoned redirect when the browser returns with Back.
+    try { storage.removeItem(GOOGLE_FLOW_KEY); } catch {}
+    return false;
+  }
   clearUrl();
   const raw = storage.getItem(GOOGLE_FLOW_KEY);
   storage.removeItem(GOOGLE_FLOW_KEY);
   let saved;
   try { saved = JSON.parse(raw); } catch { throw new ApiError("AUTH", "Google sign-in expired. Start again."); }
-  if (page.searchParams.has("error") || !saved || page.searchParams.get("state") !== saved.state || !saved.verifier || !saved.challengeId) throw new ApiError("AUTH", "Google sign-in was not completed. Start again.");
+  if (!isAdminLocation(page.href) || !saved || page.searchParams.getAll("state").length !== 1 || page.searchParams.get("state") !== saved.state ||
+      !/^[A-Za-z0-9_-]{43}$/.test(saved.verifier) || !/^[A-Za-z0-9_-]{43}$/.test(saved.challengeId) ||
+      !Number.isFinite(saved.createdAt) || saved.createdAt > now() || now() - saved.createdAt >= GOOGLE_FLOW_MS) throw new ApiError("AUTH", "Google sign-in expired or did not match this browser. Start again.");
+  if (page.searchParams.has("error")) {
+    if (saved.silent === true && !page.searchParams.has("code") && page.searchParams.getAll("error").length === 1 && GOOGLE_INTERACTION_ERRORS.has(page.searchParams.get("error"))) return false;
+    throw new ApiError("AUTH", "Google sign-in was not completed. Start again.");
+  }
+  if (page.searchParams.getAll("code").length !== 1 || !page.searchParams.get("code")) throw new ApiError("AUTH", "Google sign-in was not completed. Start again.");
   await session.googleFinish({ challengeId: saved.challengeId, verifier: saved.verifier, state: saved.state, code: page.searchParams.get("code") });
   return true;
 }

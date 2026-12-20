@@ -1,24 +1,28 @@
 import { SPORT_IDS, sportLabel } from "./catalog.js?v=20261220-leagues";
-import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261220-leagues";
+import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261220-dashboard-speed";
 import { escapeText as esc } from "./athletic-type.js?v=20261220-leagues";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261220-leagues";
 import { createPortraitObserver } from "./player-portraits.js?v=20261220-leagues";
 import { statValue, money, heightLabel, filterAndSortPlayers } from "./management.js?v=20261220-leagues";
 
-const NAV = [["dashboard", "Dashboard", "▦"], ["accounts", "Accounts", "▤"], ["activity", "Activity History", "◷"], ["controls", "Game Controls", "⚑"], ["semesters", "Semester Management", "▣"], ["backups", "Backups", "▱"], ["settings", "Settings", "⚙"]];
+const NAV = [["dashboard", "Dashboard", "▦"], ["accounts", "Accounts", "▤"], ["activity", "Activity History", "◷"], ["controls", "Game Controls", "⚑"], ["backups", "Backups", "▱"], ["settings", "Settings", "⚙"]];
 const FEATURES = [{ key: "recruiting", label: "Recruiting" }, { key: "teamStats", label: "Team statistics" }, { key: "advancedAnalytics", label: "Advanced analytics" }, { key: "gameLog", label: "Game log" }];
 const SPORTS = SPORT_IDS;
 const root = document.getElementById("admin-app");
 const loadAdminLogo = createAssetLoader({ fetchFn: (url, options) => fetch(new URL(url, new URL("../", ADMIN_URL)), options) });
-let session, overview = {}, accounts = [], activity = [], controls = {}, batches = [], backups = [], detail = null;
+let session, overview = {}, accounts = [], activity = [], controls = {}, backups = [], detail = null;
 let section = "dashboard", detailTab = "overview", playerId = null, preview = false, busy = false, notice = "", noticeError = false, observer, expiresTimer, revision = 0;
 let selected = new Set(), issued = [], issuanceVisible = new Set();
 let authInfo = {}, accountCursor = null, activityCursor = null, activityMeta = {}, adminVersion = 0;
 let previewPlayerTab = "overview", previewQuestion = "";
+let inspectedGameId = null, readEpoch = 0, requestQueue = Promise.resolve();
+let lastVerifiedAt = 0, pendingVerification = null;
+const READ_TTL = 60 * 1000, readCache = new Map(), pendingReads = new Map();
+const GOOGLE_AUTO_KEY = "sm400-instructor-google-auto";
 const previewBoards = { roster: { position: "", sortKey: null, direction: "asc" }, recruiting: { position: "", sortKey: null, direction: "asc" } };
-const accountFilter = { search: "", status: "", sport: "", batchId: "", sortKey: "gameId", direction: "asc" };
+const accountFilter = { search: "", status: "", sport: "", sortKey: "gameId", direction: "asc" };
 const activityFilter = { gameId: "", eventType: "", sport: "", from: "", to: "" };
-const button = (text, data, style = "") => '<button type="button" class="button ' + style + '" ' + data + (busy ? " disabled" : "") + '>' + esc(text) + '</button>';
+const button = (text, data, style = "") => '<button type="button" class="button ' + style + '" ' + data + (busy || session?.hasPending && /data-(?:create-accounts|change-code|rename-team|bulk|account-operation|global-feature|override|create-backup)(?:[=\s]|$)/.test(data) ? " disabled" : "") + '>' + esc(text) + '</button>';
 const badge = status => '<span class="badge ' + esc(status || "") + '">' + esc(status || "Unknown") + '</span>';
 const unavailable = text => '<div class="empty-state"><p>' + esc(text) + '</p></div>';
 const title = key => NAV.find(item => item[0] === key)?.[1] || "Account inspection";
@@ -27,29 +31,49 @@ const selectOptions = (values, chosen, all = "All") => '<option value="">' + all
 function clearPrivateState() {
   observer?.(); observer = null; revision++; clearTimeout(expiresTimer);
   for (const dialog of document.querySelectorAll(".admin-dialog")) dialog.remove();
-  overview = {}; accounts = []; activity = []; controls = {}; batches = []; backups = []; detail = null; selected.clear(); issued = []; issuanceVisible.clear();
-  activityMeta = {}; accountCursor = null; activityCursor = null;
-  Object.assign(accountFilter, { search: "", status: "", sport: "", batchId: "", sortKey: "gameId", direction: "asc" });
+  overview = {}; accounts = []; activity = []; controls = {}; backups = []; detail = null; inspectedGameId = null; selected.clear(); issued = []; issuanceVisible.clear();
+  invalidateReads();
+  lastVerifiedAt = 0; pendingVerification = null;
+  activityMeta = {}; accountCursor = null; activityCursor = null; adminVersion = 0;
+  Object.assign(accountFilter, { search: "", status: "", sport: "", sortKey: "gameId", direction: "asc" });
   for (const key of Object.keys(activityFilter)) activityFilter[key] = "";
 }
 function loginScreen(message = "") {
   clearPrivateState();
-  root.innerHTML = '<main class="admin-login"><div class="login-card"><div class="login-brand"><strong>SM 400</strong><span>Sports Analytics · Instructor</span></div><h1>Instructor sign in</h1><p>Manage anonymous accounts and your semester.</p><div id="google-signin"></div><form id="admin-login"><label class="field">Instructor access key<input type="password" id="admin-key" required autocomplete="off" spellcheck="false"></label><button class="button primary" type="submit">Sign in</button></form><p class="login-note">Instructor authorization is checked by the server. Student access codes do not grant access. Your session expires automatically.</p><p role="status" class="login-note">' + esc(message) + '</p><a href="../">Return to game</a></div></main>';
-  const google = document.getElementById("google-signin");
-  if (authInfo.googleConfigured) {
-    google.innerHTML = '<button class="button primary" type="button" id="google-login">Sign in with Google</button>';
-    document.getElementById("google-login").addEventListener("click", async () => { if (busy) return; busy = true; try { location.assign(await beginGoogleSignIn(session)); } catch (error) { busy = false; loginScreen(error.message); } });
-    const form = document.getElementById("admin-login");
-    if (!authInfo.keyConfigured) form.hidden = true;
-    else { const heading = document.createElement("p"); heading.className = "login-note"; heading.textContent = "Or use your private instructor access key."; form.prepend(heading); }
-  }
+  root.innerHTML = '<main class="admin-login"><div class="login-card"><div class="login-brand"><strong>SM 400</strong><span>Sports Analytics · Instructor</span></div><h1>Instructor sign in</h1><p>Manage anonymous accounts and game progress.</p><div id="google-signin"></div><form id="admin-login"><label class="field">Instructor access key<input type="password" id="admin-key" required autocomplete="off" spellcheck="false"></label><button class="button primary" type="submit">Sign in</button></form><p class="login-note">Instructor authorization is checked by the server. Student access codes do not grant access. Your session expires automatically.</p><p role="status" class="login-note">' + esc(message) + '</p><a href="../">Return to game</a></div></main>';
+  renderGoogleSignIn();
   document.getElementById("admin-login").addEventListener("submit", async event => {
     event.preventDefault(); if (busy) return; const input = document.getElementById("admin-key"), credential = input.value; input.value = ""; busy = true;
-    const submit = event.target.querySelector("button"); submit.disabled = true;
-    try { await session.login({ adminToken: credential }); armExpiration(); await loadOverview(); }
+    setLoginBusy();
+    try { await queueRequest(() => session.login({ adminToken: credential })); lastVerifiedAt = Date.now(); armExpiration(); busy = false; await loadOverview().catch(readFailure); }
     catch (error) { session.clear(); loginScreen(error.message || "Sign in could not be verified."); }
     finally { busy = false; if (session.authenticated) render(); }
   });
+}
+function rememberGoogle(enabled) {
+  try { if (enabled) localStorage.setItem(GOOGLE_AUTO_KEY, "true"); else localStorage.removeItem(GOOGLE_AUTO_KEY); } catch {}
+}
+function googleRemembered() {
+  try { return localStorage.getItem(GOOGLE_AUTO_KEY) === "true"; } catch { return false; }
+}
+function setLoginBusy() {
+  for (const control of root.querySelectorAll(".login-card button")) control.disabled = busy;
+}
+function renderGoogleSignIn() {
+  const google = document.getElementById("google-signin"), form = document.getElementById("admin-login");
+  if (!google || !form || !authInfo.googleConfigured) return;
+  google.innerHTML = '<div class="google-actions"><button class="button primary" type="button" id="google-login">Sign in with Google</button><button class="button small" type="button" id="google-switch">Use another Google account</button></div><p class="login-note google-note">Google sign-in can resume automatically on this browser. Log out to stop automatic sign-in.</p>';
+  document.getElementById("google-login").addEventListener("click", () => void startGoogle());
+  document.getElementById("google-switch").addEventListener("click", () => void startGoogle({ switchAccount: true }));
+  form.hidden = !authInfo.keyConfigured;
+  if (authInfo.keyConfigured && !form.querySelector("[data-key-note]")) { const heading = document.createElement("p"); heading.dataset.keyNote = ""; heading.className = "login-note"; heading.textContent = "Or use your private instructor access key."; form.prepend(heading); }
+  setLoginBusy();
+}
+async function startGoogle(options = {}) {
+  if (busy || session.authenticated || session.hasPending || issued.length) return;
+  busy = true; setLoginBusy();
+  try { location.assign(await queueRequest(() => beginGoogleSignIn(session, options))); }
+  catch (error) { busy = false; loginScreen(error.message); }
 }
 function armExpiration() {
   clearTimeout(expiresTimer);
@@ -62,8 +86,8 @@ function render() {
   if (!session?.authenticated) { loginScreen(notice); return; }
   observer?.(); observer = null; const epoch = ++revision;
   const focused = root.contains(document.activeElement) ? document.activeElement.dataset?.focus : null;
-  const content = section === "account" ? accountDetail() : section === "accounts" ? accountPage() : section === "activity" ? activityPage() : section === "controls" ? controlsPage() : section === "semesters" ? semestersPage() : section === "backups" ? backupsPage() : section === "settings" ? settingsPage() : dashboardPage();
-  root.innerHTML = '<div class="admin-layout"><aside class="admin-sidebar"><div class="admin-brand"><div><strong>SM 400</strong><span>Instructor Dashboard</span></div><button type="button" class="mobile-nav-toggle" aria-label="Toggle navigation" aria-expanded="false">Menu</button></div><nav class="admin-nav" aria-label="Instructor navigation">' + NAV.map(([key, label, icon]) => '<button type="button" data-nav="' + key + '" class="' + (section === key || section === "account" && key === "accounts" ? "is-current" : "") + '"' + (busy ? " disabled" : "") + '><span class="nav-symbol" aria-hidden="true">' + icon + '</span>' + label + '</button>').join("") + '</nav><div class="sidebar-bottom">Private instructor session<br>Expires ' + esc(localDate(new Date(session.expiresAt).toISOString())) + button("Log out", "data-logout") + '</div></aside><div class="admin-workspace"><header class="admin-topbar"><div><h1>' + esc(title(section)) + '</h1><p>SMWC Sports Analytics · Anonymous accounts</p></div><div class="topbar-actions">' + button("Refresh", "data-refresh", "small") + button("Log out", "data-logout", "small") + '</div></header><main class="admin-content">' + feedback() + content + '</main><footer class="admin-footer">Times shown in America/Indiana/Indianapolis. No student identities or grades are collected. Grading remains in Canvas.</footer></div></div>';
+  const content = section === "account" ? accountDetail() : section === "accounts" ? accountPage() : section === "activity" ? activityPage() : section === "controls" ? controlsPage() : section === "backups" ? backupsPage() : section === "settings" ? settingsPage() : dashboardPage();
+  root.innerHTML = '<div class="admin-layout"><aside class="admin-sidebar"><div class="admin-brand"><div><strong>SM 400</strong><span>Instructor Dashboard</span></div><button type="button" class="mobile-nav-toggle" aria-label="Toggle navigation" aria-expanded="false">Menu</button></div><nav class="admin-nav" aria-label="Instructor navigation">' + NAV.map(([key, label, icon]) => '<button type="button" data-nav="' + key + '" class="' + (section === key || section === "account" && key === "accounts" ? "is-current" : "") + '"' + (busy ? " disabled" : "") + '><span class="nav-symbol" aria-hidden="true">' + icon + '</span>' + label + '</button>').join("") + '</nav><div class="sidebar-bottom">Private instructor session<br>Expires ' + esc(localDate(new Date(session.expiresAt).toISOString())) + button("Log out", "data-logout") + '</div></aside><div class="admin-workspace"><header class="admin-topbar"><div><h1>' + esc(title(section)) + '</h1><p>SMWC Sports Analytics · Anonymous accounts</p></div><div class="topbar-actions">' + button("Refresh", "data-refresh", "small") + button("Log out", "data-logout", "small") + '</div></header><main class="admin-content">' + feedback() + readStatus() + content + '</main><footer class="admin-footer">Times shown in America/Indiana/Indianapolis. No student identities or grades are collected. Grading remains in Canvas.</footer></div></div>';
   bind();
   armExpiration();
   if (focused) [...root.querySelectorAll("[data-focus]")].find(element => element.dataset.focus === focused)?.focus({ preventScroll: true });
@@ -83,7 +107,7 @@ function dashboardPage() {
   const cards = [["Total accounts", summary.total ?? accounts.length], ["Active", summary.active], ["Disabled", summary.disabled], ["Never logged in", summary.neverLoggedIn], ["Team creation complete", summary.teamsCreated], ["Recruiting complete", summary.recruitingComplete]];
   const unknown = summary.unknownLoginHistory ?? 0;
   const historyNote = '<p class="table-note">Login recording began ' + esc(localDate(overview.historyAvailableFrom)) + '. “Never logged in” excludes ' + esc(unknown) + ' existing account' + (unknown === 1 ? '' : 's') + ' with unknown earlier login history; their earlier use cannot be determined.</p>';
-  return '<div class="page-intro"><div><h2>Your semester at a glance</h2><p>Review progress and open an account to inspect its fictional organization.</p></div>' + button("Create accounts", "data-create-accounts", "primary") + '</div><dl class="summary-grid">' + cards.map(([label, value]) => '<div class="summary-card"><dt>' + label + '</dt><dd>' + esc(value ?? "—") + '</dd></div>').join("") + '</dl>' + historyNote + '<div class="two-columns"><section class="panel"><div class="panel-heading"><h2>Recent activity</h2>' + button("View all", 'data-nav="activity"', "link") + '</div>' + activityTable(overview.recentActivity || []) + '</section><section class="panel"><div class="panel-heading"><h2>Game availability</h2>' + button("Manage", 'data-nav="controls"', "link") + '</div>' + featureSummary(overview.features || controls.features || {}) + '<p class="table-note">Individual account overrides are shown in Game Controls.</p></section></div>' + issuancePanel();
+  return '<div class="page-intro"><div><h2>Your game at a glance</h2><p>Review progress and open an account to inspect its fictional organization.</p></div>' + button("Create accounts", "data-create-accounts", "primary") + '</div><dl class="summary-grid">' + cards.map(([label, value]) => '<div class="summary-card"><dt>' + label + '</dt><dd>' + esc(value ?? "—") + '</dd></div>').join("") + '</dl>' + historyNote + '<div class="two-columns"><section class="panel"><div class="panel-heading"><h2>Recent activity</h2>' + button("View all", 'data-nav="activity"', "link") + '</div>' + activityTable(overview.recentActivity || []) + '</section><section class="panel"><div class="panel-heading"><h2>Game availability</h2>' + button("Manage", 'data-nav="controls"', "link") + '</div>' + featureSummary(overview.features || controls.features || {}) + '<p class="table-note">Individual account overrides are shown in Game Controls.</p></section></div>' + issuancePanel();
 }
 function featureSummary(features) { return '<dl class="metric-list">' + FEATURES.map(feature => '<div><dt>' + esc(feature.label) + '</dt><dd>' + badge(features[feature.key] === true || feature.key === "recruiting" && features.recruiting === undefined ? "active" : "locked") + '</dd></div>').join("") + '</dl>'; }
 function issuancePanel() {
@@ -93,7 +117,7 @@ function issuancePanel() {
 function accountPage() {
   const rows = filteredAccounts(accounts, accountFilter);
   const columns = [["gameId", "League ID"], ["status", "Status"], ["sport", "Sport"], ["teamName", "Team"], ["createdAt", "Created"], ["firstLoginAt", "First login"], ["lastLoginAt", "Latest login"], ["loginCount", "Recorded logins"], ["stage", "Progress"]];
-  return '<div class="page-intro"><div><h2>Student accounts</h2><p>Existing access codes remain hashed. Choose a code when creating an account, or change an existing account’s code without resetting progress.</p></div><div class="action-row">' + button("Export accounts", "data-accounts-csv") + button("Create accounts", "data-create-accounts", "primary") + '</div></div>' + issuancePanel() + '<section class="panel"><div class="table-toolbar"><label class="field grow">Search<input data-account-filter="search" data-focus="account-search" type="search" value="' + esc(accountFilter.search) + '" placeholder="League ID or fictional team"></label><label class="field">Status<select data-account-filter="status">' + selectOptions(["active", "disabled", "archived"], accountFilter.status) + '</select></label><label class="field">Sport<select data-account-filter="sport">' + selectOptions(SPORTS.map(key => ({key, label: sportLabel(key)})), accountFilter.sport) + '</select></label><label class="field">Semester<select data-account-filter="batchId">' + selectOptions(batches, accountFilter.batchId) + '</select></label></div><div class="action-row panel-heading"><span>' + rows.length + ' accounts · ' + selected.size + ' selected</span><select class="control" id="bulk-operation" aria-label="Bulk operation"><option value="">Choose action</option>' + ["disable", "reactivate", "archive", "restore", "reset", "regenerate", "delete"].map(value => '<option>' + value + '</option>').join("") + '</select>' + button("Apply to selected", "data-bulk") + '</div><div class="table-wrap" tabindex="0" role="region" aria-label="Student accounts"><table class="admin-table"><thead><tr><th><input type="checkbox" data-select-all aria-label="Select all visible accounts"' + (rows.length && rows.every(item => selected.has(item.gameId)) ? " checked" : "") + '></th>' + columns.map(([key, label]) => '<th scope="col" aria-sort="' + (accountFilter.sortKey === key ? accountFilter.direction === "asc" ? "ascending" : "descending" : "none") + '"><button type="button" data-account-sort="' + key + '">' + label + (accountFilter.sortKey === key ? accountFilter.direction === "asc" ? " ↑" : " ↓" : "") + '</button></th>').join("") + '<th>Access code</th></tr></thead><tbody>' + rows.map(account => '<tr><td><input type="checkbox" data-select-account="' + esc(account.gameId) + '" aria-label="Select ' + esc(account.gameId) + '"' + (selected.has(account.gameId) ? " checked" : "") + '></td><td><button type="button" class="account-link" data-account="' + esc(account.gameId) + '">' + esc(account.gameId) + '</button></td><td>' + badge(account.status) + '</td><td>' + esc(account.sport ? sportLabel(account.sport) : "Not selected") + '</td><td class="wrap"><span class="account-avatar" data-logo="' + esc(account.gameId) + '"></span>' + esc(account.teamName || "Not created") + '</td><td>' + esc(localDate(account.createdAt)) + '</td><td>' + esc(localDate(account.firstLoginAt)) + '</td><td>' + esc(localDate(account.lastLoginAt)) + '</td><td>' + esc(account.loginCount ?? 0) + '</td><td>' + esc(progress(account)) + '</td><td>' + button("Change access code", 'data-change-code="' + esc(account.gameId) + '"', "small") + '</td></tr>').join("") + '</tbody></table></div>' + (!rows.length ? unavailable("No matching accounts.") : "") + (accountCursor ? button("Load more accounts", "data-more-accounts") : "") + '<p class="table-note">Login history predating activity recording is unavailable. A missing timestamp does not establish that an account was never used.</p></section>';
+  return '<div class="page-intro"><div><h2>Student accounts</h2><p>Existing access codes remain hashed. Choose a code when creating an account, or change an existing account’s code without resetting progress.</p></div><div class="action-row">' + button("Export accounts", "data-accounts-csv") + button("Create accounts", "data-create-accounts", "primary") + '</div></div>' + issuancePanel() + '<section class="panel"><div class="table-toolbar"><label class="field grow">Search<input data-account-filter="search" data-focus="account-search" type="search" value="' + esc(accountFilter.search) + '" placeholder="League ID or fictional team"></label><label class="field">Status<select data-account-filter="status">' + selectOptions(["active", "disabled", "archived"], accountFilter.status) + '</select></label><label class="field">Sport<select data-account-filter="sport">' + selectOptions(SPORTS.map(key => ({key, label: sportLabel(key)})), accountFilter.sport) + '</select></label></div><div class="action-row panel-heading"><span>' + rows.length + ' accounts · ' + selected.size + ' selected</span><select class="control" id="bulk-operation" aria-label="Bulk operation"><option value="">Choose action</option>' + ["disable", "reactivate", "archive", "restore", "reset", "regenerate", "delete"].map(value => '<option>' + value + '</option>').join("") + '</select>' + button("Apply to selected", "data-bulk") + '</div><div class="table-wrap" tabindex="0" role="region" aria-label="Student accounts"><table class="admin-table"><thead><tr><th><input type="checkbox" data-select-all aria-label="Select all visible accounts"' + (rows.length && rows.every(item => selected.has(item.gameId)) ? " checked" : "") + '></th>' + columns.map(([key, label]) => '<th scope="col" aria-sort="' + (accountFilter.sortKey === key ? accountFilter.direction === "asc" ? "ascending" : "descending" : "none") + '"><button type="button" data-account-sort="' + key + '">' + label + (accountFilter.sortKey === key ? accountFilter.direction === "asc" ? " ↑" : " ↓" : "") + '</button></th>').join("") + '<th>Access code</th></tr></thead><tbody>' + rows.map(account => '<tr><td><input type="checkbox" data-select-account="' + esc(account.gameId) + '" aria-label="Select ' + esc(account.gameId) + '"' + (selected.has(account.gameId) ? " checked" : "") + '></td><td><button type="button" class="account-link" data-account="' + esc(account.gameId) + '">' + esc(account.gameId) + '</button></td><td>' + badge(account.status) + '</td><td>' + esc(account.sport ? sportLabel(account.sport) : "Not selected") + '</td><td class="wrap"><span class="account-avatar" data-logo="' + esc(account.gameId) + '"></span>' + esc(account.teamName || "Not created") + (account.organization ? '<div class="team-name-action">' + button("Edit team name", 'data-rename-team="' + esc(account.gameId) + '"', "small") + '</div>' : '') + '</td><td>' + esc(localDate(account.createdAt)) + '</td><td>' + esc(localDate(account.firstLoginAt)) + '</td><td>' + esc(localDate(account.lastLoginAt)) + '</td><td>' + esc(account.loginCount ?? 0) + '</td><td>' + esc(progress(account)) + '</td><td>' + button("Change access code", 'data-change-code="' + esc(account.gameId) + '"', "small") + '</td></tr>').join("") + '</tbody></table></div>' + (!rows.length ? unavailable("No matching accounts.") : "") + (accountCursor ? button("Load more accounts", "data-more-accounts") : "") + '<p class="table-note">Login history predating activity recording is unavailable. A missing timestamp does not establish that an account was never used.</p></section>';
 }
 function progress(account) { return account.recruitingComplete ? "Recruiting complete" : account.stage === "team-home" ? "Team created" : account.stage === "team-creation" ? "Team setup" : "Not started"; }
 function activityTable(rows) {
@@ -108,9 +132,6 @@ function controlsPage() {
   const features = controls.features || overview.features || {}, catalog = controls.catalog || FEATURES;
   return '<section class="panel"><div class="panel-heading"><h2>Default availability</h2></div><p>Changes here apply to all accounts without an individual override. Future mechanics are not implemented by unlocking a section.</p><div class="feature-grid">' + catalog.map(feature => '<div class="feature-row"><div><strong>' + esc(feature.label || feature.key) + '</strong><small>Default: ' + (features[feature.key] ? "Unlocked" : "Locked") + '</small></div>' + button("Unlock", 'data-global-feature="' + esc(feature.key) + '" data-enabled="true"', "small") + button("Lock", 'data-global-feature="' + esc(feature.key) + '" data-enabled="false"', "small") + '</div>').join("") + '</div></section><section class="panel"><div class="panel-heading"><h2>Account overrides</h2></div><div class="table-toolbar"><label class="field grow">Account or selected group<select id="override-target"><option value="selected">Selected accounts (' + selected.size + ')</option>' + accounts.map(account => '<option value="' + esc(account.gameId) + '">' + esc(account.gameId + " · " + (account.teamName || account.status)) + '</option>').join("") + '</select></label><label class="field">Feature<select id="override-feature">' + catalog.map(feature => '<option value="' + esc(feature.key) + '">' + esc(feature.label || feature.key) + '</option>').join("") + '</select></label><label class="field">Availability<select id="override-value"><option value="true">Unlocked</option><option value="false">Locked</option><option value="default">Use default</option></select></label>' + button("Apply override", "data-override", "primary") + '</div><div class="table-wrap"><table class="admin-table"><thead><tr><th>Account</th>' + catalog.map(feature => '<th>' + esc(feature.label || feature.key) + '</th>').join("") + '</tr></thead><tbody>' + accounts.map(account => '<tr><td>' + esc(account.gameId) + '</td>' + catalog.map(feature => { const flags = account.effectiveFeatures || account.features || features, overrides = account.featureOverrides || {}; return '<td>' + (flags[feature.key] ? "Unlocked" : "Locked") + '<br><small>' + (Object.hasOwn(overrides, feature.key) ? "Individual override" : "Default") + '</small></td>'; }).join("") + '</tr>').join("") + '</tbody></table></div></section>';
 }
-function semestersPage() {
-  return '<section class="panel"><div class="panel-heading"><h2>Semesters and batches</h2>' + button("Create semester", "data-create-batch", "primary") + '</div><p>Disabling pauses access. Archiving preserves the league for a previous semester. Resetting clears game progress. Permanent deletion removes the live record.</p><div class="table-wrap"><table class="admin-table"><thead><tr><th>Semester</th><th>Created</th><th>Accounts</th><th>Actions</th></tr></thead><tbody>' + batches.map(batch => '<tr><td>' + esc(batch.name || batch.batchId) + '</td><td>' + esc(localDate(batch.createdAt)) + '</td><td>' + accounts.filter(account => account.batchId === batch.batchId).length + '</td><td><div class="action-row">' + button("Add accounts", 'data-batch-accounts="' + esc(batch.batchId) + '"', "small") + ["disable", "archive", "restore", "reset", "delete"].map(operation => button(operation, 'data-batch-operation="' + operation + '" data-batch="' + esc(batch.batchId) + '"', operation === "delete" ? "small danger" : "small")).join("") + '</div></td></tr>').join("") + '</tbody></table></div>' + (!batches.length ? unavailable("Create a semester to group new accounts. Existing accounts remain unchanged.") : "") + '<div class="action-row">' + button("Export account information", "data-accounts-csv") + button("Back up current records", "data-create-backup") + '</div></section>';
-}
 function backupsPage() {
   return '<section class="panel"><div class="panel-heading"><h2>Private record backups</h2>' + button("Create backup", "data-create-backup", "primary") + '</div><p class="warning-note">Backups contain private account data. Download them only to a private location. Destructive bulk operations create a backup on the server before changing accounts.</p><div class="table-wrap"><table class="admin-table"><thead><tr><th>Created</th><th>Reason</th><th>Accounts</th><th>Download</th></tr></thead><tbody>' + backups.map(backup => '<tr><td>' + esc(localDate(backup.createdAt)) + '</td><td>' + esc(backup.reason || "Instructor backup") + '</td><td>' + esc(backup.count ?? "—") + '</td><td>' + button("Download JSON", 'data-download-backup="' + esc(backup.backupId) + '"', "small") + '</td></tr>').join("") + '</tbody></table></div>' + (!backups.length ? unavailable("No dashboard backups are recorded yet. Existing private backups remain preserved.") : "") + '</section>';
 }
@@ -122,7 +143,7 @@ function accountDetail() {
   if (preview) return studentPreview(detail.record || {});
   const account = detail.account, record = detail.record || {}, league = record.league, org = record.organization;
   const tabs = [["overview", "Overview"], ["roster", "Roster"], ["recruiting", "Recruiting"], ["decisions", "Decisions & activity"], ["instructor", "Instructor only"]];
-  const intro = '<div class="page-intro"><div class="account-brand"><div class="account-logo" data-logo="' + esc(account.gameId) + '"></div><div><h2>' + esc(account.teamName || account.gameId) + '</h2><p>' + esc(account.gameId + " · " + (account.sport || "Sport not selected")) + ' ' + badge(account.status) + '</p></div></div>' + button("View as Student", "data-preview") + '</div>';
+  const intro = '<div class="page-intro"><div class="account-brand"><div class="account-logo" data-logo="' + esc(account.gameId) + '"></div><div><h2>' + esc(account.teamName || account.gameId) + '</h2><p>' + esc(account.gameId + " · " + (account.sport || "Sport not selected")) + ' ' + badge(account.status) + '</p></div></div>' + '<div class="action-row">' + (org ? button("Edit team name", 'data-rename-team="' + esc(account.gameId) + '"') : '') + button("View as Student", "data-preview") + '</div></div>';
   let body;
   if (playerId && league) {
     const player = [...league.roster, ...league.candidates].find(item => item.id === playerId);
@@ -191,25 +212,110 @@ function inspectedPlayer(player, league) {
   return '<section class="panel">' + button("← Back to list", "data-back-players", "link") + '<div class="player-card"><canvas width="300" height="375" data-player-id="' + esc(player.id) + '" aria-label="Fictional player ' + esc(player.name) + '"></canvas><div><h2>' + esc(player.name) + '</h2><p>' + esc(player.positionLabel + " · Age " + player.age + " · " + heightLabel(player.heightIn)) + '</p><p>' + esc(money(player.salary, league.config.currency)) + ' annual salary</p><dl class="detail-grid">' + league.config.statColumns.map(column => '<div><dt>' + esc(column.label) + '</dt><dd>' + esc(statValue(player, column, league.config.currency)) + '</dd></div>').join("") + '</dl></div></div><div class="report-columns"><div><h3>Strengths</h3>' + report.strengths.map(note => '<p>' + esc(note) + '</p>').join("") + '</div><div><h3>Concerns</h3>' + report.concerns.map(note => '<p>' + esc(note) + '</p>').join("") + '</div></div><blockquote class="report-quote">' + esc(report.coach) + '</blockquote><p>' + esc(report.availability.played + " / " + report.availability.total + " games · " + report.availability.note) + '</p>' + (report.interviews || []).map(item => '<h3>' + esc(item.question) + '</h3><p>' + esc(item.answer) + '</p>').join("") + '<p class="table-note">Names, interviews, statistics and scouting reports are fictional. Photographs courtesy of SMWC Athletics.</p></section>';
 }
 
+function invalidateReads() {
+  readEpoch++; readCache.clear(); pendingReads.clear();
+}
+function queueRequest(operation) {
+  const request = requestQueue.catch(() => {}).then(operation);
+  requestQueue = request.catch(() => {});
+  return request;
+}
+const WRITE_ACTIONS = new Set(["admin.accounts.create", "admin.accounts.change", "admin.accounts.rename", "admin.controls.set", "admin.backups.create"]);
+async function adminCall(action, fields = {}) {
+  const write = WRITE_ACTIONS.has(action);
+  if (write) invalidateReads();
+  try { const data = await queueRequest(() => session.call(action, fields)); lastVerifiedAt = Date.now(); return data; }
+  finally { if (write) invalidateReads(); }
+}
+function verifyActivity() {
+  if (!session.authenticated || busy || session.hasPending || pendingVerification || Date.now() - lastVerifiedAt < READ_TTL) return;
+  lastVerifiedAt = Date.now();
+  const verification = queueRequest(() => session.verify());
+  pendingVerification = verification;
+  void verification.catch(readFailure).finally(() => { if (pendingVerification === verification) pendingVerification = null; });
+}
+function readKey(next = section) {
+  if (next === "account") return "account:" + inspectedGameId;
+  if (next === "activity") return "activity:" + JSON.stringify(activityFilter);
+  return next;
+}
+function applySectionData(next, data) {
+  if (Number.isSafeInteger(data.adminVersion)) adminVersion = Math.max(adminVersion, data.adminVersion);
+  if (next === "dashboard") { overview = data; if (!accounts.length) accounts = data.accounts || []; }
+  else if (next === "accounts") { accounts = data.accounts; accountCursor = null; }
+  else if (next === "activity") { activity = data.activity || []; activityCursor = data.nextCursor; activityMeta = data; }
+  else if (next === "controls") { controls = data.controls; accounts = data.accounts; }
+  else if (next === "backups") backups = data.backups;
+  else if (next === "account") { detail = data; rememberResult({ accounts: [data.account] }); }
+}
+async function fetchAllAccounts() {
+  const all = []; let cursor = null, version;
+  do { const data = await adminCall("admin.accounts.list", { limit: 50, ...(cursor ? { cursor } : {}) }); all.push(...data.accounts); cursor = data.nextCursor; version = data.adminVersion; } while (cursor);
+  return { accounts: all, adminVersion: version };
+}
+async function fetchSection(next, gameId, filters, force) {
+  if (next === "dashboard") return adminCall("admin.dashboard.overview");
+  if (next === "accounts") return fetchAllAccounts();
+  if (next === "activity") return adminCall("admin.activity.list", { ...activityRequest(filters), limit: 200 });
+  if (next === "controls") {
+    const result = await adminCall("admin.controls.get"), cached = readCache.get("accounts");
+    const accountData = !force && cached && Date.now() - cached.fetchedAt < READ_TTL ? cached.value : Array.isArray(result.accounts) && !result.nextCursor ? { accounts: result.accounts, adminVersion: result.adminVersion } : await fetchAllAccounts();
+    return { controls: result, accounts: accountData.accounts, adminVersion: accountData.adminVersion };
+  }
+  if (next === "backups") {
+    const all = []; let cursor = null, version;
+    do { const data = await adminCall("admin.backups.list", { limit: 50, ...(cursor ? { cursor } : {}) }); all.push(...data.backups); version = data.adminVersion; cursor = data.nextCursor; } while (cursor);
+    return { backups: all, adminVersion: version };
+  }
+  if (next === "account") return adminCall("admin.accounts.detail", { gameId });
+  return {};
+}
 async function loadOverview() {
-  overview = await session.call("admin.dashboard.overview");
-  adminVersion = overview.adminVersion;
-  accounts = overview.accounts || []; batches = overview.batches || []; section = "dashboard"; detail = null;
+  detail = null; inspectedGameId = null;
+  await loadSection("dashboard", { force: true });
 }
-async function loadAllAccounts() {
-  const all = []; let cursor = null;
-  do { const data = await session.call("admin.accounts.list", { limit: 50, ...(cursor ? { cursor } : {}) }); all.push(...data.accounts); cursor = data.nextCursor; adminVersion = data.adminVersion; } while (cursor);
-  accounts = all; accountCursor = null;
-}
-async function loadSection(next = section) {
+async function loadSection(next = section, { force = false } = {}) {
   section = next;
-  if (next === "accounts") await loadAllAccounts();
-  else if (next === "activity") { const data = await session.call("admin.activity.list", { ...activityRequest(activityFilter), limit: 200 }); activity = data.activity || []; activityCursor = data.nextCursor; activityMeta = data; }
-  else if (next === "controls") { controls = await session.call("admin.controls.get"); adminVersion = controls.adminVersion; await loadAllAccounts(); }
-  else if (next === "semesters") { const data = await session.call("admin.batches.list"); batches = data.batches || []; adminVersion = data.adminVersion; await loadAllAccounts(); }
-  else if (next === "backups") { backups = []; let cursor = null; do { const data = await session.call("admin.backups.list", { limit: 50, ...(cursor ? { cursor } : {}) }); backups.push(...data.backups); adminVersion = data.adminVersion; cursor = data.nextCursor; } while (cursor); }
-  else if (next === "account" && detail) { detail = await session.call("admin.accounts.detail", { gameId: detail.account.gameId }); adminVersion = detail.adminVersion; rememberResult({ accounts: [detail.account] }); }
-  else if (next === "dashboard") await loadOverview();
+  const key = readKey(next), epoch = readEpoch, cached = readCache.get(key);
+  if (cached) applySectionData(next, cached.value);
+  if (next === "settings" || !force && cached && Date.now() - cached.fetchedAt < READ_TTL) { render(); return; }
+  let pending = pendingReads.get(key);
+  if (!pending) {
+    const filters = { ...activityFilter }, gameId = inspectedGameId;
+    pending = fetchSection(next, gameId, filters, force).then(value => {
+      if (epoch === readEpoch && session.authenticated) {
+        const fetchedAt = Date.now();
+        readCache.set(key, { value, fetchedAt });
+        if (next === "controls" || next === "dashboard" && Array.isArray(value.accounts) && value.accounts.length === value.summary?.total) readCache.set("accounts", { value: { accounts: value.accounts, adminVersion: value.adminVersion }, fetchedAt });
+      }
+      return value;
+    });
+    pendingReads.set(key, pending);
+  }
+  render();
+  try {
+    const data = await pending;
+    if (epoch === readEpoch && session.authenticated && section === next && readKey() === key) applySectionData(next, data);
+  } catch (error) {
+    if (epoch === readEpoch) throw error;
+  } finally {
+    if (pendingReads.get(key) === pending) pendingReads.delete(key);
+    if (epoch === readEpoch && session.authenticated && section === next && readKey() === key) render();
+  }
+}
+function navigate(next) {
+  if (busy) return;
+  detail = null; inspectedGameId = null; preview = false; playerId = null; notice = ""; noticeError = false;
+  void loadSection(next).catch(readFailure);
+}
+function readFailure(error) {
+  if (!session.authenticated) { loginScreen(error.message); return; }
+  notice = error.message || "This view could not be refreshed. Try Refresh again."; noticeError = true; render();
+}
+function readStatus() {
+  const key = readKey(), cached = readCache.get(key);
+  if (pendingReads.has(key)) return '<p class="read-status" role="status">' + (cached ? "Updating this view…" : "Loading this view…") + '</p>';
+  return cached ? '<p class="read-status">Fetched ' + esc(localDate(new Date(cached.fetchedAt).toISOString())) + ' · Refresh for the latest records</p>' : "";
 }
 async function perform(operation, success = "") {
   if (busy) return; busy = true; noticeError = false; notice = ""; render();
@@ -236,10 +342,10 @@ function dialogForm(heading, content, submitLabel, callback, { expected = "", de
   dialog.showModal(); dialog.querySelector("input,textarea,select,button")?.focus();
   return dialog;
 }
-function createAccounts(batchId = "") {
-  const dialog = dialogForm("Create anonymous accounts", '<p>Create accounts without changing existing leagues. Save the issued codes privately before logging out.</p><label class="field">Access codes<select name="codeMode"><option value="chosen">Choose my own codes</option><option value="random">Generate random codes</option></select></label><label class="field" data-chosen-codes>Chosen access codes (one per line)<textarea name="accessCodes" rows="5" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="chosen-code-help"></textarea><span id="chosen-code-help">Enter 1–30 unique codes, one per line. Any code you choose is allowed, including a single number. Codes are case-sensitive.</span></label><label class="field" data-random-quantity hidden>Quantity<input name="quantity" type="number" min="1" max="30" value="1" disabled></label><label class="field">Semester<select name="batchId">' + selectOptions(batches, batchId, "Unassigned") + '</select></label>', "Create accounts", async form => {
+function createAccounts() {
+  const dialog = dialogForm("Create anonymous accounts", '<p>Create accounts without changing existing leagues. Save the issued codes privately before logging out.</p><label class="field">Access codes<select name="codeMode"><option value="chosen">Choose my own codes</option><option value="random">Generate random codes</option></select></label><label class="field" data-chosen-codes>Chosen access codes (one per line)<textarea name="accessCodes" rows="5" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="chosen-code-help"></textarea><span id="chosen-code-help">Enter 1–30 unique codes, one per line. Any code you choose is allowed, including a single number. Codes are case-sensitive.</span></label><label class="field" data-random-quantity hidden>Quantity<input name="quantity" type="number" min="1" max="30" value="1" disabled></label>', "Create accounts", async form => {
     const codes = form.get("codeMode") === "chosen" ? chosenAccessCodes(form.get("accessCodes")) : null;
-    rememberResult(await session.call("admin.accounts.create", { quantity: codes ? codes.length : Number(form.get("quantity")), ...(codes ? { accessCodes: codes } : {}), batchId: form.get("batchId") || null, expectedAdminVersion: adminVersion })); section = "accounts"; await loadSection("accounts");
+    rememberResult(await adminCall("admin.accounts.create", { quantity: codes ? codes.length : Number(form.get("quantity")), ...(codes ? { accessCodes: codes } : {}), expectedAdminVersion: adminVersion })); section = "accounts"; await loadSection("accounts");
   }, { validate: form => { if (form.get("codeMode") === "chosen") chosenAccessCodes(form.get("accessCodes")); } });
   dialog.querySelector('[name="codeMode"]').addEventListener("change", event => {
     const chosen = event.target.value === "chosen", codes = dialog.querySelector('[name="accessCodes"]'), quantity = dialog.querySelector('[name="quantity"]');
@@ -248,32 +354,44 @@ function createAccounts(batchId = "") {
     dialog.querySelector(".dialog-error").textContent = "";
   });
 }
+function editTeamName(gameId) {
+  if (busy || session.hasPending) return;
+  const account = detail?.account.gameId === gameId ? detail.account : accounts.find(item => item.gameId === gameId);
+  const organization = account?.organization || (detail?.account.gameId === gameId ? detail.record?.organization : null);
+  if (!account || !organization) return;
+  const target = accountTargets([account])[0];
+  dialogForm("Edit team name", '<p>Account: <strong>' + esc(gameId) + '</strong></p><p>Update the fictional home city and nickname. The access code, team colors, roster and saved progress are preserved.</p><label class="field">Home city<input name="homeCity" value="' + esc(organization.homeCity) + '" maxlength="48" autocomplete="off" required></label><label class="field">Team nickname<input name="nickname" value="' + esc(organization.nickname) + '" maxlength="32" autocomplete="off" required></label>', "Save team name", async form => {
+    rememberResult(await adminCall("admin.accounts.rename", { target, homeCity: form.get("homeCity").trim(), nickname: form.get("nickname").trim() }));
+    await loadSection(section === "account" ? "account" : "accounts", { force: true });
+    notice = "Team name updated. The access code and saved progress are preserved.";
+  }, { validate: form => { if (!form.get("homeCity").trim() || !form.get("nickname").trim()) throw new Error("Enter a home city and team nickname."); } });
+}
 function changeAccessCode(gameId) {
   const account = accounts.find(item => item.gameId === gameId);
   if (!account) return;
   const targets = accountTargets([account]);
   dialogForm("Change access code", '<p>Account: <strong>' + esc(gameId) + '</strong></p><p>The old code will stop working. The team, league and saved progress are preserved. A private backup is required before the change.</p><label class="field">New access code<input name="accessCode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="change-code-help"><span id="change-code-help">Use any code you choose, including a single number. Codes are case-sensitive.</span></label><label class="field">Enter the new code again<input name="repeatCode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>', "Save access code", async form => {
-    rememberResult(await session.call("admin.accounts.change", { operation: "set-code", targets, accessCode: form.get("accessCode"), confirmation: "CHANGE CODE" }));
+    rememberResult(await adminCall("admin.accounts.change", { operation: "set-code", targets, accessCode: form.get("accessCode"), confirmation: "CHANGE CODE" }));
     detail = null; section = "accounts"; await loadSection("accounts"); notice = "Access code changed. Saved progress is preserved. Save the updated code privately.";
   }, { expected: "CHANGE CODE", destructive: true, validate: form => { chosenAccessCodes(form.get("accessCode")); if (form.get("accessCode") !== form.get("repeatCode")) throw new Error("The two new access codes do not match."); } });
 }
-function changeAccounts(operation, targets, batch = null) {
+function changeAccounts(operation, targets) {
   if (!operation || !targets.length) { notice = "Select at least one account and an operation."; noticeError = true; render(); return; }
   if (targets.length > 100) { notice = "Select at most 100 accounts for one operation."; noticeError = true; render(); return; }
   const expected = ["reset", "regenerate", "delete"].includes(operation) ? operation.toUpperCase() + (operation === "delete" && targets.length > 1 ? " " + targets.length : "") : "";
   const frozen = accountTargets(targets);
   dialogForm(operation[0].toUpperCase() + operation.slice(1) + " " + targets.length + " account" + (targets.length === 1 ? "" : "s"), '<p>Affected accounts: ' + esc(targets.map(account => account.gameId).join(", ")) + '</p><p>' + esc(operation === "reset" ? "Game progress will be cleared; the access code is preserved." : operation === "regenerate" ? "A replacement code will be issued; the old code stops working. Game progress is preserved." : operation === "delete" ? "Live game data will be permanently deleted. This cannot be undone from the dashboard." : "Game records are preserved.") + '</p>' + (targets.length > 1 && ["reset", "regenerate", "delete", "archive"].includes(operation) ? '<p class="warning-note">A private server backup is required before this bulk change.</p>' : ""), "Confirm " + operation, async () => {
     const fields = { operation, targets: frozen, confirmation: expected };
-    const data = batch ? await session.call("admin.batches.change", { ...fields, batchId: batch.batchId, expectedBatchVersion: batch.batchVersion ?? batch.version }) : await session.call("admin.accounts.change", fields);
+    const data = await adminCall("admin.accounts.change", fields);
     rememberResult(data); selected.clear(); detail = null; section = "accounts"; await loadSection("accounts");
   }, { expected, destructive: ["reset", "regenerate", "delete"].includes(operation) });
 }
 function bind() {
   root.querySelector(".mobile-nav-toggle")?.addEventListener("click", event => { const open = root.querySelector(".admin-sidebar").classList.toggle("is-open"); event.currentTarget.setAttribute("aria-expanded", String(open)); });
-  for (const element of root.querySelectorAll("[data-nav]")) element.addEventListener("click", () => { detail = null; preview = false; playerId = null; notice = ""; void perform(() => loadSection(element.dataset.nav)); });
-  for (const element of root.querySelectorAll("[data-logout]")) element.addEventListener("click", () => { if (busy) return; const signingOut = session.logout(); loginScreen("Signed out."); void signingOut.catch(() => {}); });
-  root.querySelector("[data-refresh]")?.addEventListener("click", () => void perform(() => loadSection()));
-  root.querySelector("[data-retry]")?.addEventListener("click", () => void perform(async () => { rememberResult(await session.retry()); await loadSection(); }, "Operation confirmed."));
+  for (const element of root.querySelectorAll("[data-nav]")) element.addEventListener("click", () => navigate(element.dataset.nav));
+  for (const element of root.querySelectorAll("[data-logout]")) element.addEventListener("click", () => { if (busy) return; rememberGoogle(false); busy = true; invalidateReads(); render(); void queueRequest(() => session.logout()).catch(() => session.clear()).finally(() => { busy = false; loginScreen("Signed out."); }); });
+  root.querySelector("[data-refresh]")?.addEventListener("click", () => { if (busy) return; notice = ""; noticeError = false; void loadSection(section, { force: true }).catch(readFailure); });
+  root.querySelector("[data-retry]")?.addEventListener("click", () => void perform(async () => { invalidateReads(); try { rememberResult(await queueRequest(() => session.retry())); } finally { invalidateReads(); } await loadSection(section, { force: true }); }, "Operation confirmed."));
   for (const element of root.querySelectorAll("[data-create-accounts]")) element.addEventListener("click", () => createAccounts());
   for (const element of root.querySelectorAll("[data-accounts-csv]")) element.addEventListener("click", accountsCsv);
   root.querySelector("[data-codes-csv]")?.addEventListener("click", () => download("sm400-new-access-codes.csv", csvDocument(["gameId", "accessCode"], issued.map(item => [item.gameId, item.accessCode])), "text/csv;charset=utf-8"));
@@ -286,7 +404,13 @@ function bind() {
   root.querySelector("[data-bulk]")?.addEventListener("click", () => changeAccounts(document.getElementById("bulk-operation").value, accounts.filter(account => selected.has(account.gameId))));
   for (const element of root.querySelectorAll("[data-account-operation]")) element.addEventListener("click", () => changeAccounts(element.dataset.accountOperation, accounts.filter(account => account.gameId === element.dataset.game)));
   for (const element of root.querySelectorAll("[data-change-code]")) element.addEventListener("click", () => changeAccessCode(element.dataset.changeCode));
-  for (const element of root.querySelectorAll("[data-account]")) element.addEventListener("click", () => void perform(async () => { detail = await session.call("admin.accounts.detail", { gameId: element.dataset.account }); adminVersion = detail.adminVersion; rememberResult({ accounts: [detail.account] }); section = "account"; detailTab = "overview"; preview = false; playerId = null; for (const board of Object.values(previewBoards)) Object.assign(board, { position: "", sortKey: null, direction: "asc" }); }));
+  for (const element of root.querySelectorAll("[data-rename-team]")) element.addEventListener("click", () => editTeamName(element.dataset.renameTeam));
+  for (const element of root.querySelectorAll("[data-account]")) element.addEventListener("click", () => {
+    if (busy) return;
+    inspectedGameId = element.dataset.account; detail = null; detailTab = "overview"; preview = false; playerId = null; notice = ""; noticeError = false;
+    for (const board of Object.values(previewBoards)) Object.assign(board, { position: "", sortKey: null, direction: "asc" });
+    void loadSection("account").catch(readFailure);
+  });
   root.querySelector("[data-preview]")?.addEventListener("click", () => { preview = !preview; detailTab = "overview"; playerId = null; render(); });
   for (const element of root.querySelectorAll("[data-detail-tab]")) element.addEventListener("click", () => { detailTab = element.dataset.detailTab; playerId = null; render(); });
   for (const element of root.querySelectorAll("[data-player]")) element.addEventListener("click", () => { playerId = element.dataset.player; previewPlayerTab = detailTab === "recruiting" ? "scouting" : "overview"; previewQuestion = ""; render(); });
@@ -296,15 +420,12 @@ function bind() {
   for (const element of root.querySelectorAll("[data-preview-sort]")) element.addEventListener("change", () => { previewBoards[element.dataset.previewSort].sortKey = element.value || null; render(); });
   for (const element of root.querySelectorAll("[data-preview-direction]")) element.addEventListener("click", () => { const board = previewBoards[element.dataset.previewDirection]; board.direction = board.direction === 'asc' ? 'desc' : 'asc'; render(); });
   root.querySelector("[data-back-players]")?.addEventListener("click", () => { playerId = null; render(); });
-  root.querySelector("#activity-filter")?.addEventListener("submit", event => { event.preventDefault(); const form = new FormData(event.target); for (const key of Object.keys(activityFilter)) activityFilter[key] = form.get(key) || ""; void perform(() => loadSection("activity")); });
-  root.querySelector("[data-more-activity]")?.addEventListener("click", () => void perform(async () => { const data = await session.call("admin.activity.list", { ...activityRequest(activityFilter), limit: 200, cursor: activityCursor }); activity.push(...data.activity); activityCursor = data.nextCursor; }));
-  for (const element of root.querySelectorAll("[data-global-feature]")) element.addEventListener("click", () => void perform(async () => { controls = await session.call("admin.controls.set", { feature: element.dataset.globalFeature, enabled: element.dataset.enabled === "true", expectedFeatureVersion: controls.featureVersion ?? overview.featureVersion }); await loadSection("controls"); }, "Default availability updated."));
-  root.querySelector("[data-override]")?.addEventListener("click", () => { const id = document.getElementById("override-target").value, targets = accounts.filter(account => id === "selected" ? selected.has(account.gameId) : account.gameId === id); if (!targets.length || targets.length > 100) { notice = targets.length > 100 ? "Select at most 100 accounts for one operation." : "Select accounts on the Accounts page or choose one account."; noticeError = true; render(); return; } const value = document.getElementById("override-value").value, feature = document.getElementById("override-feature").value; void perform(async () => { await session.call("admin.controls.set", { feature, enabled: value === "default" ? null : value === "true", targets: accountTargets(targets) }); await loadSection("controls"); }, "Account availability updated."); });
-  root.querySelector("[data-create-batch]")?.addEventListener("click", () => dialogForm("Create semester", '<label class="field">Semester name<input name="name" maxlength="60" placeholder="Spring 2027" required></label>', "Create semester", async form => { rememberResult(await session.call("admin.batches.create", { name: form.get("name"), expectedAdminVersion: adminVersion })); await loadSection("semesters"); }));
-  for (const element of root.querySelectorAll("[data-batch-accounts]")) element.addEventListener("click", () => createAccounts(element.dataset.batchAccounts));
-  for (const element of root.querySelectorAll("[data-batch-operation]")) element.addEventListener("click", () => { const batch = batches.find(item => item.batchId === element.dataset.batch); changeAccounts(element.dataset.batchOperation, accounts.filter(account => account.batchId === batch.batchId), batch); });
-  for (const element of root.querySelectorAll("[data-create-backup]")) element.addEventListener("click", () => void perform(async () => { rememberResult(await session.call("admin.backups.create", { expectedAdminVersion: adminVersion })); section = "backups"; await loadSection("backups"); }, "Private backup created."));
-  for (const element of root.querySelectorAll("[data-download-backup]")) element.addEventListener("click", () => void perform(async () => { const data = await session.call("admin.backups.download", { backupId: element.dataset.downloadBackup }); download("sm400-private-backup.json", JSON.stringify(data.snapshot, null, 2), "application/json"); }, "Private backup downloaded."));
+  root.querySelector("#activity-filter")?.addEventListener("submit", event => { event.preventDefault(); const form = new FormData(event.target); for (const key of Object.keys(activityFilter)) activityFilter[key] = form.get(key) || ""; if (!busy) void loadSection("activity").catch(readFailure); });
+  root.querySelector("[data-more-activity]")?.addEventListener("click", () => void perform(async () => { const data = await adminCall("admin.activity.list", { ...activityRequest(activityFilter), limit: 200, cursor: activityCursor }); const value = { ...activityMeta, activity: [...activity, ...data.activity], nextCursor: data.nextCursor }; readCache.set(readKey(), { value, fetchedAt: Date.now() }); applySectionData("activity", value); }));
+  for (const element of root.querySelectorAll("[data-global-feature]")) element.addEventListener("click", () => void perform(async () => { controls = await adminCall("admin.controls.set", { feature: element.dataset.globalFeature, enabled: element.dataset.enabled === "true", expectedFeatureVersion: controls.featureVersion ?? overview.featureVersion }); await loadSection("controls"); }, "Default availability updated."));
+  root.querySelector("[data-override]")?.addEventListener("click", () => { const id = document.getElementById("override-target").value, targets = accounts.filter(account => id === "selected" ? selected.has(account.gameId) : account.gameId === id); if (!targets.length || targets.length > 100) { notice = targets.length > 100 ? "Select at most 100 accounts for one operation." : "Select accounts on the Accounts page or choose one account."; noticeError = true; render(); return; } const value = document.getElementById("override-value").value, feature = document.getElementById("override-feature").value; void perform(async () => { await adminCall("admin.controls.set", { feature, enabled: value === "default" ? null : value === "true", targets: accountTargets(targets) }); await loadSection("controls"); }, "Account availability updated."); });
+  for (const element of root.querySelectorAll("[data-create-backup]")) element.addEventListener("click", () => void perform(async () => { rememberResult(await adminCall("admin.backups.create", { expectedAdminVersion: adminVersion })); section = "backups"; await loadSection("backups"); }, "Private backup created."));
+  for (const element of root.querySelectorAll("[data-download-backup]")) element.addEventListener("click", () => void perform(async () => { const data = await adminCall("admin.backups.download", { backupId: element.dataset.downloadBackup }); download("sm400-private-backup.json", JSON.stringify(data.snapshot, null, 2), "application/json"); }, "Private backup downloaded."));
 }
 
 if (!isAdminLocation(location.href)) root.innerHTML = '<main class="admin-login"><div class="login-card"><h1>Instructor Dashboard</h1><p>Use the existing SM 400 instructor dashboard.</p><a class="button primary" href="' + ADMIN_URL + '">Open instructor dashboard</a></div></main>';
@@ -312,6 +433,35 @@ else {
   const callbackUrl = location.href;
   const callbackParams = new URL(callbackUrl).searchParams;
   if (callbackParams.has("code") || callbackParams.has("error")) history.replaceState(null, "", location.pathname + location.hash);
-  try { const response = await fetch(new URL("./config.json", import.meta.url), { cache: "no-store" }); if (!response.ok) throw Error("Unavailable"); const config = await response.json(); session = createAdminSession(config.apiUrl); authInfo = await session.authInfo(); try { const signedIn = await finishGoogleSignIn(session, callbackUrl); if (signedIn) { armExpiration(); await loadOverview(); render(); } else loginScreen(); } catch (error) { session.clear(); loginScreen(error.message); } }
-  catch { root.innerHTML = '<main class="admin-login"><div class="login-card"><h1>Instructor Dashboard</h1><p>The dashboard is temporarily unavailable. Please try again later.</p></div></main>'; }
+  try {
+    const response = await fetch(new URL("./config.json", import.meta.url), { cache: "no-store" });
+    if (!response.ok) throw Error("Unavailable");
+    const config = await response.json(); session = createAdminSession(config.apiUrl);
+    const callbackPresent = callbackParams.has("code") || callbackParams.has("error");
+    loginScreen(callbackPresent ? "Completing Google sign-in…" : "");
+    busy = callbackPresent; setLoginBusy();
+    try {
+      const signedIn = await queueRequest(() => finishGoogleSignIn(session, callbackUrl));
+      busy = false;
+      if (signedIn) { rememberGoogle(true); lastVerifiedAt = Date.now(); armExpiration(); await loadOverview().catch(readFailure); render(); }
+      else {
+        if (callbackPresent) loginScreen("Choose Sign in with Google to continue.");
+        authInfo = await queueRequest(() => session.authInfo());
+        if (!session.authenticated) renderGoogleSignIn();
+        if (!callbackPresent && !busy && !session.authenticated && authInfo.googleConfigured && googleRemembered()) void startGoogle({ silent: true });
+      }
+    } catch (error) {
+      busy = false; session.clear(); loginScreen(error.message);
+      try { authInfo = await queueRequest(() => session.authInfo()); renderGoogleSignIn(); } catch {}
+    }
+    let hiddenAt = 0;
+    for (const eventName of ["pointerdown", "keydown"]) root.addEventListener(eventName, event => { if (event.isTrusted) verifyActivity(); });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      if (!hiddenAt || Date.now() - hiddenAt < READ_TTL || !session.authenticated || busy || session.hasPending) return;
+      hiddenAt = 0;
+      verifyActivity();
+    });
+  }
+  catch { busy = false; root.innerHTML = '<main class="admin-login"><div class="login-card"><h1>Instructor Dashboard</h1><p>The dashboard is temporarily unavailable. Please try again later.</p></div></main>'; }
 }

@@ -147,21 +147,32 @@ var InstructorAuth = (function () {
       event('instructor.login', method, requestId, time);
       return { sessionToken: token, expiresAt: iso(expires), method: method };
     }
-    function fields(request, extra) {
-      var allowed = ['apiVersion', 'action', 'requestId'].concat(extra);
+    function fields(request, extra, optional) {
+      var required = ['apiVersion', 'action', 'requestId'].concat(extra), allowed = required.concat(optional || []);
       if (!object(request) || request.apiVersion !== 1 || typeof request.requestId !== 'string' || !UUID.test(request.requestId) ||
-          Object.keys(request).length !== allowed.length || allowed.some(function (key) { return !Object.prototype.hasOwnProperty.call(request, key); }) ||
+          required.some(function (key) { return !Object.prototype.hasOwnProperty.call(request, key); }) ||
           Object.keys(request).some(function (key) { return allowed.indexOf(key) === -1; })) fail('VALIDATION', 'Use a supported instructor sign-in request.');
+    }
+    function verifySession(token, value, time) {
+      if (typeof token !== 'string' || !TOKEN.test(token)) fail('AUTH', 'Sign in as the instructor.');
+      var tokenHash = digest(token);
+      var found = value.sessions.filter(function (item) { return equal(item.tokenHash, tokenHash); })[0];
+      if (!found) fail('AUTH_EXPIRED', 'Your instructor session ended. Sign in again.');
+      if (!equal(found.bindingHash, binding(value, found.method))) fail('AUTH_EXPIRED', 'Instructor access changed. Sign in again.');
+      // Only an authenticated request updates activity; the original deadline
+      // remains fixed. Avoid writing for every read within the same minute.
+      if (time - found.lastSeenAt >= 60000) { found.lastSeenAt = time; persist(value); }
+      return { actorId: 'owner', method: found.method, issuedAt: iso(found.issuedAt), expiresAt: iso(found.expiresAt) };
     }
     function dispatch(request) {
       var actions = {
         'admin.auth.info': [], 'admin.auth.start': ['state', 'verifierHash'],
         'admin.auth.finish': ['challengeId', 'state', 'verifier', 'code'],
-        'admin.auth.login': ['adminToken'], 'admin.auth.logout': ['sessionToken'],
+        'admin.auth.login': ['adminToken'], 'admin.auth.logout': ['sessionToken'], 'admin.auth.session': ['sessionToken'],
         'admin.auth.setupGoogle': ['adminToken', 'clientId', 'clientSecret', 'ownerEmail']
       };
       if (!object(request) || !Object.prototype.hasOwnProperty.call(actions, request.action)) fail('VALIDATION', 'Use a supported instructor sign-in request.');
-      fields(request, actions[request.action]);
+      fields(request, actions[request.action], request.action === 'admin.auth.start' ? ['silent', 'switchAccount'] : []);
       return guarded(function () {
         var time = now();
         if (request.action === 'admin.auth.info') {
@@ -190,7 +201,10 @@ var InstructorAuth = (function () {
         var value = state(time);
         if (request.action === 'admin.auth.start') {
           if (!googleConfigured()) fail('NOT_CONFIGURED', 'Google instructor sign-in is not configured.');
-          if (typeof request.state !== 'string' || !TOKEN.test(request.state) || typeof request.verifierHash !== 'string' || !HASH.test(request.verifierHash)) fail('VALIDATION', 'Start a fresh Google sign-in.');
+          if (typeof request.state !== 'string' || !TOKEN.test(request.state) || typeof request.verifierHash !== 'string' || !HASH.test(request.verifierHash) ||
+              (Object.prototype.hasOwnProperty.call(request, 'silent') && typeof request.silent !== 'boolean') ||
+              (Object.prototype.hasOwnProperty.call(request, 'switchAccount') && typeof request.switchAccount !== 'boolean') ||
+              (request.silent === true && request.switchAccount === true)) fail('VALIDATION', 'Start a fresh Google sign-in.');
           var id = fresh(value.challenges.map(function (item) { return digest(item.id); }));
           var nonce = fresh([digest(id)]);
           value.challenges.push({ id: id, stateHash: digest(request.state), verifierHash: request.verifierHash, nonceHash: digest(nonce), createdAt: time, expiresAt: time + CHALLENGE_MS });
@@ -198,7 +212,11 @@ var InstructorAuth = (function () {
           persist(value);
           var params = { client_id: config.clientId, redirect_uri: REDIRECT, response_type: 'code', scope: 'openid email',
             state: request.state, nonce: nonce, code_challenge: base64FromHex(request.verifierHash), code_challenge_method: 'S256',
-            access_type: 'online', prompt: 'select_account' };
+            access_type: 'online' };
+          // Let Google reuse the browser's signed-in account normally. A
+          // single silent attempt can ask whether interaction is unnecessary.
+          if (request.silent === true) params.prompt = 'none';
+          else if (request.switchAccount === true) params.prompt = 'select_account';
           var query = Object.keys(params).map(function (key) { return encodeURIComponent(key) + '=' + encodeURIComponent(params[key]); }).join('&');
           return { challengeId: id, authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth?' + query, expiresAt: iso(time + CHALLENGE_MS) };
         }
@@ -242,6 +260,7 @@ var InstructorAuth = (function () {
           requireMasterKey(request.adminToken);
           return session(value, 'key', time, request.requestId);
         }
+        if (request.action === 'admin.auth.session') return verifySession(request.sessionToken, value, time);
         if (typeof request.sessionToken !== 'string' || !TOKEN.test(request.sessionToken)) fail('AUTH', 'Instructor access could not be verified.');
         var sessionHash = digest(request.sessionToken);
         var existing = value.sessions.filter(function (item) { return equal(item.tokenHash, sessionHash); })[0];
@@ -253,15 +272,8 @@ var InstructorAuth = (function () {
     }
     function authenticate(token) {
       return guarded(function () {
-        if (typeof token !== 'string' || !TOKEN.test(token)) fail('AUTH', 'Sign in as the instructor.');
-        var time = now(), value = state(time), tokenHash = digest(token);
-        var found = value.sessions.filter(function (item) { return equal(item.tokenHash, tokenHash); })[0];
-        if (!found) fail('AUTH_EXPIRED', 'Your instructor session ended. Sign in again.');
-        if (!equal(found.bindingHash, binding(value, found.method))) fail('AUTH_EXPIRED', 'Instructor access changed. Sign in again.');
-        // Do not write for every list request; update the idle marker at most
-        // once per minute while still enforcing the absolute deadline.
-        if (time - found.lastSeenAt >= 60000) { found.lastSeenAt = time; persist(value); }
-        return { actorId: 'owner', method: found.method, issuedAt: iso(found.issuedAt), expiresAt: iso(found.expiresAt) };
+        var time = now();
+        return verifySession(token, state(time), time);
       });
     }
     function handle(request) {

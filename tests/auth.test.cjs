@@ -76,6 +76,7 @@ test('Google start binds a single-use five-minute challenge to state, nonce and 
   assert.equal(url.searchParams.get('response_type'), 'code');
   assert.equal(url.searchParams.get('scope'), 'openid email');
   assert.equal(url.searchParams.get('access_type'), 'online');
+  assert.equal(url.searchParams.has('prompt'), false, 'normal sign-in can reuse the active Google account');
   assert.equal(url.searchParams.get('state'), finish.state);
   assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
   assert.equal(url.searchParams.get('code_challenge'), crypto.createHash('sha256').update(finish.verifier).digest('base64url'));
@@ -83,6 +84,24 @@ test('Google start binds a single-use five-minute challenge to state, nonce and 
   assert.equal(state.challenges.length, 1);
   assert.equal(state.challenges[0].expiresAt - state.challenges[0].createdAt, 5 * 60000);
   for (const plaintext of [finish.state, finish.verifier, url.searchParams.get('nonce'), SECRET, MASTER]) assert.equal(JSON.stringify(state).includes(plaintext), false);
+});
+
+test('silent Google authorization remains bound to the same verifier and owner-only finish checks', () => {
+  const f = fixture(), state = random(), verifier = random();
+  const response = f.send('admin.auth.start', { state, verifierHash: hash(verifier), silent: true });
+  assert.equal(response.ok, true);
+  const url = f.calls.authorization = new URL(response.data.authorizationUrl);
+  assert.equal(url.searchParams.get('prompt'), 'none');
+  assert.equal(url.searchParams.get('state'), state);
+  assert.equal(url.searchParams.get('code_challenge'), crypto.createHash('sha256').update(verifier).digest('base64url'));
+  f.changeClaims(claims => { claims.email = 'another-instructor@gmail.com'; claims.sub = 'different-google-subject'; });
+  assert.equal(f.send('admin.auth.finish', { challengeId: response.data.challengeId, state, verifier, code: '4/fixture-silent-code' }).error.code, 'AUTH');
+  assert.equal(f.stored.sessions.length, 0);
+  for (const silent of ['true', 1, null, {}]) assert.equal(f.send('admin.auth.start', { state: random(), verifierHash: hash(random()), silent }).error.code, 'VALIDATION');
+  const selected = f.send('admin.auth.start', { state: random(), verifierHash: hash(random()), switchAccount: true });
+  assert.equal(selected.ok, true);
+  assert.equal(new URL(selected.data.authorizationUrl).searchParams.get('prompt'), 'select_account');
+  assert.equal(f.send('admin.auth.start', { state: random(), verifierHash: hash(random()), silent: true, switchAccount: true }).error.code, 'VALIDATION');
 });
 
 test('trusted Google code exchange pins only the privately allowed owner and creates a bounded opaque session', () => {
@@ -183,6 +202,26 @@ test('idle and absolute expiration are enforced server side even while the page 
   assert.equal(short.expiresAt, '2026-12-19T12:02:00.000Z');
   deadline.advance(120000);
   known('AUTH_EXPIRED', () => deadline.service.authenticate(short.sessionToken));
+});
+
+test('lightweight session checks authorize the current token without extending its deadline or issuing credentials', () => {
+  const f = fixture(), login = f.send('admin.auth.login', { adminToken: MASTER }).data;
+  const original = clone(f.stored.sessions[0]);
+  f.advance(10 * 60000);
+  const response = f.send('admin.auth.session', { sessionToken: login.sessionToken });
+  assert.equal(response.ok, true);
+  assert.deepEqual(response.data, { actorId: 'owner', method: 'key', issuedAt: '2026-12-19T12:00:00.000Z', expiresAt: login.expiresAt });
+  assert.equal(f.stored.sessions[0].tokenHash, original.tokenHash);
+  assert.equal(f.stored.sessions[0].expiresAt, original.expiresAt);
+  assert.equal(f.stored.sessions[0].lastSeenAt, original.lastSeenAt + 10 * 60000);
+  assert.equal(f.events.length, 1, 'verification neither logs in nor creates an instructor auth event');
+  assert.equal(JSON.stringify(response).includes(login.sessionToken), false);
+  f.config.adminTokenHash = hash(random());
+  assert.equal(f.send('admin.auth.session', { sessionToken: login.sessionToken }).error.code, 'AUTH_EXPIRED');
+  assert.equal(f.send('admin.auth.session', { sessionToken: STUDENT }).error.code, 'AUTH_EXPIRED');
+  const idle = fixture(), idleLogin = idle.send('admin.auth.login', { adminToken: MASTER }).data;
+  idle.advance(15 * 60000);
+  assert.equal(idle.send('admin.auth.session', { sessionToken: idleLogin.sessionToken }).error.code, 'AUTH_EXPIRED');
 });
 
 test('logout revokes server authority, is safely repeatable and does not change game data', () => {

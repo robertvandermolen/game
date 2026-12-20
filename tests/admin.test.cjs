@@ -54,6 +54,45 @@ function finalize(f, id = 'league-001') {
   return row;
 }
 
+test('instructor renaming preserves league decisions, code and branding while advancing both revisions and supporting replay', () => {
+  const f = fixture(); finalize(f);
+  const before = clone(f.db.rows), id = crypto.randomUUID();
+  const fields = { target: f.targets(['league-001'])[0], homeCity: 'Fictional Harbor', nickname: 'Comets' };
+  const changed = f.send('admin.accounts.rename', fields, id);
+  const row = f.db.rows[0];
+  assert.equal(row.codeHash, before[0].codeHash);
+  assert.equal(row.enabled, before[0].enabled);
+  assert.deepEqual(row.state.league, before[0].state.league);
+  assert.deepEqual(row.state.receipts, before[0].state.receipts);
+  assert.equal(row.state.organization.organizationId, before[0].state.organization.organizationId);
+  for (const key of ['sport', 'primaryColor', 'secondaryColor', 'logoId']) assert.equal(row.state.organization[key], before[0].state.organization[key]);
+  assert.equal(row.state.organization.homeCity, fields.homeCity);
+  assert.equal(row.state.teamDraft.nickname, fields.nickname);
+  assert.equal(row.state.version, before[0].state.version + 1);
+  assert.equal(changed.accounts[0].accountVersion, 1);
+  assert.equal(changed.accounts[0].teamName, 'Fictional Harbor Comets');
+  assert.deepEqual(f.db.rows.slice(1), before.slice(1));
+  assert.deepEqual(f.db.backups[0].snapshot.rows, before);
+  assert.equal(f.send('admin.accounts.rename', fields, id).replayed, true);
+  assert.equal(f.db.backups.length, 1);
+  rejects('CONFLICT', () => f.send('admin.accounts.rename', { ...fields, nickname: 'Another Name' }));
+  const detail = f.send('admin.accounts.detail', { gameId: row.gameId });
+  assert.equal(detail.record.organization.nickname, 'Comets');
+  assert.ok(detail.record.league.roster.every(player => player.team.nickname === 'Comets'));
+});
+
+test('instructor renaming rejects invalid names and uncreated teams and requires a verified private backup', () => {
+  const uncreated = fixture();
+  rejects('VALIDATION', () => uncreated.send('admin.accounts.rename', { target: uncreated.targets(['league-001'])[0], homeCity: 'Fictional Harbor', nickname: 'Comets' }));
+  const f = fixture(); finalize(f);
+  const fields = { target: f.targets(['league-001'])[0], homeCity: 'Fictional Harbor', nickname: 'Comets' }, before = clone(f.db.rows);
+  for (const nickname of ['', '<script>', 'X'.repeat(33), null]) rejects('VALIDATION', () => f.send('admin.accounts.rename', { ...fields, nickname }));
+  assert.equal(f.db.backups.length, 0);
+  f.deps.backup = () => { throw Error('Synthetic backup failure'); };
+  assert.throws(() => f.send('admin.accounts.rename', fields));
+  assert.deepEqual(clone(f.db.rows), before); assert.equal(f.db.commits.length, 0);
+});
+
 test('chosen codes create distinct hash-only accounts and replay never persists or reissues plaintext', () => {
   const f = fixture(), before = clone(f.db.rows), id = crypto.randomUUID();
   const codes = ['1', 'Fixture-Alpha-2027', 'Fixture-alpha-2027', ' Space !?É ', 'L' + 'x'.repeat(80), 'Line\nbreak'];

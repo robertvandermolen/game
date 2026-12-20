@@ -19,13 +19,13 @@ test("teacher dialogs send chosen creation and code replacement with exact revis
   const calls = [], dialogs = [], fields = new Map();
   const fakeDialog = { querySelector(selector) { if (!fields.has(selector)) fields.set(selector, { addEventListener() {} }); return fields.get(selector); } };
   const fixtureAccount = { gameId: "league-001", accountVersion: 8, recordVersion: 42 };
-  const context = vm.createContext({ document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, ADMIN_URL, accountTargets, chosenAccessCodes, fakeDialog, dialogs, calls, fixtureAccount });
+  const context = vm.createContext({ SPORT_IDS, sportLabel, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, ADMIN_URL, accountTargets, chosenAccessCodes, fakeDialog, dialogs, calls, fixtureAccount });
   vm.runInContext(source.slice(0, bootstrap) + '\ndialogForm=(...args)=>{dialogs.push(args);return fakeDialog;};session={call:async(action,fields)=>{calls.push({action,fields});return {};}};loadSection=async()=>{};accounts=[fixtureAccount];adminVersion=7;globalThis.createFixture=()=>createAccounts();globalThis.changeFixture=()=>changeAccessCode(fixtureAccount.gameId);', context);
   context.createFixture();
   const create = dialogs[0], chosen = new Map([["codeMode", "chosen"], ["accessCodes", "Fixture-Alpha2027\nFixture-Beta2027"], ["batchId", ""]]);
-  assert.match(create[1], /value="chosen">Choose my own codes/); assert.match(create[1], /Generate random codes/);
+  assert.match(create[1], /value="chosen">Choose my own codes/); assert.match(create[1], /Generate random codes/); assert.doesNotMatch(create[1], /Semester|batchId/);
   create[4].validate(chosen); await create[3](chosen);
-  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), { action: "admin.accounts.create", fields: { quantity: 2, accessCodes: ["Fixture-Alpha2027", "Fixture-Beta2027"], batchId: null, expectedAdminVersion: 7 } });
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), { action: "admin.accounts.create", fields: { quantity: 2, accessCodes: ["Fixture-Alpha2027", "Fixture-Beta2027"], expectedAdminVersion: 7 } });
   await create[3](new Map([["codeMode", "random"], ["quantity", "3"], ["batchId", ""]]));
   assert.equal(calls[1].fields.quantity, 3); assert.equal(Object.hasOwn(calls[1].fields, "accessCodes"), false);
   context.changeFixture();
@@ -35,6 +35,7 @@ test("teacher dialogs send chosen creation and code replacement with exact revis
   change[4].validate(form); await change[3](form);
   assert.deepEqual(JSON.parse(JSON.stringify(calls[2])), { action: "admin.accounts.change", fields: { operation: "set-code", targets: [{ gameId: "league-001", expectedVersion: 8, expectedRecordVersion: 42 }], accessCode: "1", confirmation: "CHANGE CODE" } });
 });
+import { SPORT_IDS, sportLabel } from "../site/assets/catalog.js";
 import { escapeText } from "../site/assets/athletic-type.js";
 import { createAssetLoader, renderLogo } from "../site/assets/branding.js";
 import { statValue, money, heightLabel, filterAndSortPlayers } from "../site/assets/management.js";
@@ -78,6 +79,34 @@ test("uncertain administrative writes retain the exact request and block another
   assert.deepEqual(f.requests.at(-1), pending);
   assert.equal(result.codesUnavailable, true);
   assert.equal(f.session.hasPending, false);
+});
+
+test("account renaming retains its exact write request until the outcome is confirmed", async () => {
+  const f = fixture(); await f.session.login({ adminToken: "K".repeat(43) });
+  let attempts = 0;
+  f.setHandler(() => { if (attempts++ === 0) throw failure("TRANSPORT"); return { renamed: true }; });
+  await assert.rejects(f.session.call("admin.accounts.rename", { target: { gameId: "league-001", expectedVersion: 2, expectedRecordVersion: 3 }, homeCity: "Fixture City", nickname: "Foxes" }), { code: "TRANSPORT" });
+  const pending = structuredClone(f.requests.at(-1));
+  assert.equal(f.session.hasPending, true);
+  await f.session.retry();
+  assert.deepEqual(f.requests.at(-1), pending);
+  assert.equal(f.session.hasPending, false);
+});
+
+test("lightweight verification keeps the session credential in memory and never extends its deadline", async () => {
+  const f = fixture(); await f.session.login({ adminToken: "K".repeat(43) });
+  const deadline = f.session.expiresAt;
+  f.advance(60000);
+  f.setHandler(request => { assert.equal(request.action, "admin.auth.session"); assert.equal(request.sessionToken, token); return { method: "key", expiresAt: new Date(deadline).toISOString() }; });
+  await f.session.verify();
+  assert.equal(f.session.expiresAt, deadline);
+  assert.equal(f.session.authenticated, true);
+  f.setHandler(() => ({ expiresAt: new Date(deadline + 60000).toISOString() }));
+  await assert.rejects(f.session.verify(), { code: "TRANSPORT" });
+  assert.equal(f.session.expiresAt, deadline);
+  f.setHandler(() => { throw failure("AUTH_EXPIRED"); });
+  await assert.rejects(f.session.verify(), { code: "AUTH_EXPIRED" });
+  assert.equal(f.session.authenticated, false);
 });
 
 test("conflicts end a pending operation, authentication expiry clears private session, and logout clears before its response", async () => {
@@ -144,12 +173,44 @@ test("Google redirect stores only transient verifier/state, checks state and str
   assert.match(calls[0].state, /^[A-Za-z0-9_-]{43}$/);
   assert.match(calls[0].verifierHash, /^[0-9a-f]{64}$/);
   const saved = JSON.parse([...storage.data.values()][0]);
-  assert.deepEqual(Object.keys(saved).sort(), ["challengeId", "state", "verifier"]);
+  assert.deepEqual(Object.keys(saved).sort(), ["challengeId", "createdAt", "silent", "state", "verifier"]);
+  assert.equal(saved.silent, false);
   let cleared = false;
   session.googleFinish = async fields => { assert.equal(cleared, true); assert.equal(storage.data.size, 0); calls.push(fields); };
   assert.equal(await finishGoogleSignIn(session, ADMIN_URL + "?code=fixture-code&state=" + saved.state, { storage, clearUrl: () => { cleared = true; } }), true);
   assert.equal(calls.at(-1).verifier, saved.verifier);
   assert.equal(calls.at(-1).code, "fixture-code");
+});
+test("silent Google errors fall back once only after browser state and challenge expiration checks", async () => {
+  const storage = storageFixture(), calls = [], now = () => 1800000000000;
+  const session = { googleStart: async fields => { calls.push(fields); return { challengeId: "C".repeat(43), authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?prompt=none&state=" + fields.state }; }, googleFinish: async () => { throw Error("No code should be exchanged for an interaction-required callback."); } };
+  await beginGoogleSignIn(session, { silent: true, cryptoApi: webcrypto, storage, now });
+  assert.equal(calls[0].silent, true);
+  let saved = JSON.parse([...storage.data.values()][0]);
+  assert.equal(saved.silent, true);
+  const callback = ADMIN_URL + "?error=login_required&state=" + saved.state;
+  assert.equal(await finishGoogleSignIn(session, callback, { storage, now }), false);
+  assert.equal(storage.data.size, 0);
+  await assert.rejects(finishGoogleSignIn(session, callback, { storage, now }), { code: "AUTH" });
+  await beginGoogleSignIn(session, { silent: true, cryptoApi: webcrypto, storage, now });
+  saved = JSON.parse([...storage.data.values()][0]);
+  await assert.rejects(finishGoogleSignIn(session, ADMIN_URL + "?error=login_required&state=another-browser", { storage, now }), { code: "AUTH" });
+  await beginGoogleSignIn(session, { silent: true, cryptoApi: webcrypto, storage, now });
+  saved = JSON.parse([...storage.data.values()][0]);
+  await assert.rejects(finishGoogleSignIn(session, ADMIN_URL + "?error=login_required&state=" + saved.state, { storage, now: () => now() + 5 * 60000 }), { code: "AUTH" });
+  assert.equal(storage.data.size, 0);
+  await beginGoogleSignIn(session, { silent: true, cryptoApi: webcrypto, storage, now });
+  assert.equal(await finishGoogleSignIn(session, ADMIN_URL, { storage, now }), false);
+  assert.equal(storage.data.size, 0, "returning without a code removes the abandoned redirect verifier");
+});
+test("explicit account switching asks Google to choose an account without changing normal sign-in", async () => {
+  const storage = storageFixture(); let request;
+  const session = { googleStart: async fields => { request = fields; return { challengeId: "C".repeat(43), authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?prompt=select_account&state=" + fields.state }; } };
+  const url = await beginGoogleSignIn(session, { switchAccount: true, cryptoApi: webcrypto, storage });
+  assert.equal(request.switchAccount, true);
+  assert.equal(Object.hasOwn(request, "silent"), false);
+  assert.equal(new URL(url).searchParams.get("prompt"), "select_account");
+  await assert.rejects(beginGoogleSignIn(session, { switchAccount: true, silent: true, cryptoApi: webcrypto, storage }), { code: "VALIDATION" });
 });
 test("Google state mismatch, rejected redirects and canceled login never produce an instructor session", async () => {
   const storage = storageFixture(); let finished = 0;
@@ -177,7 +238,7 @@ test("student preview honors stage and locks, excludes instructor metadata and n
   const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
   const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
   assert.ok(bootstrap > 0);
-  const context = vm.createContext({ document: { getElementById: () => root, activeElement: null, querySelectorAll: () => [] }, esc: escapeText, statValue, money, heightLabel, filterAndSortPlayers, localDate, accountTargets, filteredAccounts, ADMIN_URL, ADMIN_TIME_ZONE: "America/Indiana/Indianapolis", Date, Intl, URL, setTimeout: () => 1, clearTimeout() {}, createPortraitObserver: () => () => {}, createAssetLoader, renderLogo: async () => "", fixtureRecord: record, fixtureAccount: account, calls });
+  const context = vm.createContext({ SPORT_IDS, sportLabel, document: { getElementById: () => root, activeElement: null, querySelectorAll: () => [] }, esc: escapeText, statValue, money, heightLabel, filterAndSortPlayers, localDate, accountTargets, filteredAccounts, ADMIN_URL, ADMIN_TIME_ZONE: "America/Indiana/Indianapolis", Date, Intl, URL, setTimeout: () => 1, clearTimeout() {}, createPortraitObserver: () => () => {}, createAssetLoader, renderLogo: async () => "", fixtureRecord: record, fixtureAccount: account, calls });
   vm.runInContext(source.slice(0, bootstrap) + '\nsession={authenticated:true,expiresAt:Date.now()+45000,hasPending:false,call:(...args)=>calls.push(args)};detail={account:fixtureAccount,record:fixtureRecord,activity:[{message:"PRIVATE-AUDIT-FIXTURE"}],decisionHistory:{signedPlayerIds:[],shortlistedPlayerIds:[]},instructorOnly:{available:false,note:"PRIVATE-TEACHING-FIXTURE"}};accounts=[fixtureAccount];section="account";preview=true;globalThis.showFixture=(tab,id=null,playerTab="overview")=>{detailTab=tab;playerId=id;previewPlayerTab=playerTab;render();};globalThis.replaceFixtureRecord=next=>{detail.record=next;};globalThis.inspectFixture=tab=>{preview=false;detailTab=tab;playerId=null;render();};', context);
   for (const tab of ["overview", "roster", "recruiting", "decisions", "instructor"]) {
     context.showFixture(tab);
@@ -226,7 +287,7 @@ test("dashboard distinguishes unknown legacy login history and account table ren
   };
   const trackedSince = "2027-01-02T15:00:00.000Z";
   const account = { gameId: "league-001", accountVersion: 0, recordVersion: 2, teamName: "Fixture City Mustangs", sport: "basketball", status: "active", stage: "team-home", createdAt: null, firstLoginAt: null, lastLoginAt: null, loginCount: 0, organization: { homeCity: "Fixture City", nickname: "Mustangs", logoId: "mustangs", primaryColor: "#123456", secondaryColor: "#ABCDEF" } };
-  const context = vm.createContext({ document: { getElementById: () => root, activeElement: null, querySelectorAll: () => [] }, esc: escapeText, localDate, filteredAccounts, accountTargets, statValue, money, heightLabel, filterAndSortPlayers, ADMIN_URL, ADMIN_TIME_ZONE: "America/Indiana/Indianapolis", URL, Intl, Date, createAssetLoader, renderLogo, setTimeout: () => 1, clearTimeout() {}, createPortraitObserver: () => () => {},
+  const context = vm.createContext({ SPORT_IDS, sportLabel, document: { getElementById: () => root, activeElement: null, querySelectorAll: () => [] }, esc: escapeText, localDate, filteredAccounts, accountTargets, statValue, money, heightLabel, filterAndSortPlayers, ADMIN_URL, ADMIN_TIME_ZONE: "America/Indiana/Indianapolis", URL, Intl, Date, createAssetLoader, renderLogo, setTimeout: () => 1, clearTimeout() {}, createPortraitObserver: () => () => {},
     fetch: async (url, options) => { requests.push({ url: String(url), options }); return { ok: true, text: async () => approvedLogo }; }, fixtureAccount: account, trackedSince });
   vm.runInContext(source.slice(0, bootstrap) + '\nsession={authenticated:true,expiresAt:Date.now()+45000,hasPending:false};accounts=[fixtureAccount];overview={summary:{total:3,active:3,disabled:0,neverLoggedIn:0,unknownLoginHistory:3,teamsCreated:1,recruitingComplete:0},historyAvailableFrom:trackedSince};section="dashboard";render();globalThis.showAccountsFixture=()=>{section="accounts";render();};globalThis.showAccountFixture=()=>{section="account";detail={account:fixtureAccount,record:{organization:fixtureAccount.organization},activity:[]};detailTab="overview";render();};', context);
   assert.match(markup, /<dt>Never logged in<\/dt><dd>0<\/dd>/);
@@ -249,4 +310,90 @@ test("dashboard distinguishes unknown legacy login history and account table ren
   context.showAccountFixture();
   assert.match(markup, /<dt>Recorded logins<\/dt><dd>0<\/dd>/);
   assert.doesNotMatch(markup, /Successful logins/);
+});
+
+async function cachedDashboardFixture() {
+  const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
+  const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
+  let clock = Date.parse("2027-01-01T12:00:00Z"), handler = async () => ({ accounts: [{ gameId: "league-001", accountVersion: 2, recordVersion: 3 }], adminVersion: 1 });
+  class FixtureDate extends Date { static now() { return clock; } }
+  const calls = [], renders = [];
+  const context = vm.createContext({ SPORT_IDS, sportLabel, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, ADMIN_URL, accountTargets, Date: FixtureDate, calls, renders,
+    respond: async (action, fields) => { calls.push({ action, fields }); return handler(action, fields); } });
+  vm.runInContext(source.slice(0, bootstrap) + '\nsession={authenticated:true,hasPending:false,call:respond};render=()=>renders.push({section,busy,ids:accounts.map(account=>account.gameId),loading:pendingReads.has(readKey())});globalThis.loadFixture=(next,force=false)=>loadSection(next,{force});globalThis.writeFixture=()=>adminCall("admin.accounts.rename",{target:{gameId:"league-001",expectedVersion:2,expectedRecordVersion:3},homeCity:"Fixture City",nickname:"Foxes"});globalThis.cacheSize=()=>readCache.size;', context);
+  return { context, calls, renders, advance(ms) { clock += ms; }, respondWith(fn) { handler = fn; } };
+}
+
+test("dashboard tabs reuse fresh reads, show stale content immediately, and force Refresh through the server", async () => {
+  const f = await cachedDashboardFixture();
+  await f.context.loadFixture("accounts");
+  assert.equal(f.calls.length, 1);
+  await f.context.loadFixture("settings");
+  const cachedNavigation = f.context.loadFixture("accounts");
+  assert.equal(f.renders.at(-1).section, "accounts");
+  assert.deepEqual(Array.from(f.renders.at(-1).ids), ["league-001"]);
+  await cachedNavigation;
+  assert.equal(f.calls.length, 1, "fresh cached tabs do not make another backend request");
+  await f.context.loadFixture("accounts", true);
+  assert.equal(f.calls.length, 2, "Refresh bypasses the 60-second cache");
+  f.advance(60001);
+  let resolveRead;
+  f.respondWith(() => new Promise(resolve => { resolveRead = resolve; }));
+  const updating = f.context.loadFixture("accounts");
+  assert.equal(f.renders.at(-1).loading, true);
+  assert.equal(f.renders.at(-1).busy, false, "a pending read keeps navigation available");
+  assert.deepEqual(Array.from(f.renders.at(-1).ids), ["league-001"], "previously fetched records render before the server answers");
+  await new Promise(resolve => setImmediate(resolve));
+  await f.context.loadFixture("settings");
+  resolveRead({ accounts: [{ gameId: "league-002" }], adminVersion: 2 });
+  await updating;
+  assert.equal(f.renders.at(-1).section, "settings", "an old response cannot navigate away from the current tab");
+  await f.context.loadFixture("accounts");
+  assert.deepEqual(Array.from(f.renders.at(-1).ids), ["league-002"]);
+  assert.equal(f.calls.length, 3);
+});
+
+test("dashboard writes invalidate section reads, including uncertain outcomes and reads already in flight", async () => {
+  const f = await cachedDashboardFixture();
+  await f.context.loadFixture("accounts");
+  assert.equal(f.context.cacheSize(), 1);
+  f.respondWith(async action => { if (action === "admin.accounts.rename") throw failure("TRANSPORT"); return { accounts: [], adminVersion: 2 }; });
+  await assert.rejects(f.context.writeFixture(), { code: "TRANSPORT" });
+  assert.equal(f.context.cacheSize(), 0, "an unconfirmed write cannot leave stale data marked fresh");
+  let resolveRead;
+  f.respondWith(action => action === "admin.accounts.list" ? new Promise(resolve => { resolveRead = resolve; }) : { accounts: [] });
+  const reading = f.context.loadFixture("accounts");
+  await new Promise(resolve => setImmediate(resolve));
+  const writing = f.context.writeFixture();
+  resolveRead({ accounts: [{ gameId: "stale-before-write" }], adminVersion: 2 });
+  await Promise.all([reading, writing]);
+  assert.equal(f.context.cacheSize(), 0, "a read started before a mutation cannot repopulate the cache");
+});
+
+test("complete dashboard account projections seed the first Accounts visit without another read", async () => {
+  const f = await cachedDashboardFixture();
+  f.respondWith(async () => ({ accounts: [{ gameId: "league-001" }], summary: { total: 1 }, adminVersion: 2 }));
+  await f.context.loadFixture("dashboard");
+  await f.context.loadFixture("accounts");
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(Array.from(f.renders.at(-1).ids), ["league-001"]);
+  const incomplete = await cachedDashboardFixture();
+  incomplete.respondWith(async () => ({ accounts: [{ gameId: "league-001" }], summary: { total: 51 }, adminVersion: 2 }));
+  await incomplete.context.loadFixture("dashboard");
+  await incomplete.context.loadFixture("accounts");
+  assert.equal(incomplete.calls.length, 2, "a partial overview never passes for the full account list");
+});
+
+test("team-name dialog sends both revisions and never offers renaming before team creation", async () => {
+  const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
+  const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
+  const dialogs = [], calls = [], fixtureAccount = { gameId: "league-001", accountVersion: 8, recordVersion: 42, organization: { homeCity: "Fixture City", nickname: "Foxes" } };
+  const context = vm.createContext({ SPORT_IDS, sportLabel, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, accountTargets, ADMIN_URL, calls, dialogs, fixtureAccount });
+  vm.runInContext(source.slice(0, bootstrap) + '\nsession={hasPending:false,call:async(action,fields)=>{calls.push({action,fields});return {};}};accounts=[fixtureAccount];section="accounts";dialogForm=(...args)=>dialogs.push(args);loadSection=async()=>{};globalThis.renameFixture=()=>editTeamName("league-001");globalThis.uncreatedFixture=()=>{accounts=[{gameId:"league-001"}];editTeamName("league-001");};', context);
+  context.renameFixture();
+  assert.equal(dialogs.length, 1); assert.match(dialogs[0][1], /Home city/); assert.match(dialogs[0][1], /Team nickname/);
+  const form = new Map([["homeCity", " New City "], ["nickname", " New Foxes "]]);
+  dialogs[0][4].validate(form); await dialogs[0][3](form);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), { action: "admin.accounts.rename", fields: { target: { gameId: "league-001", expectedVersion: 8, expectedRecordVersion: 42 }, homeCity: "New City", nickname: "New Foxes" } });
+  context.uncreatedFixture(); assert.equal(dialogs.length, 1);
 });

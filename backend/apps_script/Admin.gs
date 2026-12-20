@@ -18,6 +18,7 @@ var AdminCore = (function () {
     'admin.accounts.detail': ['gameId'],
     'admin.accounts.create': ['quantity', 'batchId', 'expectedAdminVersion', 'accessCodes'],
     'admin.accounts.change': ['operation', 'targets', 'confirmation', 'accessCode'],
+    'admin.accounts.rename': ['target', 'homeCity', 'nickname'],
     'admin.activity.list': ['gameId', 'eventType', 'sport', 'from', 'to', 'limit', 'cursor'],
     'admin.controls.get': [],
     'admin.controls.set': ['feature', 'enabled', 'targets', 'expectedFeatureVersion'],
@@ -373,6 +374,27 @@ var AdminCore = (function () {
           meta.batches = meta.batches.filter(function (batch) { return batch.batchId !== request.batchId; });
           result.deletedBatchId = request.batchId;
         }
+      } else if (action === 'admin.accounts.rename') {
+        var renamed = targets({ targets: [request.target] }, rows, meta)[0];
+        var existingState = deps.normalizeState(renamed.state);
+        if (!existingState.organization) fail('VALIDATION', 'Only a created team can be renamed.');
+        var changedNames = { homeCity: request.homeCity, nickname: request.nickname };
+        var nextState;
+        try {
+          nextState = deps.normalizeState(Object.assign({}, existingState, {
+            organization: Object.assign({}, existingState.organization, changedNames),
+            teamDraft: Object.assign({}, existingState.teamDraft, changedNames),
+            version: bump(existingState.version), updatedAt: at
+          }));
+        } catch (invalidName) {
+          fail('VALIDATION', 'Use a fictional home city (up to 48 characters) and team nickname (up to 32 characters), with letters, numbers, spaces, apostrophes, periods, hyphens or &.');
+        }
+        bump(meta.accounts[renamed.gameId].accountVersion);
+        result.backup = snapshotBackup('rename-team', [renamed], meta, features);
+        renamed.state = nextState;
+        meta.accounts[renamed.gameId].accountVersion = bump(meta.accounts[renamed.gameId].accountVersion);
+        meta.accounts[renamed.gameId].lastActivityAt = at;
+        result.affectedIds = [renamed.gameId];
       } else if (action === 'admin.controls.set') {
         if (!FEATURES.some(function (feature) { return feature.key === request.feature; }) || !(typeof request.enabled === 'boolean' || request.enabled === null)) fail('VALIDATION', 'Choose a supported feature and setting.');
         if (request.targets !== undefined) {

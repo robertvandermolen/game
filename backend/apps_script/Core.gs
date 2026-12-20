@@ -279,14 +279,14 @@ var SportsStorage = (function () {
       }
     }
 
-    function locked(operation) {
+    function locked(operation, propertiesOnly) {
       if (!dependencies.lock.tryLock(3000)) {
         fail('BUSY', 'Storage is busy. Please wait briefly and retry.', true);
       }
       try {
         var result = operation();
         // Commit state and its mutation receipt before releasing exclusive access.
-        dependencies.flush();
+        if (!propertiesOnly) dependencies.flush();
         return result;
       } finally {
         dependencies.lock.releaseLock();
@@ -536,11 +536,19 @@ var SportsStorage = (function () {
       }
       if (/^admin\.(auth|dashboard|accounts|activity|controls|batches|backups)\./.test(request.action)) {
         if (!dependencies.handleDashboard) fail('NOT_CONFIGURED', 'Instructor services are not configured.', false);
+        var identityOnly = ['admin.auth.info', 'admin.auth.start', 'admin.auth.session'].indexOf(request.action) !== -1 &&
+          typeof dependencies.isAuthConfigured === 'function';
         return locked(function () {
+          // These identity-only operations use private Script Properties, not
+          // game data. They do not need to open or scan the spreadsheet.
+          if (identityOnly) {
+            if (!dependencies.isAuthConfigured()) fail('NOT_CONFIGURED', 'Instructor sign-in is not configured.', false);
+            return dependencies.handleDashboard(request, null);
+          }
           requireConfigured();
           if (dependencies.recover) dependencies.recover();
           return dependencies.handleDashboard(request, repository.readAll());
-        });
+        }, identityOnly);
       }
       var fields = {
         health: [],

@@ -14,7 +14,8 @@ function hashToken_(value) {
 }
 
 function sheetRepository_(spreadsheetId, lock) {
-  var spreadsheet;
+  var spreadsheet, gameSheet, memoReady, memoLastRow, memoRows;
+  function invalidate() { memoReady = undefined; memoLastRow = undefined; memoRows = undefined; }
   function book() {
     // No Sheets call, including a header/readiness check, may precede the
     // script lock: even an early metadata read can prime a stale read cache.
@@ -23,22 +24,31 @@ function sheetRepository_(spreadsheetId, lock) {
     return spreadsheet;
   }
   function sheet() {
-    return book().getSheetByName(STORAGE_SHEET_NAME_);
+    var source = book();
+    if (!gameSheet) gameSheet = source.getSheetByName(STORAGE_SHEET_NAME_);
+    return gameSheet;
+  }
+  function lastRow(target) {
+    if (memoLastRow === undefined) memoLastRow = target.getLastRow();
+    return memoLastRow;
   }
   function hasHeaders(target) {
-    if (!target || target.getLastRow() === 0) return false;
+    if (memoReady !== undefined) return memoReady;
+    if (!target || lastRow(target) === 0) return (memoReady = false);
     var headers = target.getRange(1, 1, 1, STORAGE_HEADERS_.length).getValues()[0];
-    return STORAGE_HEADERS_.every(function (name, index) { return headers[index] === name; });
+    memoReady = STORAGE_HEADERS_.every(function (name, index) { return headers[index] === name; });
+    return memoReady;
   }
   return {
     isReady: function () { return hasHeaders(sheet()); },
     readAll: function () {
       var target = sheet();
       if (!hasHeaders(target)) throw new Error('Storage headers are missing or invalid.');
-      var count = target.getLastRow() - 1;
+      if (memoRows !== undefined) return JSON.parse(JSON.stringify(memoRows));
+      var count = lastRow(target) - 1;
       if (count < 1) return [];
       if (count > 999) throw new Error('Storage exceeds the account capacity.');
-      return target.getRange(2, 1, count, STORAGE_HEADERS_.length).getValues()
+      memoRows = target.getRange(2, 1, count, STORAGE_HEADERS_.length).getValues()
         .map(function (cells, index) {
           return {
             rowIndex: index + 2,
@@ -48,17 +58,22 @@ function sheetRepository_(spreadsheetId, lock) {
             state: JSON.parse(cells[3])
           };
         });
+      return JSON.parse(JSON.stringify(memoRows));
     },
     append: function (rows) {
       var target = sheet();
       var values = rows.map(function (row) {
         return [row.gameId, row.codeHash, row.enabled, JSON.stringify(row.state)];
       });
-      target.getRange(target.getLastRow() + 1, 1, values.length, STORAGE_HEADERS_.length).setValues(values);
+      var row = lastRow(target) + 1;
+      invalidate();
+      target.getRange(row, 1, values.length, STORAGE_HEADERS_.length).setValues(values);
     },
     getBook: book,
+    invalidate: invalidate,
     writeState: function (row, state) {
       // State, version, timestamp and idempotency receipts change in one cell write.
+      invalidate();
       sheet().getRange(row.rowIndex, 4, 1, 1).setValues([[JSON.stringify(state)]]);
     }
   };
@@ -84,15 +99,32 @@ function storageService_() {
   var properties = PropertiesService.getScriptProperties().getProperties();
   var spreadsheetId = properties.SPREADSHEET_ID;
   var adminHash = properties.ADMIN_TOKEN_HASH;
-  var lock = LockService.getScriptLock();
-  var repository = sheetRepository_(spreadsheetId, lock);
+  var sharedLock = LockService.getScriptLock();
+  var repository;
+  // Reuse only snapshots from the current lock acquisition. Another execution
+  // may have committed while this service waited for the same script lock.
+  var lock = {
+    hasLock: function () { return sharedLock.hasLock(); },
+    tryLock: function (timeout) {
+      var acquired = sharedLock.tryLock(timeout);
+      if (acquired && repository) repository.invalidate();
+      return acquired;
+    },
+    releaseLock: function () {
+      try { return sharedLock.releaseLock(); }
+      finally { if (repository) repository.invalidate(); }
+    }
+  };
+  repository = sheetRepository_(spreadsheetId, lock);
+  function configuredProperties() {
+    return typeof spreadsheetId === 'string' && /^[A-Za-z0-9_-]{20,200}$/.test(spreadsheetId) &&
+      typeof adminHash === 'string' && /^[0-9a-f]{64}$/.test(adminHash);
+  }
   var dependencies = {
     repository: repository,
     adminTokenHash: adminHash,
-    isConfigured: function () {
-      return typeof spreadsheetId === 'string' && /^[A-Za-z0-9_-]{20,200}$/.test(spreadsheetId) &&
-        typeof adminHash === 'string' && /^[0-9a-f]{64}$/.test(adminHash) && repository.isReady();
-    },
+    isAuthConfigured: configuredProperties,
+    isConfigured: function () { return configuredProperties() && repository.isReady(); },
     hash: hashToken_,
     now: function () { return new Date().toISOString(); },
     newId: function () { return Utilities.getUuid().toLowerCase(); },
@@ -105,7 +137,10 @@ function storageService_() {
       PropertiesService.getScriptProperties().setProperty('RECRUITING_FEATURES_JSON', JSON.stringify(state));
     },
     lock: lock,
-    flush: function () { SpreadsheetApp.flush(); },
+    flush: function () {
+      try { SpreadsheetApp.flush(); }
+      finally { repository.invalidate(); }
+    },
     throttle: requestThrottle_
   };
   if (typeof instructorInfrastructure_ === 'function') {
@@ -229,6 +264,7 @@ function backupAndMigrateRecruiting() {
       return JSON.stringify(row.state) !== JSON.stringify(migrated[index]);
     }).length;
     if (rows.length && changed) {
+      repository.invalidate();
       sheet.getRange(2, 4, rows.length, 1).setValues(migrated.map(function (state) {
         return [JSON.stringify(state)];
       }));
