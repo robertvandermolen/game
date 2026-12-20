@@ -24,8 +24,9 @@ LOGO_IDS = {
 CODE_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 GAME_PATTERN = re.compile(r"league-[0-9]{3}\Z")
 TRUSTED_HOSTS = {"script.google.com", "script.googleusercontent.com"}
-MAX_RESPONSE_BYTES = 128 * 1024
+MAX_RESPONSE_BYTES = 1024 * 1024  # One full fictional league, including opponent rosters.
 MAX_BACKUP_RESPONSE_BYTES = 1024 * 1024
+FEATURES = ("teamStats", "advancedAnalytics", "gameLog")
 
 
 class ConfigurationError(ValueError):
@@ -76,8 +77,13 @@ def validate_game_id(value: str) -> str:
 def validate_record(value: Any) -> dict[str, Any]:
     legacy_fields = {"gameId", "sport", "version", "updatedAt"}
     onboarding_fields = legacy_fields | {"saveSchemaVersion", "stage", "teamDraft", "organization"}
-    if not isinstance(value, dict) or set(value) not in (legacy_fields, onboarding_fields):
+    if not isinstance(value, dict) or not legacy_fields <= set(value):
         raise TransportError("The server returned an unexpected record shape.")
+    # Instructor lists are a compact projection. League reports and arbitrary
+    # private extras never enter terminal output, even from a malformed server.
+    value = {key: value[key] for key in onboarding_fields | {"features"} if key in value}
+    if set(value) - {"features"} not in (legacy_fields, onboarding_fields):
+        raise TransportError("The server returned an incomplete onboarding record.")
     try:
         validate_game_id(value["gameId"])
     except ConfigurationError as error:
@@ -88,8 +94,8 @@ def validate_record(value: Any) -> dict[str, Any]:
         raise TransportError("The server returned an invalid record version.")
     if not isinstance(value["updatedAt"], str) or not value["updatedAt"]:
         raise TransportError("The server returned an invalid update time.")
-    if set(value) == onboarding_fields:
-        if value["saveSchemaVersion"] != 2:
+    if onboarding_fields <= set(value):
+        if value["saveSchemaVersion"] not in (1, 2, 3):
             raise TransportError("The server returned an unsupported save schema.")
         validate_team_details(value["teamDraft"], allow_empty=True)
         organization = value["organization"]
@@ -116,7 +122,18 @@ def validate_record(value: Any) -> dict[str, Any]:
             validate_team_details({key: organization[key] for key in TEAM_FIELDS}, allow_empty=False)
         if value["stage"] != expected_stage:
             raise TransportError("The server returned an inconsistent onboarding stage.")
+    if "features" in value:
+        value["features"] = validate_features({"features": value["features"], "featureVersion": 0})["features"]
     return value
+
+
+def validate_features(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict) or type(value.get("featureVersion")) is not int or value["featureVersion"] < 0:
+        raise TransportError("The server returned an invalid feature version.")
+    flags = value.get("features")
+    if not isinstance(flags, dict) or flags.get("traditionalScouting") is not True or any(type(flags.get(key)) is not bool for key in FEATURES):
+        raise TransportError("The server returned invalid feature settings.")
+    return {"featureVersion": value["featureVersion"], "features": {key: flags[key] for key in ("traditionalScouting", *FEATURES)}}
 
 
 TEAM_FIELDS = {"homeCity", "nickname", "primaryColor", "secondaryColor", "logoId"}

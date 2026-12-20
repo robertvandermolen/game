@@ -91,6 +91,14 @@ function storageService_() {
     hash: hashToken_,
     now: function () { return new Date().toISOString(); },
     newId: function () { return Utilities.getUuid().toLowerCase(); },
+    readFeatureState: function () {
+      var raw = PropertiesService.getScriptProperties().getProperties().RECRUITING_FEATURES_JSON;
+      return raw ? JSON.parse(raw) : null;
+    },
+    writeFeatureState: function (state) {
+      // Feature revisions and receipts share one property, outside all student data.
+      PropertiesService.getScriptProperties().setProperty('RECRUITING_FEATURES_JSON', JSON.stringify(state));
+    },
     lock: LockService.getScriptLock(),
     flush: function () { SpreadsheetApp.flush(); },
     throttle: requestThrottle_
@@ -161,6 +169,10 @@ function setupStorage() {
 }
 
 function backupAndMigrateOnboarding() {
+  return backupAndMigrateRecruiting();
+}
+
+function backupAndMigrateRecruiting() {
   // Run manually in this SAME Apps Script project's editor before updating its
   // existing deployment. A copy in this restricted spreadsheet remains private.
   var properties = PropertiesService.getScriptProperties().getProperties();
@@ -199,7 +211,7 @@ function backupAndMigrateOnboarding() {
       })) throw new Error('Migration verification failed. The original backup tab is available.');
     }
     // Return metadata only. Never log or return access hashes or game snapshots.
-    return { backupSheetName: backupName, records: rows.length, migrated: changed, saveSchemaVersion: 2 };
+    return { backupSheetName: backupName, records: rows.length, migrated: changed, saveSchemaVersion: 3 };
   } finally {
     lock.releaseLock();
   }

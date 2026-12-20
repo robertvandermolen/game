@@ -156,6 +156,103 @@ class LocalFilesTests(unittest.TestCase):
         self.assertIn("ADMIN_TOKEN_HASH=", output.getvalue())
 
 
+class UnifiedAccessCodeTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.directory = Path(self.temporary.name) / "private"
+        instructor.setup_files(self.directory, 2)
+        self.config = instructor.load_config(self.directory)
+        with (self.directory / "access-codes.csv").open(newline="") as stream:
+            self.legacy = list(csv.DictReader(stream))
+        self.live = [{**row, "environment": "live", "gameUrl": instructor.LIVE_GAME_URL, "sportVariant": ""} for row in self.legacy]
+        self.local = {"gameId": "league-811", "accessCode": "L" * 43, "environment": "local-review", "gameUrl": "http://127.0.0.1:8765/game/", "sportVariant": "fresh-onboarding"}
+
+    def write_rows(self, rows, fields=None):
+        with (self.directory / "access-codes.csv").open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=fields or instructor.UNIFIED_CODE_FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+
+    def test_legacy_two_column_codes_keep_existing_lookup_and_normalize_to_live(self):
+        rows = instructor.access_code_rows(self.directory)
+        self.assertEqual(rows, self.live)
+        self.assertEqual(instructor.game_id_for_code(self.directory, self.legacy[0]["accessCode"]), self.legacy[0]["gameId"])
+
+    def test_unified_codes_preserve_values_and_filter_live_even_with_local_first(self):
+        self.write_rows([self.local, *self.live])
+        self.assertEqual(instructor.access_code_rows(self.directory), [self.local, *self.live])
+        self.assertEqual(instructor.live_code_rows(self.directory), self.live)
+        self.assertEqual(instructor.game_id_for_code(self.directory, self.live[1]["accessCode"]), self.live[1]["gameId"])
+
+    def test_invalid_environment_urls_and_duplicate_codes_fail_closed(self):
+        variants = [
+            [{**self.local, "environment": "preview"}, *self.live],
+            [{**self.local, "gameUrl": instructor.LIVE_GAME_URL}, *self.live],
+            [{**self.local, "gameUrl": "http://localhost:8765/game/"}, *self.live],
+            [{**self.local, "gameUrl": "http://127.0.0.1:8765/game/?code=hidden"}, *self.live],
+            [{**self.local, "gameUrl": "http://127.0.0.1:99999/game/"}, *self.live],
+            [self.local, {**self.live[0], "gameUrl": "http://127.0.0.1:8765/game/"}],
+            [self.local, {**self.live[0], "accessCode": self.local["accessCode"]}],
+            [self.local, self.local, *self.live],
+        ]
+        for rows in variants:
+            with self.subTest(rows=rows):
+                self.write_rows(rows)
+                with self.assertRaises(storage_client.ConfigurationError):
+                    instructor.access_code_rows(self.directory)
+
+    def test_local_prompted_reset_and_student_get_fail_before_any_api_request(self):
+        self.write_rows([self.local, *self.live])
+        client = ScriptedClient([])
+        for command in (["reset-team", "--prompt-code", "--expected-version", "0"], ["student-get"]):
+            with self.subTest(command=command):
+                errors = io.StringIO()
+                with patch.object(instructor, "client_and_config", return_value=(client, self.config)), patch.object(instructor.getpass, "getpass", return_value=self.local["accessCode"]), patch("sys.stderr", errors):
+                    status = instructor.main(["--local-dir", str(self.directory), *command])
+                self.assertEqual(status, 1)
+                self.assertIn("local-review code", errors.getvalue())
+                self.assertIn(self.local["gameUrl"], errors.getvalue())
+                self.assertNotIn(self.local["accessCode"], errors.getvalue())
+        self.assertEqual(client.requests, [])
+        self.assertFalse(instructor.pending_paths(self.directory))
+
+    def test_local_ids_and_codes_are_rejected_for_mutations_and_durable_retries(self):
+        self.write_rows([self.local, *self.live])
+        client = ScriptedClient([])
+        requests = [
+            storage_client.new_request("admin.resetTeam", adminToken=self.config["adminToken"], gameId=self.local["gameId"], expectedVersion=0),
+            storage_client.new_request("admin.save", adminToken=self.config["adminToken"], gameId=self.local["gameId"], sport="soccer", expectedVersion=0),
+            storage_client.new_request("student.save", accessCode=self.local["accessCode"], sport="soccer", expectedVersion=0),
+            storage_client.new_request("admin.initialize", adminToken=self.config["adminToken"], records=[{"gameId": self.local["gameId"], "codeHash": "0" * 64, "sport": None}]),
+        ]
+        for request in requests:
+            with self.subTest(action=request["action"]):
+                with self.assertRaisesRegex(storage_client.ConfigurationError, "local.review"):
+                    instructor.mutation(client, self.directory, request)
+                self.assertFalse(instructor.pending_paths(self.directory))
+        pending = self.directory / "pending-request.json"
+        instructor.write_json(pending, requests[0], exclusive=True)
+        with self.assertRaisesRegex(storage_client.ConfigurationError, "local review"):
+            instructor.send_pending(client, pending, requests[0])
+        self.assertTrue(pending.exists())
+        self.assertEqual(client.requests, [])
+
+    def test_unknown_manual_live_ids_keep_existing_backend_behavior(self):
+        self.write_rows([self.local, *self.live])
+        client = ScriptedClient([{"record": {**RECORD, "gameId": "league-999"}}])
+        result = instructor.reset_team(client, self.config, self.directory, "league-999", 0)
+        self.assertEqual(result["record"]["gameId"], "league-999")
+        self.assertEqual(len(client.requests), 1)
+
+    def test_verification_rejects_insufficient_live_records_before_any_api_call(self):
+        self.write_rows([self.local, self.live[0]])
+        client = ScriptedClient([])
+        with self.assertRaisesRegex(storage_client.ConfigurationError, "two live"):
+            instructor.verify_integration(client, self.config, self.directory)
+        self.assertEqual(client.requests, [])
+
+
 class TransportTests(unittest.TestCase):
     def test_only_exact_https_exec_url_is_accepted(self):
         self.assertEqual(storage_client.validate_api_url(API_URL), API_URL)
@@ -219,9 +316,8 @@ class TransportTests(unittest.TestCase):
             with self.subTest(status=status), self.assertRaises(storage_client.TransportError):
                 handler.redirect_request(req, None, status, "", {}, "https://script.googleusercontent.com/macros/echo")
 
-    def test_record_projection_refuses_extra_private_fields(self):
-        with self.assertRaises(storage_client.TransportError):
-            storage_client.validate_record({**RECORD, "codeHash": "must-not-be-returned"})
+    def test_record_projection_strips_extra_private_fields(self):
+        self.assertEqual(storage_client.validate_record({**RECORD, "codeHash": "must-not-be-returned", "league": {"seed": "private"}}), RECORD)
 
     def test_legacy_and_onboarding_projections_are_both_supported(self):
         self.assertEqual(storage_client.validate_record(RECORD), RECORD)
@@ -253,7 +349,6 @@ class TransportTests(unittest.TestCase):
             {**ONBOARDING_RECORD, "stage": "team-home"},
             {**ONBOARDING_RECORD, "saveSchemaVersion": 99},
             {**ONBOARDING_RECORD, "organization": {"organizationId": "untrusted"}},
-            {**ONBOARDING_RECORD, "codeHash": "not-public"},
         ])
         for record in invalid:
             with self.subTest(record=record), self.assertRaises(storage_client.TransportError):
@@ -349,6 +444,45 @@ class InstructorOnboardingTests(unittest.TestCase):
             "saveSchemaVersion": 2, "exportedAt": RECORD["updatedAt"],
             "rows": [{"gameId": "league-001", "codeHash": "0" * 64, "enabled": True, "state": {"version": 0, "sport": None}}],
         }
+
+    def test_feature_cli_changes_use_separate_revision_and_do_not_print_credentials(self):
+        flags = {"traditionalScouting": True, "teamStats": False, "advancedAnalytics": False, "gameLog": False}
+        client = ScriptedClient([
+            {"features": flags, "featureVersion": 0},
+            {"features": {**flags, "teamStats": True}, "featureVersion": 1, "seed": "private"},
+            {"features": flags, "featureVersion": 2},
+        ])
+        with patch.object(instructor, "client_and_config", return_value=(client, self.config)), patch("sys.stdout", io.StringIO()) as output:
+            prefix = ["--local-dir", str(self.directory), "features"]
+            self.assertEqual(instructor.main([*prefix, "list"]), 0)
+            self.assertEqual(instructor.main([*prefix, "enable", "--feature", "teamStats", "--expected-feature-version", "0"]), 0)
+            self.assertEqual(instructor.main([*prefix, "disable", "--feature", "teamStats", "--expected-feature-version", "1"]), 0)
+        self.assertNotIn(self.config["adminToken"], output.getvalue())
+        self.assertNotIn('"private"', output.getvalue())
+        self.assertEqual(client.requests[1]["expectedFeatureVersion"], 0)
+        self.assertNotIn("expectedVersion", client.requests[1])
+        self.assertTrue(client.requests[1]["enabled"])
+        self.assertFalse(client.requests[2]["enabled"])
+        self.assertFalse(instructor.pending_paths(self.directory))
+
+    def test_feature_uncertain_change_retries_exact_payload_and_stale_change_is_definite(self):
+        flags = {"traditionalScouting": True, "teamStats": True, "advancedAnalytics": False, "gameLog": False}
+        client = ScriptedClient([storage_client.TransportError("uncertain"), {"features": flags, "featureVersion": 1}])
+        with self.assertRaises(storage_client.TransportError):
+            instructor.set_feature(client, self.config, self.directory, "teamStats", True, 0)
+        pending = self.directory / "pending-request.json"
+        stored = json.loads(pending.read_text())
+        instructor.send_pending(client, pending, stored)
+        self.assertEqual(client.requests[0], client.requests[1])
+        self.assertFalse(pending.exists())
+        stale = ScriptedClient([storage_client.ApiError("CONFLICT", "Changed settings", False)])
+        with self.assertRaises(storage_client.ApiError):
+            instructor.set_feature(stale, self.config, self.directory, "teamStats", False, 0)
+        self.assertFalse(instructor.pending_paths(self.directory))
+
+    def test_recruiting_schema_is_accepted_but_private_or_large_league_fields_are_not_printed(self):
+        record = {**ONBOARDING_RECORD, "saveSchemaVersion": 3, "league": {"seed": "private"}, "serverOnly": "private"}
+        self.assertEqual(storage_client.validate_record(record), {**ONBOARDING_RECORD, "saveSchemaVersion": 3})
 
     def test_prompted_code_is_resolved_only_through_local_mapping(self):
         code = self.codes[1]["accessCode"]

@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import vm from "node:vm";
+const League = createRequire(import.meta.url)("../backend/apps_script/League.gs");
 
 const source = await readFile(new URL("../site/assets/api.js", import.meta.url), "utf8");
 const { ApiError, createApi, createSession, validateRecord } = await import(
@@ -109,7 +112,7 @@ test("stale writes cannot alter the displayed confirmed version; refresh reads s
 
 test("the client renders only the explicit student projection", () => {
   const record = validateRecord({ ...fixture(), receipt: "fixture-internal-metadata" });
-  assert.deepEqual(Object.keys(record), ["gameId", "sport", "version", "updatedAt", "saveSchemaVersion", "stage", "teamDraft", "organization"]);
+  assert.deepEqual(Object.keys(record), ["gameId", "sport", "version", "updatedAt", "saveSchemaVersion", "stage", "teamDraft", "organization", "league", "features"]);
   assert.equal(record.stage, "sport-selection");
   assert.equal(record.teamDraft.homeCity, "");
   assert.equal(record.organization, null);
@@ -176,4 +179,138 @@ test("two requests cannot race within one browser session", async () => {
   await assert.rejects(session.login(code), { code: "BUSY" });
   release();
   await login;
+});
+
+const recruitingTeam = { homeCity: 'Fictional City', nickname: 'Comets', primaryColor: '#0D2C6C', secondaryColor: '#61AEE1', logoId: 'mustangs' };
+function recruitingRecord(sport = 'basketball', version = 2) {
+  const organization = { ...recruitingTeam, organizationId: 'a0000000-0000-4000-8000-000000000001', sport, creationStatus: 'created', createdAt: '2026-12-19T18:00:00.000Z' };
+  const state = League.create({ sport, organization, seed: 'synthetic-private-seed-independent', leagueId: 'synthetic-league-id' });
+  const league = League.project(state, organization);
+  league.opponents = league.opponents.map(({ id, roster, lastSeasonRecord, name, homeCity, nickname, logoId, primaryColor, secondaryColor }) => ({ id, team: { name, homeCity, nickname, logoId, primaryColor, secondaryColor }, lastSeasonRecord, rosterCount: roster.length }));
+  return { ...fixture(version, sport), saveSchemaVersion: 3, stage: 'team-home', teamDraft: recruitingTeam, organization, league };
+}
+
+test('all sport recruiting projections validate and discard nested private data', () => {
+  for (const sport of ['basketball', 'soccer', 'volleyball', 'baseball', 'softball', 'football']) {
+    const incoming = recruitingRecord(sport);
+    incoming.league.seed = 'private';
+    incoming.league.roster[0].futureRating = 100;
+    incoming.league.roster[0].stats.hidden = 100;
+    incoming.league.roster[0].report.seed = 'private';
+    incoming.league.opponents[0].secret = 'private';
+    incoming.features = { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, adminToken: 'private' };
+    const record = validateRecord(incoming);
+    assert.equal(record.league.roster.length, incoming.league.roster.length);
+    assert.equal(JSON.stringify(record).includes('private'), false);
+    assert.equal(record.league.roster[0].futureRating, undefined);
+    assert.equal(record.league.roster[0].stats.hidden, undefined);
+  }
+});
+
+test('legacy records default to traditional scouting and invalid recruiting payloads remain unconfirmed', () => {
+  assert.deepEqual(validateRecord(fixture()).features, { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false });
+  const record = recruitingRecord();
+  for (const change of [
+    input => { input.league.budget = -1; },
+    input => { input.league.candidates[0].salary = 'free'; },
+    input => { input.league.roster[0].portraitId = '../../private'; },
+    input => { input.features = { traditionalScouting: false }; },
+  ]) {
+    const invalid = structuredClone(record); change(invalid);
+    assert.throws(() => validateRecord(invalid), { code: 'TRANSPORT', uncertain: true });
+  }
+});
+
+test('league initialization and signing preserve exact retries and clear definite signing rejections', async () => {
+  const saved = recruitingRecord();
+  const unloaded = { ...saved, version: 1, league: null };
+  const seen = [];
+  let initialization = true;
+  let lost = true;
+  let rejected = false;
+  const session = createSession({
+    makeRequest: (action, fields) => ({ action, requestId: String(seen.length), ...fields }),
+    send: async request => {
+      if (request.action === 'student.get') return { record: unloaded };
+      seen.push(structuredClone(request));
+      if (initialization) { initialization = false; return { record: saved }; }
+      if (lost) { lost = false; throw new ApiError('TRANSPORT', 'Lost reply', { uncertain: true }); }
+      if (rejected) throw new ApiError('NO_VALID_COMPLETION', 'Keep money for remaining positions');
+      return { record: { ...saved, version: 3 }, replayed: true };
+    },
+  });
+  await session.login(code);
+  await session.ensureLeague();
+  await session.ensureLeague();
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].action, 'student.league.initialize');
+  assert.equal(seen[0].expectedVersion, 1);
+  await assert.rejects(session.sign('c-1'), { code: 'TRANSPORT' });
+  assert.equal(session.hasPendingSave, true);
+  await session.retry();
+  assert.deepEqual(seen[1], seen[2]);
+  assert.deepEqual(Object.keys(seen[1]).sort(), ['accessCode', 'action', 'expectedVersion', 'playerId', 'requestId'].sort());
+  assert.equal(session.hasPendingSave, false);
+  rejected = true;
+  await assert.rejects(session.sign('c-2'), { code: 'NO_VALID_COMPLETION' });
+  assert.equal(session.hasPendingSave, false);
+  await assert.rejects(session.shortlist('c-2', true), { code: 'NO_VALID_COMPLETION' });
+  assert.equal(seen.at(-1).selected, true);
+  assert.equal(session.hasPendingSave, false);
+});
+
+test('a private alternate sport currency reaches the validated projection and signing without changing generated players', async () => {
+  const leagueSource = await readFile(new URL('../backend/apps_script/League.gs', import.meta.url), 'utf8');
+  const defaultMoney = "{ currency: 'USD', currencyLabel: 'USD' }";
+  assert.ok(leagueSource.includes(defaultMoney));
+  const alternateContext = vm.createContext({});
+  // Alter only the basketball configure call in an isolated module fixture.
+  // No runtime/student configuration override is added to the application.
+  vm.runInContext(leagueSource.replace(defaultMoney, "{ currency: 'CAD', currencyLabel: 'Canadian dollars' }"), alternateContext);
+  const alternate = alternateContext.LeagueCore;
+  const baseline = recruitingRecord();
+  const options = { sport: 'basketball', organization: baseline.organization, seed: 'synthetic-private-seed-independent', leagueId: 'synthetic-league-id' };
+  const state = alternate.create(options);
+  assert.deepEqual(JSON.parse(JSON.stringify(state)), League.create(options), 'Currency metadata must not change compact decisions or portrait allocation');
+  const transport = value => {
+    const result = JSON.parse(JSON.stringify(value));
+    result.opponents = result.opponents.map(({ id, roster, lastSeasonRecord, name, homeCity, nickname, logoId, primaryColor, secondaryColor }) => ({ id, team: { name, homeCity, nickname, logoId, primaryColor, secondaryColor }, lastSeasonRecord, rosterCount: roster.length }));
+    return result;
+  };
+  const projected = transport(alternate.project(state, baseline.organization));
+  assert.deepEqual({ ...projected, config: baseline.league.config }, baseline.league, 'Currency-only configuration must preserve generated players, histories and prices');
+  const validated = validateRecord({ ...baseline, league: projected });
+  assert.equal(validated.league.config.currency, 'CAD');
+  assert.equal(validated.league.config.currencyLabel, 'Canadian dollars');
+  const candidate = validated.league.candidates.find(player => player.recruitable);
+  const signedState = alternate.apply(state, baseline.organization, { type: 'sign', playerId: candidate.id });
+  const signed = validateRecord({ ...baseline, version: 3, league: transport(alternate.project(signedState, baseline.organization)) });
+  assert.equal(signed.league.config.currency, 'CAD');
+  assert.equal(signed.league.budget, validated.league.budget - candidate.salary);
+  assert.equal(signed.league.payroll, validated.league.payroll + candidate.salary);
+  const soccerOrganization = { ...baseline.organization, sport: 'soccer' };
+  const soccer = alternate.create({ ...options, sport: 'soccer', organization: soccerOrganization });
+  assert.equal(alternate.project(soccer, soccerOrganization).config.currency, 'USD', 'A per-sport change must not change other sports');
+});
+
+test('private currency configuration and public currency metadata reject malformed units and labels', async () => {
+  const leagueSource = await readFile(new URL('../backend/apps_script/League.gs', import.meta.url), 'utf8');
+  const baseline = recruitingRecord();
+  for (const money of [
+    { currency: 'cad', currencyLabel: 'Canadian dollars' },
+    { currency: 'CA', currencyLabel: 'Canadian dollars' },
+    { currency: 'CADD', currencyLabel: 'Canadian dollars' },
+    { currency: null, currencyLabel: 'Canadian dollars' },
+    { currency: 'CAD', currencyLabel: '' },
+    { currency: 'CAD', currencyLabel: '   ' },
+    { currency: 'CAD', currencyLabel: 'x'.repeat(33) },
+    { currency: 'CAD', currencyLabel: 'Canadian\ndollars' },
+    { currency: 'CAD', currencyLabel: '\nCanadian dollars' },
+  ]) {
+    const alternateContext = vm.createContext({});
+    assert.throws(() => vm.runInContext(leagueSource.replace("{ currency: 'USD', currencyLabel: 'USD' }", JSON.stringify(money)), alternateContext), error => error.leagueCode === 'VALIDATION');
+    const invalid = structuredClone(baseline);
+    Object.assign(invalid.league.config, money);
+    assert.throws(() => validateRecord(invalid), { code: 'TRANSPORT', uncertain: true });
+  }
 });

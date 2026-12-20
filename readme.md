@@ -2,20 +2,33 @@
 
 Project site: https://robertvandermolen.github.io/game/
 
-This project provides code-based onboarding for independent fictional sports
-organizations: enter an existing access code, select a sport, create a team
-identity, and return to its saved team home. Current work covers onboarding
-and secure persistence. Recruiting, gameplay, simulation, and grading systems
-are outside this implementation.
+**Current milestone: first playable recruiting round.** Persistent fictional
+leagues, team home, last-season roster statistics, player and recruit reports,
+preset interviews, shortlists, affordable role-aware signings, approved
+portraits, and instructor feature locks are implemented. Roster and recruiting
+filters combine with reversible numeric/alphabetical column sorting, including
+mobile controls. Board settings survive profile/report navigation. The existing
+Apps Script deployment is version 3 at the same URL, with existing codes and
+records preserved by the backed-up schema migration.
 
-**Current onboarding status:** Apps Script deployment version 2 is live at the
+Start the isolated [local recruiting review](docs/recruiting-local-review.md)
+with synthetic codes and disk-backed saves; it does not use Google or existing
+class records. Review the [backend upgrade, backup and rollback procedure](docs/recruiting-upgrade.md)
+before future backend updates. See the [release verification](docs/recruiting-release.md)
+for deployment status and live acceptance. Future
+simulation, advanced analytics, and all grading remain outside this milestone.
+
+**Previously verified live onboarding:** Apps Script deployment version 2 is live at the
 existing API URL. The complete Games tab was backed up before schema migration;
 all three issued codes and their record versions were preserved during migration.
 The published Pages flow passed login, draft persistence, final team creation,
 independent Incognito retrieval, failed-save retry, and instructor reset checks.
-All three codes are ready for fresh onboarding after private backups and the
-test-game reset. See the [recorded acceptance results](docs/verification.md#onboarding-rollout-acceptance)
-for the 105 offline checks, tested viewports, and browser limits.
+At the end of that earlier verification, the three issued codes were ready for
+fresh onboarding after private backups and the test-game reset. That is historical
+test state, not an inspection of current class records. See the [recorded acceptance results](docs/verification.md#onboarding-rollout-acceptance)
+for the historical 105 offline checks, tested viewports, and browser limits.
+Those results establish the earlier onboarding rollout, not recruiting browser
+acceptance. See the [local recruiting verification](docs/recruiting-verification.md) for the current milestone.
 
 ## Onboarding and storage
 
@@ -27,7 +40,7 @@ Once **Create Team** is confirmed, its sport and identity are locked for the
 student. An instructor can reset one game while preserving its access code.
 
 Local Python provides instructor listing, private backups, versioned changes,
-and individual resets. See the [instructor guide](docs/instructor.md) for
+individual resets, and the prepared recruiting feature commands. See the [instructor guide](docs/instructor.md) for
 commands and the backed-up migration procedure, [Google setup](docs/google-setup.md)
 for account configuration, and the [architecture assessment](docs/architecture.md)
 for service constraints.
@@ -36,22 +49,26 @@ for service constraints.
 
 | Path | Purpose |
 | --- | --- |
-| `site/index.html`, `site/assets/app.js` | Login and onboarding screen coordination |
+| `site/index.html`, `site/assets/app.js` | Login, onboarding, team home and recruiting screens |
 | `site/assets/api.js` | Google API transport and response validation |
 | `site/assets/progression.js` | Saved onboarding stages and transitions |
 | `site/assets/branding.js`, `catalog.js`, `jerseys.js` | Team identity, sport/logo catalog, and jersey previews |
 | `site/assets/styles.css`, `athletic-type.js` | Shared visual styling and athletic headings |
 | `site/assets/images/`, `site/assets/sports/`, `site/assets/logos/` | Authorized public photo, sport icons, and team logos |
+| `site/assets/portraits/` | Approved v3 portrait runtime, masks, font and license |
 | `backend/apps_script/` | Server validation, authorization, storage, migration, and private backup actions |
-| `tools/` | Dependency-free local Python instructor management |
+| `tools/` | Local Python instructor management and isolated Node review server |
 | `tests/` | Offline backend, frontend, and Python checks with fictional fixtures |
 | `mockups/`, `SM400-Assets/` | Design references and supplied asset originals/manifest |
 | `docs/` | Setup, instructor procedures, architecture, and verification records |
 | `.local/` | Ignored private credentials, fictional codes, backups, and retry journals |
 
-Only `site/` is deployed by Pages. The supplied photo, icons, and logos are
-authorized for the public frontend. Private state and future hidden simulation
-attributes stay outside public files.
+Only `site/` is deployed by Pages. The approved portrait runtime belongs in the
+public frontend; source packages, references, review-only portraits, and local
+data stay outside it. Baseball and softball retain jersey fallback portraits
+pending photo approval. Names, interviews, statistics and scouting reports are
+fictional; photographs are courtesy of SMWC Athletics. Private state and future
+hidden simulation attributes stay outside public files.
 
 ## Privacy, authorization, and deployment
 
@@ -64,9 +81,11 @@ real people outside the application.
 
 Server validation, script locks, expected record versions, and durable request
 receipts protect changes. Failed responses remain unconfirmed and can be
-retried with the same request ID. Migration to `saveSchemaVersion: 2` preserves
-existing code hashes and unrelated server state; the request API remains
-version 1.
+retried with the same request ID. The live onboarding migration uses
+`saveSchemaVersion: 2`. The locally prepared recruiting upgrade adds schema 3
+while preserving existing code hashes, versions and unrelated server state;
+the request API remains version 1. Instructor feature settings have a separate
+revision and do not rewrite student records.
 
 The remote is `https://github.com/robertvandermolen/game.git`; the project base
 path is `/game/`. The existing GitHub Actions deployment remains configured

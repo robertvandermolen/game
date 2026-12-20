@@ -31,6 +31,7 @@ export function validateApiUrl(value) {
 }
 
 export const DEFAULT_BRANDING = Object.freeze({ homeCity: "", nickname: "", primaryColor: "#0D2C6C", secondaryColor: "#61AEE1", logoId: "mustangs" });
+export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false });
 const logoIds = ["foxes", "comets", "summit", "tempest", "wings", "breakers", "royals", "pilots", "mustangs", "anchors", "guardians", "inferno"];
 
 export function validateBranding(value, final = false) {
@@ -43,6 +44,87 @@ export function validateBranding(value, final = false) {
     throw new ApiError("TRANSPORT", "The server returned invalid team branding.", { uncertain: true });
   }
   return { homeCity: value.homeCity, nickname: value.nickname, primaryColor: value.primaryColor.toUpperCase(), secondaryColor: value.secondaryColor.toUpperCase(), logoId: value.logoId };
+}
+
+const statKeys = new Set("gp minutes fga fgm threePa threePm fta ftm points offensiveRebounds defensiveRebounds rebounds assists steals blocks turnovers ppg rpg apg fgPct goals shotsOnTarget shots saves goalsAllowed cleanSheets savePct sets attacks kills attackErrors hitPct aces serviceErrors digs soloBlocks blockAssists passAttempts passCompletions passYards passTd interceptionsThrown rushAttempts rushYards rushTd receptions receivingYards receivingTd tackles sacks interceptions sacksAllowed fgMade fgAttempts punts puntYards ab hits hr triples doubles rbi walks hbp sacFlies avg obp slg outs ip earnedRuns strikeouts era".split(" "));
+
+function projectionError() { throw new ApiError("TRANSPORT", "The server returned an invalid recruiting league.", { uncertain: true }); }
+function object(value) { if (!value || typeof value !== "object" || Array.isArray(value)) projectionError(); return value; }
+function text(value, max = 2000) { if (typeof value !== "string" || value.length > max) projectionError(); return value; }
+function number(value, integer = false) { if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || (integer && !Number.isSafeInteger(value))) projectionError(); return value; }
+function list(value, max, map) { if (!Array.isArray(value) || value.length > max) projectionError(); return value.map(map); }
+function seasonRecord(value, withLabel = false) {
+  object(value);
+  const result = { wins: number(value.wins, true), losses: number(value.losses, true) };
+  if (value.draws !== undefined) result.draws = number(value.draws, true);
+  if (withLabel) result.seasonLabel = text(value.seasonLabel, 100);
+  return result;
+}
+function teamProjection(value) {
+  object(value);
+  if (!logoIds.includes(value.logoId) || !/^#[0-9a-f]{6}$/i.test(value.primaryColor) || !/^#[0-9a-f]{6}$/i.test(value.secondaryColor)) projectionError();
+  return { name: text(value.name, 150), homeCity: text(value.homeCity, 48), nickname: text(value.nickname, 32),
+    logoId: value.logoId, primaryColor: value.primaryColor, secondaryColor: value.secondaryColor };
+}
+function playerProjection(value, candidate = false) {
+  object(value); object(value.stats); object(value.report); object(value.report.availability);
+  const stats = {};
+  for (const key of statKeys) {
+    if (value.stats[key] === undefined) continue;
+    if (key === "ip") { if (!/^\d+\.[012]$/.test(value.stats[key])) projectionError(); stats[key] = value.stats[key]; }
+    else stats[key] = value.stats[key] === null ? null : number(value.stats[key]);
+  }
+  if (!Number.isSafeInteger(stats.gp)) projectionError();
+  if (!(value.portraitId === null || (typeof value.portraitId === "string" && /^(?:mb|wb|ms|ws|mv|wv|fb)\d{2,3}$/.test(value.portraitId)))) projectionError();
+  const report = value.report;
+  const result = { id: text(value.id, 100), name: text(value.name, 150), position: text(value.position, 20), positionLabel: text(value.positionLabel, 100),
+    number: text(value.number, 3), age: number(value.age, true), heightIn: number(value.heightIn), weightLb: number(value.weightLb),
+    experience: number(value.experience, true), salary: number(value.salary, true), contractYears: number(value.contractYears, true),
+    team: teamProjection(value.team), stats, portraitId: value.portraitId,
+    report: { strengths: list(report.strengths, 20, item => text(item)), concerns: list(report.concerns, 20, item => text(item)),
+      coach: text(report.coach), availability: { played: number(report.availability.played, true), total: number(report.availability.total, true), note: text(report.availability.note) },
+      observedGames: number(report.observedGames, true), interviews: list(report.interviews, 10, item => {
+        object(item); return { id: text(item.id, 100), question: text(item.question), answer: text(item.answer) };
+      }) } };
+  if (candidate) {
+    if (typeof value.recruitable !== "boolean" || !(value.signingBlockReason === null || typeof value.signingBlockReason === "string")) projectionError();
+    result.recruitable = value.recruitable;
+    result.signingBlockReason = value.signingBlockReason === null ? null : text(value.signingBlockReason);
+  }
+  return result;
+}
+
+export function validateLeague(value) {
+  object(value); object(value.config);
+  const sports = ["mens-basketball", "womens-basketball", "mens-soccer", "womens-soccer", "mens-volleyball", "womens-volleyball", "football", "baseball", "softball"];
+  if (!sports.includes(value.sportKey) || typeof value.complete !== "boolean" ||
+      typeof value.config.currency !== "string" || !/^[A-Z]{3}$/.test(value.config.currency)) projectionError();
+  const rawCurrencyLabel = text(value.config.currencyLabel, 32);
+  const currencyLabel = rawCurrencyLabel.trim();
+  if (!currencyLabel || /[\u0000-\u001F\u007F]/.test(rawCurrencyLabel)) projectionError();
+  const columns = raw => list(raw, 40, item => {
+    object(item); if (!statKeys.has(item.key)) projectionError();
+    const result = { key: item.key, label: text(item.label, 60) };
+    if (item.format !== undefined) {
+      if (!["decimal1", "decimal2", "decimal3", "percent1"].includes(item.format)) projectionError();
+      result.format = item.format;
+    }
+    return result;
+  });
+  const result = { sportKey: value.sportKey, sportLabel: text(value.sportLabel, 100), leagueId: text(value.leagueId, 100), seasonLabel: text(value.seasonLabel, 100),
+    lastSeasonRecord: seasonRecord(value.lastSeasonRecord), roster: list(value.roster, 80, item => playerProjection(item)),
+    candidates: list(value.candidates, 15, item => playerProjection(item, true)),
+    openings: list(value.openings, 20, item => { object(item); return { position: text(item.position, 20), label: text(item.label, 100), count: number(item.count, true) }; }),
+    totalSpots: number(value.totalSpots, true), budget: number(value.budget, true), startingBudget: number(value.startingBudget, true), payroll: number(value.payroll, true),
+    shortlistIds: list(value.shortlistIds, 15, item => text(item, 100)), complete: value.complete,
+    opponents: list(value.opponents, 8, item => { object(item); return { id: text(item.id, 100), team: teamProjection(item.team),
+      lastSeasonRecord: seasonRecord(item.lastSeasonRecord), rosterCount: number(item.rosterCount, true) }; }),
+    history: list(value.history, 10, item => seasonRecord(item, true)),
+    config: { currency: value.config.currency, currencyLabel, rosterColumns: columns(value.config.rosterColumns), statColumns: columns(value.config.statColumns),
+      positions: list(value.config.positions, 20, item => { object(item); return { position: text(item.position, 20), label: text(item.label, 100), total: number(item.total, true) }; }) } };
+  if (result.roster.length > result.totalSpots || result.budget > result.startingBudget || result.complete !== (result.roster.length === result.totalSpots) ||
+      result.shortlistIds.some(id => !result.candidates.some(p => p.id === id))) projectionError();
+  return result;
 }
 
 export function validateRecord(record) {
@@ -69,6 +151,22 @@ export function validateRecord(record) {
   if (!["sport-selection", "team-creation", "team-home"].includes(stage) || (stage === "team-home") !== !!organization) {
     throw new ApiError("TRANSPORT", "The server returned an invalid onboarding stage.", { uncertain: true });
   }
+  if (record.saveSchemaVersion !== undefined && ![1, 2, 3].includes(record.saveSchemaVersion)) {
+    throw new ApiError("TRANSPORT", "The server returned an unsupported save schema.", { uncertain: true });
+  }
+  const features = { ...DEFAULT_FEATURES };
+  if (record.features != null) {
+    for (const key of Object.keys(features)) {
+      if (typeof record.features[key] !== "boolean" || (key === "traditionalScouting" && record.features[key] !== true)) {
+        throw new ApiError("TRANSPORT", "The server returned invalid feature settings.", { uncertain: true });
+      }
+      features[key] = record.features[key];
+    }
+  }
+  if (record.league != null && !organization) throw new ApiError("TRANSPORT", "A league requires a created team.", { uncertain: true });
+  const league = record.league == null ? null : validateLeague(record.league);
+  const expectedSportKeys = { basketball: ["womens-basketball", "mens-basketball"], soccer: ["womens-soccer", "mens-soccer"], volleyball: ["womens-volleyball", "mens-volleyball"] }[record.sport] || [record.sport];
+  if (league && !expectedSportKeys.includes(league.sportKey)) projectionError();
   return {
     gameId: record.gameId,
     sport: record.sport,
@@ -78,6 +176,8 @@ export function validateRecord(record) {
     stage,
     teamDraft,
     organization,
+    league,
+    features,
   };
 }
 
@@ -165,7 +265,7 @@ export function createSession(api) {
     } catch (error) {
       // An unreadable response or server failure can follow a committed write.
       // Preserve exactly the same request until it is confirmed or explicitly reloaded.
-      if (["CONFLICT", "VALIDATION", "AUTH", "FINALIZED", "ALREADY_CREATED"].includes(error.code)) {
+      if (["CONFLICT", "VALIDATION", "AUTH", "FINALIZED", "ALREADY_CREATED", "TEAM_REQUIRED", "LEAGUE_REQUIRED", "ALREADY_SIGNED", "ROSTER_FULL", "NO_OPENING", "INSUFFICIENT_FUNDS", "NO_VALID_COMPLETION", "FEATURE_LOCKED"].includes(error.code)) {
         pending = null;
       }
       throw error;
@@ -213,6 +313,34 @@ export function createSession(api) {
         if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
         if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
         pending = api.makeRequest("student.createTeam", { accessCode, sport, branding: { ...branding }, expectedVersion: record.version });
+        return confirmSave();
+      });
+    },
+    ensureLeague() {
+      return exclusive(async () => {
+        if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
+        if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
+        if (!record.organization) throw new ApiError("TEAM_REQUIRED", "Create your team first.");
+        if (record.league) return record;
+        pending = api.makeRequest("student.league.initialize", { accessCode, expectedVersion: record.version });
+        return confirmSave();
+      });
+    },
+    shortlist(playerId, selected) {
+      return exclusive(async () => {
+        if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
+        if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
+        if (typeof playerId !== "string" || typeof selected !== "boolean") throw new ApiError("VALIDATION", "Choose a player and shortlist selection.");
+        pending = api.makeRequest("student.league.shortlist", { accessCode, playerId, selected, expectedVersion: record.version });
+        return confirmSave();
+      });
+    },
+    sign(playerId) {
+      return exclusive(async () => {
+        if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
+        if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
+        if (typeof playerId !== "string") throw new ApiError("VALIDATION", "Choose a player.");
+        pending = api.makeRequest("student.league.sign", { accessCode, playerId, expectedVersion: record.version });
         return confirmSave();
       });
     },

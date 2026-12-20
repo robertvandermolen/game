@@ -4,6 +4,7 @@ import { renderLogo, renderSportIcon, colorsHaveLowContrast } from "./branding.j
 import { renderJersey } from "./jerseys.js";
 import { athleticText, escapeText as esc } from "./athletic-type.js";
 import { stageForRecord, normalizeTeamName, validTeamName } from "./progression.js";
+import { createManagement } from "./management.js";
 
 const root = document.getElementById("app");
 const dialog = document.getElementById("team-confirmation");
@@ -31,6 +32,7 @@ let loggingOut = false;
 let draftFlush = null;
 let statusMessage = "";
 let statusError = false;
+let management = null;
 
 const $ = (id) => document.getElementById(id);
 const signature = (value) => JSON.stringify(value);
@@ -421,23 +423,16 @@ async function openConfirmation() {
 }
 
 async function showHome() {
-  const generation = ++homeRevision;
   clearTimeout(draftTimer);
   view = "home";
-  window.scrollTo?.(0, 0);
-  document.body.dataset.screen = "home";
-  const organization = session.record.organization;
-  const sport = SPORTS.find((item) => item.id === session.record.sport);
-  root.innerHTML = `<div class="game-shell">${header()}<main class="organization-home"><div class="home-logo" id="home-logo"></div><p class="home-city">${esc(organization.homeCity)}</p><h1>${athleticText(organization.nickname)}</h1><p class="home-sport">${sport.label}</p><div class="home-jersey" id="home-jersey"></div>${statusMarkup()}</main></div>`;
-  bindRecovery();
-  const logo = await renderLogo(organization.logoId, organization);
-  if (view !== "home" || generation !== homeRevision || session.record?.organization?.organizationId !== organization.organizationId) return;
-  $("home-logo").innerHTML = logo;
-  $("home-jersey").innerHTML = renderJersey({ ...organization, sport: sport.id, logoSvg: logo, number: 40 });
+  management?.dispose();
+  management = createManagement({ root, session, onLogout: () => void logout() });
 }
 
 async function logout() {
-  if (activeWrite || loggingOut) return;
+  if (activeWrite || loggingOut || management?.busy) return;
+  management?.dispose();
+  management = null;
   loggingOut = true;
   sessionRevision += 1;
   homeRevision += 1;
@@ -472,9 +467,17 @@ showWelcome();
 try {
   const response = await fetch(new URL("./config.json", import.meta.url), { cache: "no-store" });
   if (!response.ok) throw new Error("Missing public configuration");
-  api = createApi((await response.json()).apiUrl);
+  const config = await response.json();
+  const loopback = ["127.0.0.1", "localhost"].includes(location.hostname);
+  const localReview = loopback && config.localReview === true;
+  if (loopback && !localReview) throw new ApiError("LOCAL_REVIEW_REQUIRED", "Use the isolated local review server.");
+  // The explicit local review server routes the same API to an isolated disk
+  // store. It never forwards a request to the configured Google endpoint.
+  api = createApi(config.apiUrl, localReview ? {
+    fetchFn: (_endpoint, options) => fetch(new URL("/__local/api", location.origin), options),
+  } : {});
   session = createSession(api);
   showWelcome();
-} catch {
-  showWelcome("The game is temporarily unavailable. Please try again later.");
+} catch (error) {
+  showWelcome(error.code === "LOCAL_REVIEW_REQUIRED" ? "Start the isolated local review server to test fictional saves." : "The game is temporarily unavailable. Please try again later.");
 }

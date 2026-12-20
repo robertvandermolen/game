@@ -20,11 +20,13 @@ import secrets
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from storage_client import (
     ApiClient,
     ApiError,
     ConfigurationError,
+    FEATURES,
     SPORTS,
     TransportError,
     new_request,
@@ -32,10 +34,14 @@ from storage_client import (
     validate_code,
     validate_game_id,
     validate_record,
+    validate_features,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LOCAL = PROJECT_ROOT / ".local"
+LIVE_GAME_URL = "https://robertvandermolen.github.io/game/"
+LEGACY_CODE_FIELDS = ["gameId", "accessCode"]
+UNIFIED_CODE_FIELDS = ["gameId", "accessCode", "environment", "gameUrl", "sportVariant"]
 
 
 def ensure_private_directory(directory: Path) -> None:
@@ -139,12 +145,103 @@ def client_and_config(directory: Path) -> tuple[ApiClient, dict[str, str]]:
     return ApiClient(config["apiUrl"]), config
 
 
+def access_code_rows(directory: Path) -> list[dict[str, str]]:
+    """Read either issued-code format, retaining explicit environment boundaries."""
+    path = directory / "access-codes.csv"
+    if path.is_symlink():
+        raise ConfigurationError("The access-code file must not be a symbolic link.")
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if reader.fieldnames not in (LEGACY_CODE_FIELDS, UNIFIED_CODE_FIELDS):
+            raise ConfigurationError("The private access-code file has invalid columns.")
+        legacy = reader.fieldnames == LEGACY_CODE_FIELDS
+        rows = []
+        identities: set[tuple[str, str]] = set()
+        codes: set[str] = set()
+        for raw in reader:
+            if set(raw) != set(reader.fieldnames) or any(not isinstance(value, str) for value in raw.values()):
+                raise ConfigurationError("The private access-code file contains an incomplete row.")
+            validate_game_id(raw["gameId"])
+            validate_code(raw["accessCode"])
+            row = {**raw, "environment": "live", "gameUrl": LIVE_GAME_URL, "sportVariant": ""} if legacy else dict(raw)
+            environment = row["environment"]
+            if environment not in {"live", "local-review"}:
+                raise ConfigurationError("Access-code environments must be live or local-review.")
+            valid_url = row["gameUrl"] == LIVE_GAME_URL if environment == "live" else False
+            if environment == "local-review":
+                try:
+                    parsed = urlsplit(row["gameUrl"])
+                    port = parsed.port
+                    valid_url = (parsed.scheme == "http" and port is not None and 1 <= port <= 65535
+                        and parsed.netloc == f"127.0.0.1:{port}" and parsed.path == "/game/"
+                        and not parsed.query and not parsed.fragment)
+                except ValueError:
+                    valid_url = False
+            if not valid_url:
+                raise ConfigurationError("An access-code game URL does not match its environment.")
+            if len(row["sportVariant"]) > 64 or any(ord(character) < 32 or ord(character) == 127 for character in row["sportVariant"]):
+                raise ConfigurationError("An access-code sport variant is invalid.")
+            identity = (environment, row["gameId"])
+            if identity in identities or row["accessCode"] in codes:
+                raise ConfigurationError("The private access-code file contains duplicate games or codes.")
+            identities.add(identity)
+            codes.add(row["accessCode"])
+            rows.append(row)
+    return rows
+
+
+def live_code_rows(directory: Path) -> list[dict[str, str]]:
+    return [row for row in access_code_rows(directory) if row["environment"] == "live"]
+
+
+def live_row_for_code(directory: Path, code: str, *, allow_unknown: bool = False) -> dict[str, str] | None:
+    validate_code(code)
+    path = directory / "access-codes.csv"
+    if allow_unknown and not path.exists() and not path.is_symlink():
+        return None
+    matches = [row for row in access_code_rows(directory) if secrets.compare_digest(code, row["accessCode"])]
+    if matches and matches[0]["environment"] == "local-review":
+        raise ConfigurationError("This is a local-review code. Open " + matches[0]["gameUrl"] + "; no live API request was sent.")
+    if len(matches) != 1:
+        if allow_unknown:
+            return None
+        raise ConfigurationError("No unique live game matches that code in the private access-code file.")
+    return matches[0]
+
+
+def require_live_game(directory: Path, game_id: str) -> None:
+    validate_game_id(game_id)
+    path = directory / "access-codes.csv"
+    if not path.exists() and not path.is_symlink():
+        return
+    rows = access_code_rows(directory)
+    if any(row["gameId"] == game_id and row["environment"] == "live" for row in rows):
+        return
+    if any(row["gameId"] == game_id and row["environment"] == "local-review" for row in rows):
+        raise ConfigurationError("This game belongs to local review. Use its local game URL; no live API request was sent.")
+    # Manual game-ID operations historically allowed IDs absent from the local
+    # mapping. Preserve that behavior; only known local-review targets are blocked.
+
+
+def require_live_mutation(directory: Path, request: dict[str, Any]) -> None:
+    """Guard new writes and durable retries before they can reach the live API."""
+    if request.get("action") in {"admin.save", "admin.resetTeam"}:
+        require_live_game(directory, request.get("gameId"))
+    elif request.get("action") == "student.save":
+        live_row_for_code(directory, request.get("accessCode"), allow_unknown=True)
+    elif request.get("action") == "admin.initialize":
+        for record in request.get("records", []):
+            if isinstance(record, dict):
+                require_live_game(directory, record.get("gameId"))
+
+
 def mutation(client: ApiClient, directory: Path, request: dict[str, Any]) -> dict[str, Any]:
     pending = directory / "pending-request.json"
     if pending_paths(directory):
         raise ConfigurationError(
             "An earlier save is unconfirmed. Use retry to resend that exact request first."
         )
+    require_live_mutation(directory, request)
     write_json(pending, request, exclusive=True)
     return send_pending(client, pending, request)
 
@@ -158,6 +255,7 @@ def pending_paths(directory: Path) -> list[Path]:
 
 
 def send_pending(client: ApiClient, pending: Path, request: dict[str, Any]) -> dict[str, Any]:
+    require_live_mutation(pending.parent, request)
     try:
         result = client.send(request)
     except ApiError as error:
@@ -171,9 +269,12 @@ def send_pending(client: ApiClient, pending: Path, request: dict[str, Any]) -> d
         record = validate_record(result.get("record"))
         if request["action"] in {"admin.save", "admin.resetTeam"} and record["gameId"] != request["gameId"]:
             raise TransportError("The save confirmation refers to a different game. The request remains pending.")
+        result = {"record": record, "replayed": result.get("replayed") is True}
     elif request["action"] == "admin.initialize":
         if any(type(result.get(key)) is not int for key in ("created", "existing")):
             raise TransportError("The initialization confirmation is invalid.")
+    elif request["action"] == "admin.features.set":
+        result = validate_features(result)
     pending.unlink(missing_ok=True)
     return result
 
@@ -207,29 +308,28 @@ def list_records(client: ApiClient, token: str) -> list[dict[str, Any]]:
     return [validate_record(record) for record in records]
 
 
-def student_record(client: ApiClient, code: str) -> dict[str, Any]:
+def student_record(client: ApiClient, code: str, directory: Path | None = None) -> dict[str, Any]:
+    if directory is not None:
+        live_row_for_code(directory, code, allow_unknown=True)
     return validate_record(client.send(new_request("student.get", accessCode=validate_code(code))).get("record"))
+
+
+def feature_settings(client: ApiClient, token: str) -> dict[str, Any]:
+    return validate_features(client.send(new_request("admin.features.get", adminToken=token)))
+
+
+def set_feature(client: ApiClient, config: dict[str, str], directory: Path, feature: str,
+                enabled: bool, expected_version: int) -> dict[str, Any]:
+    if feature not in FEATURES or type(enabled) is not bool or type(expected_version) is not int or expected_version < 0:
+        raise ConfigurationError("Choose a supported feature and a nonnegative feature version.")
+    result = mutation(client, directory, new_request("admin.features.set", adminToken=config["adminToken"],
+        feature=feature, enabled=enabled, expectedFeatureVersion=expected_version))
+    return validate_features(result)
 
 
 def game_id_for_code(directory: Path, code: str) -> str:
     """Resolve an instructor-supplied code using only the private local mapping."""
-    validate_code(code)
-    path = directory / "access-codes.csv"
-    if path.is_symlink():
-        raise ConfigurationError("The access-code file must not be a symbolic link.")
-    with path.open(encoding="utf-8", newline="") as stream:
-        reader = csv.DictReader(stream)
-        if reader.fieldnames != ["gameId", "accessCode"]:
-            raise ConfigurationError("The private access-code file has invalid columns.")
-        matches = []
-        for row in reader:
-            validate_game_id(row["gameId"])
-            validate_code(row["accessCode"])
-            if secrets.compare_digest(code, row["accessCode"]):
-                matches.append(row["gameId"])
-    if len(matches) != 1:
-        raise ConfigurationError("No unique fictional game matches that code in the private local file.")
-    return matches[0]
+    return live_row_for_code(directory, code)["gameId"]
 
 
 def reset_team(
@@ -252,7 +352,7 @@ def backup_records(client: ApiClient, config: dict[str, str], directory: Path) -
     if (
         not isinstance(snapshot, dict)
         or set(snapshot) != {"saveSchemaVersion", "exportedAt", "rows"}
-        or snapshot["saveSchemaVersion"] != 2
+        or snapshot["saveSchemaVersion"] not in (2, 3)
         or not isinstance(snapshot["exportedAt"], str)
         or not snapshot["exportedAt"]
         or not isinstance(snapshot["rows"], list)
@@ -282,6 +382,7 @@ def verify_concurrency(client: ApiClient, directory: Path, code: str) -> str:
     """Journal two real concurrent test writes before sending either one."""
     if pending_paths(directory):
         raise ConfigurationError("Resolve pending mutations with retry before the concurrency check.")
+    live_row_for_code(directory, code, allow_unknown=True)
     before = student_record(client, code)
     requests = [
         new_request("student.save", accessCode=code, sport=sport, expectedVersion=before["version"])
@@ -318,19 +419,15 @@ def verify_concurrency(client: ApiClient, directory: Path, code: str) -> str:
 def verify_integration(client: ApiClient, config: dict[str, str], directory: Path) -> list[str]:
     """Run only when authorized: changes the first nonfinalized fictional fixture."""
     messages = []
+    codes = live_code_rows(directory)
+    if len(codes) < 2:
+        raise ConfigurationError("The integration check needs at least two live fictional setup records.")
     health = client.send(new_request("health"))
     if health.get("service") != "sports-storage" or health.get("storageReady") is not True:
         raise TransportError("The storage health check did not pass.")
     messages.append("Anonymous health response is readable from Python (not a browser CORS test).")
     initialize(client, config, directory)
     messages.append("Fictional initialization is accepted and can be repeated without overwriting records.")
-    code_path = directory / "access-codes.csv"
-    if code_path.is_symlink():
-        raise ConfigurationError("The access-code file must not be a symbolic link.")
-    with code_path.open(encoding="utf-8", newline="") as stream:
-        codes = list(csv.DictReader(stream))
-    if len(codes) < 2:
-        raise ConfigurationError("The integration check needs at least two fictional setup records.")
     first, second = codes[:2]
     left = student_record(client, first["accessCode"])
     right = student_record(client, second["accessCode"])
@@ -408,6 +505,13 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("health", help="Check the anonymous API and storage setup")
     commands.add_parser("init", help="Initialize generated hash-only fictional records; existing games are preserved")
     commands.add_parser("list", help="Retrieve all fictional records with instructor permissions")
+    features = commands.add_parser("features", help="List or change instructor-only feature locks")
+    feature_commands = features.add_subparsers(dest="feature_command", required=True)
+    feature_commands.add_parser("list", help="Show current feature settings and their separate version")
+    for verb in ("enable", "disable"):
+        feature = feature_commands.add_parser(verb, help=f"{verb.title()} a feature for all teams")
+        feature.add_argument("--feature", choices=FEATURES, required=True)
+        feature.add_argument("--expected-feature-version", type=int, required=True)
     update = commands.add_parser("update", help="Update one fictional game's sport through the versioned instructor API")
     update.add_argument("--game-id", required=True)
     update.add_argument("--sport", choices=SPORTS, required=True)
@@ -452,6 +556,12 @@ def main(argv: list[str] | None = None) -> int:
             result = initialize(client, config, args.local_dir)
         elif args.command == "list":
             result = {"records": list_records(client, config["adminToken"])}
+        elif args.command == "features":
+            if args.feature_command == "list":
+                result = feature_settings(client, config["adminToken"])
+            else:
+                result = set_feature(client, config, args.local_dir, args.feature,
+                    args.feature_command == "enable", args.expected_feature_version)
         elif args.command == "update":
             validate_game_id(args.game_id)
             if args.expected_version < 0:
@@ -476,12 +586,12 @@ def main(argv: list[str] | None = None) -> int:
             confirmations = []
             for pending in journals:
                 request = read_private_json(pending)
-                if not isinstance(request, dict) or request.get("action") not in {"admin.initialize", "admin.save", "student.save", "admin.resetTeam"}:
+                if not isinstance(request, dict) or request.get("action") not in {"admin.initialize", "admin.save", "student.save", "admin.resetTeam", "admin.features.set"}:
                     raise ConfigurationError("The pending mutation file is invalid.")
                 confirmations.append(send_pending(client, pending, request))
             result = {"confirmations": confirmations}
         elif args.command == "student-get":
-            result = {"record": student_record(client, getpass.getpass("Access code (hidden): ").strip())}
+            result = {"record": student_record(client, getpass.getpass("Access code (hidden): ").strip(), args.local_dir)}
         elif args.command == "verify":
             for message in verify_integration(client, config, args.local_dir):
                 print("PASS: " + message)

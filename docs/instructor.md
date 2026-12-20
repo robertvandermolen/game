@@ -13,7 +13,7 @@ The new onboarding actions require updated Apps Script code at the existing
 | File under `.local/` | Purpose |
 | --- | --- |
 | `config.json` | Private instructor token and public API URL |
-| `access-codes.csv` | Existing fictional game IDs and issued codes |
+| `access-codes.csv` | Fictional game IDs, codes, environment, and matching website URL |
 | `initial-records.json` | Hash-only initialization records |
 | `pending-request.json`, `pending-race-*.json` | Exact unconfirmed mutation requests |
 | `backups/snapshot-*.json` | Instructor-only raw storage snapshots |
@@ -22,6 +22,14 @@ The tools create private directories with mode `700` and files with mode
 `600`. Keep these files out of Git, chat, screenshots, and `site/`. Snapshots
 contain access-code hashes, receipts, and raw server state students must not
 receive. Keep code distribution and any real identities outside this app.
+
+The familiar `access-codes.csv` can contain both issued live codes and isolated
+review codes. Its extended columns are
+`gameId,accessCode,environment,gameUrl,sportVariant`; the original two-column
+format remains supported as live-only. Use the exact `gameUrl` beside a code:
+`local-review` rows use the loopback preview, and `live` rows use the published
+Pages site. Copy only the complete `accessCode` cell. Instructor commands and
+integration verification exclude local review rows from Google requests.
 
 Git ignores do not prevent OneDrive synchronization. If the existing files
 are outside synced folders, pass their directory before every subcommand:

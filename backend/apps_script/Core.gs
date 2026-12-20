@@ -6,7 +6,8 @@ var SportsStorage = (function () {
   var MAX_BODY_BYTES = 16 * 1024;
   var MAX_GAMES = 50;
   var MAX_RECEIPTS = 16;
-  var SAVE_SCHEMA_VERSION = 2;
+  var SAVE_SCHEMA_VERSION = 3;
+  var FEATURE_NAMES = ['teamStats', 'advancedAnalytics', 'gameLog'];
   var SPORTS = ['basketball', 'soccer', 'baseball', 'softball', 'volleyball', 'football'];
   var LOGOS = ['foxes', 'comets', 'summit', 'tempest', 'wings', 'breakers', 'royals', 'pilots', 'mustangs', 'anchors', 'guardians', 'inferno'];
   var BRANDING_FIELDS = ['homeCity', 'nickname', 'primaryColor', 'secondaryColor', 'logoId'];
@@ -97,10 +98,10 @@ var SportsStorage = (function () {
   function normalizeState(state) {
     if (!plainObject(state) || !validVersion(state.version) || !validSport(state.sport, true) ||
         typeof state.updatedAt !== 'string' || !Array.isArray(state.receipts) || state.receipts.length > MAX_RECEIPTS ||
-        (state.saveSchemaVersion !== undefined && state.saveSchemaVersion !== SAVE_SCHEMA_VERSION)) {
+        (state.saveSchemaVersion !== undefined && [1, 2, SAVE_SCHEMA_VERSION].indexOf(state.saveSchemaVersion) === -1)) {
       throw new Error('Stored record does not match the storage schema.');
     }
-    // Normalization adds v2 fields without changing the original object, record
+    // Normalization adds schema fields without changing the original object, record
     // version, timestamp, receipts, or unrelated server-only attributes.
     var organization = null;
     if (state.organization !== undefined && state.organization !== null) {
@@ -121,11 +122,15 @@ var SportsStorage = (function () {
         (organization && JSON.stringify(brandingFrom(draft)) !== JSON.stringify(brandingFrom(organization)))) {
       throw new Error('Stored onboarding stage is inconsistent.');
     }
+    var league = state.league == null ? null : state.league;
+    if (league && (!organization || typeof LeagueCore === 'undefined')) throw new Error('Stored league is invalid.');
+    if (league) league = LeagueCore.validate(league, organization);
     return Object.assign({}, state, {
       saveSchemaVersion: SAVE_SCHEMA_VERSION,
       stage: stage,
       teamDraft: draft,
       organization: organization,
+      league: league,
       receipts: state.receipts.slice()
     });
   }
@@ -179,7 +184,11 @@ var SportsStorage = (function () {
     };
   }
 
-  function publicRecord(row) {
+  function defaultFeatures() {
+    return { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false };
+  }
+
+  function publicRecord(row, features, includeLeague) {
     if (!GAME_PATTERN.test(row.gameId)) {
       throw new Error('Stored record does not match the storage schema.');
     }
@@ -194,7 +203,19 @@ var SportsStorage = (function () {
         createdAt: state.organization.createdAt
       });
     }
-    return {
+    var league = null;
+    if (state.league && includeLeague !== false) {
+      league = LeagueCore.project(state.league, state.organization);
+      // The full deterministic world stays on the server. This milestone uses
+      // only opponent identity and last season's record, never hidden reports.
+      league.opponents = league.opponents.map(function (opponent) {
+        return { id: opponent.id, team: { name: opponent.name, homeCity: opponent.homeCity,
+          nickname: opponent.nickname, logoId: opponent.logoId, primaryColor: opponent.primaryColor,
+          secondaryColor: opponent.secondaryColor }, lastSeasonRecord: opponent.lastSeasonRecord,
+          rosterCount: opponent.roster.length };
+      });
+    }
+    var result = {
       gameId: row.gameId,
       sport: state.sport,
       version: state.version,
@@ -202,12 +223,49 @@ var SportsStorage = (function () {
       saveSchemaVersion: SAVE_SCHEMA_VERSION,
       stage: state.stage,
       teamDraft: brandingFrom(state.teamDraft),
-      organization: organization
+      organization: organization,
+      league: league,
+      features: Object.assign(defaultFeatures(), features || {})
     };
+    if (includeLeague === false) delete result.league;
+    return result;
   }
 
   function createService(dependencies) {
     var repository = dependencies.repository;
+
+    function featureState() {
+      var raw = dependencies.readFeatureState ? dependencies.readFeatureState() : null;
+      if (raw == null) return { featureVersion: 0, features: defaultFeatures(), receipts: [] };
+      if (!plainObject(raw) || !validVersion(raw.featureVersion) || !plainObject(raw.features) ||
+          raw.features.traditionalScouting !== true || !Array.isArray(raw.receipts) || raw.receipts.length > MAX_RECEIPTS ||
+          FEATURE_NAMES.some(function (name) { return typeof raw.features[name] !== 'boolean'; }) ||
+          Object.keys(raw.features).some(function (name) { return ['traditionalScouting'].concat(FEATURE_NAMES).indexOf(name) === -1; })) {
+        throw new Error('Stored feature configuration is invalid.');
+      }
+      return { featureVersion: raw.featureVersion, features: Object.assign(defaultFeatures(), raw.features), receipts: raw.receipts.slice() };
+    }
+
+    function recordFor(row) { return publicRecord(row, featureState().features); }
+
+    function features(request) {
+      var state = featureState();
+      if (request.action === 'admin.features.get') return { features: state.features, featureVersion: state.featureVersion };
+      var fingerprint = dependencies.hash(JSON.stringify({ action: request.action, feature: request.feature,
+        enabled: request.enabled, expectedFeatureVersion: request.expectedFeatureVersion }));
+      var receipt = state.receipts.filter(function (item) { return item.requestId === request.requestId; })[0];
+      if (receipt) {
+        if (!constantEqual(receipt.fingerprint, fingerprint)) fail('VALIDATION', 'A request ID cannot be reused for a different change.', false);
+        return { features: state.features, featureVersion: state.featureVersion, replayed: true };
+      }
+      if (request.expectedFeatureVersion !== state.featureVersion) fail('CONFLICT', 'Feature settings changed elsewhere. List features before changing them again.', false);
+      if (state.featureVersion === Number.MAX_SAFE_INTEGER || !dependencies.writeFeatureState) throw new Error('Feature configuration cannot be updated.');
+      var next = { features: Object.assign({}, state.features), featureVersion: state.featureVersion + 1,
+        receipts: state.receipts.concat([{ requestId: request.requestId, fingerprint: fingerprint }]).slice(-MAX_RECEIPTS) };
+      next.features[request.feature] = request.enabled;
+      dependencies.writeFeatureState(next);
+      return { features: next.features, featureVersion: next.featureVersion, replayed: false };
+    }
 
     function requireConfigured() {
       if (!dependencies.isConfigured()) {
@@ -274,14 +332,15 @@ var SportsStorage = (function () {
         var id = dependencies.newId();
         if (typeof id !== 'string' || !UUID_PATTERN.test(id)) throw new Error('Organization ID is invalid.');
         if (!rows.some(function (row) {
-          return row.state.organization && row.state.organization.organizationId === id;
+          return (row.state.organization && row.state.organization.organizationId === id) ||
+            (row.state.league && (row.state.league.seed === id || row.state.league.leagueId === id));
         })) return id;
       }
       throw new Error('Could not allocate a unique organization ID.');
     }
 
     function save(row, request, rows, branding) {
-      var current = publicRecord(row);
+      var current = recordFor(row);
       var state = normalizeState(row.state);
       var canonical = {
         action: request.action,
@@ -323,6 +382,7 @@ var SportsStorage = (function () {
         next.stage = 'sport-selection';
         next.teamDraft = Object.assign({}, state.teamDraft, defaultDraft());
         next.organization = null;
+        next.league = null;
         // Drop all previous save receipts, retaining this reset's receipt below.
         next.receipts = [];
       } else {
@@ -341,7 +401,71 @@ var SportsStorage = (function () {
           fingerprint: fingerprint,
           version: current.version + 1
         }]).slice(-MAX_RECEIPTS);
-      var response = { record: publicRecord({ gameId: row.gameId, state: next }), replayed: false };
+      var response = { record: recordFor({ gameId: row.gameId, state: next }), replayed: false };
+      repository.writeState(row, next);
+      return response;
+    }
+
+    function leagueIdentity(rows) {
+      if (typeof dependencies.newId !== 'function') throw new Error('League ID source is unavailable.');
+      var used = [];
+      rows.forEach(function (row) {
+        if (row.state.organization) used.push(row.state.organization.organizationId);
+        if (row.state.league) used.push(row.state.league.seed, row.state.league.leagueId);
+      });
+      function allocate() {
+        for (var attempt = 0; attempt < 8; attempt += 1) {
+          var id = dependencies.newId();
+          if (typeof id !== 'string' || !UUID_PATTERN.test(id)) throw new Error('League identity is invalid.');
+          if (used.indexOf(id) === -1) { used.push(id); return id; }
+        }
+        throw new Error('Could not allocate a unique league identity.');
+      }
+      // Independently generated values, unrelated to access codes and public IDs.
+      return { seed: allocate(), leagueId: allocate() };
+    }
+
+    function leagueSave(row, request, rows) {
+      var state = normalizeState(row.state);
+      var current = recordFor(row);
+      var canonical = { action: request.action, gameId: row.gameId, expectedVersion: request.expectedVersion };
+      if (request.playerId !== undefined) canonical.playerId = request.playerId;
+      if (request.selected !== undefined) canonical.selected = request.selected;
+      var fingerprint = dependencies.hash(JSON.stringify(canonical));
+      var receipt = state.receipts.filter(function (item) { return item.requestId === request.requestId; })[0];
+      if (receipt) {
+        if (!constantEqual(receipt.fingerprint, fingerprint)) fail('VALIDATION', 'A save request ID cannot be reused for a different change.', false);
+        return { record: current, replayed: true };
+      }
+      if (!state.organization) fail('TEAM_REQUIRED', 'Create your team before opening recruiting.', false);
+      // Already initialized is a read-only idempotent success, including a second device.
+      if (request.action === 'student.league.initialize' && state.league) return { record: current, replayed: true };
+      if (request.expectedVersion !== state.version) fail('CONFLICT', 'This game changed elsewhere. Reload it before saving again.', false);
+      if (state.version === Number.MAX_SAFE_INTEGER || typeof LeagueCore === 'undefined') throw new Error('League service is unavailable.');
+      var league;
+      if (request.action === 'student.league.initialize') {
+        var identity = leagueIdentity(rows);
+        league = LeagueCore.create({ sport: state.sport, organization: state.organization, seed: identity.seed, leagueId: identity.leagueId });
+      } else {
+        if (!state.league) fail('LEAGUE_REQUIRED', 'Open your team home to initialize recruiting first.', false);
+        try {
+          var action = {
+            type: request.action === 'student.league.shortlist' ? 'shortlist' : 'sign',
+            playerId: request.playerId
+          };
+          if (action.type === 'shortlist') action.selected = request.selected;
+          league = LeagueCore.apply(state.league, state.organization, action);
+        } catch (error) {
+          if (error && ['VALIDATION', 'ALREADY_SIGNED', 'ROSTER_FULL', 'NO_OPENING', 'INSUFFICIENT_FUNDS', 'NO_VALID_COMPLETION'].indexOf(error.leagueCode) !== -1) {
+            fail(error.leagueCode, error.message, false);
+          }
+          throw error;
+        }
+      }
+      var next = Object.assign({}, state, { league: LeagueCore.validate(league, state.organization),
+        updatedAt: timestamp(), version: state.version + 1,
+        receipts: state.receipts.concat([{ requestId: request.requestId, fingerprint: fingerprint, version: state.version + 1 }]).slice(-MAX_RECEIPTS) });
+      var response = { record: recordFor({ gameId: row.gameId, state: next }), replayed: false };
       repository.writeState(row, next);
       return response;
     }
@@ -405,11 +529,16 @@ var SportsStorage = (function () {
         'student.save': ['accessCode', 'sport', 'expectedVersion'],
         'student.draft': ['accessCode', 'sport', 'expectedVersion', 'branding'],
         'student.createTeam': ['accessCode', 'sport', 'expectedVersion', 'branding'],
+        'student.league.initialize': ['accessCode', 'expectedVersion'],
+        'student.league.shortlist': ['accessCode', 'expectedVersion', 'playerId', 'selected'],
+        'student.league.sign': ['accessCode', 'expectedVersion', 'playerId'],
         'admin.initialize': ['adminToken', 'records'],
         'admin.list': ['adminToken'],
         'admin.save': ['adminToken', 'gameId', 'sport', 'expectedVersion'],
         'admin.resetTeam': ['adminToken', 'gameId', 'expectedVersion'],
-        'admin.backup': ['adminToken']
+        'admin.backup': ['adminToken'],
+        'admin.features.get': ['adminToken'],
+        'admin.features.set': ['adminToken', 'feature', 'enabled', 'expectedFeatureVersion']
       };
       if (!Object.prototype.hasOwnProperty.call(fields, request.action)) {
         fail('VALIDATION', 'The requested action is not supported.', false);
@@ -431,6 +560,16 @@ var SportsStorage = (function () {
       if (request.action === 'admin.resetTeam' && !validVersion(request.expectedVersion)) {
         fail('VALIDATION', 'Supply the current record version before resetting a team.', false);
       }
+      if (request.action.indexOf('student.league.') === 0 &&
+          (!validVersion(request.expectedVersion) ||
+            (request.action !== 'student.league.initialize' && (typeof request.playerId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(request.playerId))) ||
+            (request.action === 'student.league.shortlist' && typeof request.selected !== 'boolean'))) {
+        fail('VALIDATION', 'Supply a valid player, selection, and current record version.', false);
+      }
+      if (request.action === 'admin.features.set' && (FEATURE_NAMES.indexOf(request.feature) === -1 ||
+          typeof request.enabled !== 'boolean' || !validVersion(request.expectedFeatureVersion))) {
+        fail('VALIDATION', 'Choose a supported feature, enabled flag, and current feature version.', false);
+      }
       if (request.action.indexOf('admin.') === 0) adminAuthentication(request.adminToken);
       requireConfigured();
       return locked(function () {
@@ -441,12 +580,16 @@ var SportsStorage = (function () {
         }
         if (request.action.indexOf('student.') === 0) {
           var ownRow = studentRow(rows, request.accessCode);
-          return request.action === 'student.get' ? { record: publicRecord(ownRow) } : save(ownRow, request, rows, branding);
+          if (request.action === 'student.get') return { record: recordFor(ownRow) };
+          if (request.action.indexOf('student.league.') === 0) return leagueSave(ownRow, request, rows);
+          return save(ownRow, request, rows, branding);
         }
         throttle('admin:' + dependencies.adminTokenHash);
         if (request.action === 'admin.list') {
-          return { records: rows.map(publicRecord) };
+          var flags = featureState().features;
+          return { records: rows.map(function (row) { return publicRecord(row, flags, false); }) };
         }
+        if (request.action.indexOf('admin.features.') === 0) return features(request);
         if (request.action === 'admin.backup') {
           return { snapshot: {
             saveSchemaVersion: SAVE_SCHEMA_VERSION,

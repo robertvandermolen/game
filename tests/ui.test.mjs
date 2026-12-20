@@ -179,10 +179,18 @@ const logoSvg = (id, colors = DEFAULT_BRANDING) => `<svg xmlns="http://www.w3.or
 function harness(session) {
   const document = makeDocument();
   const timers = new Map();
+  const managementMounts = [];
   let timerId = 0;
   let logoRenderer = async (id, colors) => logoSvg(id, colors);
   const context = vm.createContext({
     document, window: { addEventListener() {} }, structuredClone, console,
+    createManagement({ root, session: mountedSession }) {
+      const mounted = { gameId: mountedSession.record.gameId, disposed: false, busy: false,
+        dispose() { this.disposed = true; } };
+      managementMounts.push(mounted);
+      root.innerHTML = '<main id="management-game">' + mountedSession.record.organization.nickname + '</main>';
+      return mounted;
+    },
     setTimeout(callback) { timers.set(++timerId, callback); return timerId; },
     clearTimeout(id) { timers.delete(id); },
     ApiError, DEFAULT_BRANDING, SPORTS, LOGOS, colorsHaveLowContrast, renderJersey,
@@ -198,7 +206,7 @@ function harness(session) {
   };
   adopt(session);
   return {
-    document, ui, adopt,
+    document, ui, adopt, managementMounts,
     element: (id) => document.getElementById(id),
     renderLogosWith(renderer) { logoRenderer = renderer; },
     state: () => vm.runInContext("({view, preparingConfirmation, loggingOut, statusMessage})", context),
@@ -302,24 +310,19 @@ test("a failed confirmation artwork request can be retried without submitting cr
   assert.equal(fixture.requests.filter(({ action }) => action === "student.createTeam").length, 0);
 });
 
-test("delayed home artwork cannot overwrite a different student's home after logout", async () => {
+test("logging out disposes the previous management view before mounting another student", async () => {
   const first = await sessionFixture(finalRecord("league-001", "Alpha Foxes", "foxes"));
   const second = await sessionFixture(finalRecord("league-002", "Beta Comets", "comets"));
   const h = harness(first.session);
-  const oldArtwork = deferred();
-  h.renderLogosWith((id, colors) => id === "foxes" ? oldArtwork.promise : Promise.resolve(logoSvg(id, colors)));
-  const oldHome = h.ui.showHome();
+  await h.ui.showHome();
+  assert.equal(h.managementMounts[0].disposed, false);
   await h.ui.logout();
+  assert.equal(h.managementMounts[0].disposed, true);
   h.adopt(second.session);
   await h.ui.showHome();
-  const correctLogo = h.element("home-logo").innerHTML;
-  const correctJersey = h.element("home-jersey").innerHTML;
-  assert.match(correctJersey, /BETA COMETS/);
-  oldArtwork.resolve(logoSvg("foxes"));
-  await oldHome;
-  assert.equal(h.element("home-logo").innerHTML, correctLogo);
-  assert.equal(h.element("home-jersey").innerHTML, correctJersey);
-  assert.doesNotMatch(h.element("home-jersey").innerHTML, /ALPHA FOXES/);
+  assert.equal(h.managementMounts[1].gameId, "league-002");
+  assert.match(h.element("management-game").textContent, /Beta Comets/);
+  assert.doesNotMatch(h.element("management-game").textContent, /Alpha Foxes/);
 });
 
 test("delayed confirmation artwork cannot open an old student's dialog after logout", async () => {

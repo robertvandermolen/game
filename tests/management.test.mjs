@@ -1,0 +1,570 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import vm from "node:vm";
+import { athleticText, escapeText } from "../site/assets/athletic-type.js";
+import { parseManagementRoute, routeAllowed, statValue, money, heightLabel, rawPlayerValue, filterAndSortPlayers } from "../site/assets/management.js";
+
+test("management routes restore list and profile destinations, default recruit reports and allowlisted tabs", () => {
+  for (const page of ["home", "roster", "recruiting", "team-stats"]) {
+    assert.deepEqual(parseManagementRoute("#/" + page), { page, playerId: null, tab: "overview" });
+  }
+  assert.deepEqual(parseManagementRoute("#roster/player/fictional_02-A"), { page: "roster", playerId: "fictional_02-A", tab: "overview" });
+  assert.deepEqual(parseManagementRoute("#/recruiting/player/candidate-02"), { page: "recruiting", playerId: "candidate-02", tab: "scouting" });
+  for (const tab of ["overview", "statistics", "scouting", "game-log", "advanced"]) {
+    assert.deepEqual(parseManagementRoute("#/roster/player/fictional-02?tab=" + tab), { page: "roster", playerId: "fictional-02", tab });
+  }
+  assert.equal(parseManagementRoute("#/recruiting/player/candidate-02?tab=unsupported").tab, "scouting");
+  assert.equal(parseManagementRoute("#/roster/player/fictional-02?tab=unsupported").tab, "overview");
+  assert.equal(parseManagementRoute("#/roster/player/fictional-02?tab=%61dvanced").tab, "advanced");
+  assert.equal(parseManagementRoute("#/roster/player/" + "a".repeat(80)).playerId, "a".repeat(80));
+});
+
+test("unknown and malformed hashes have safe destinations and reject malformed player IDs", () => {
+  for (const hash of [null, undefined, "", "#", "#/unknown", "#/%E0%A4%A", "#/../private", "#/constructor", "#/https://example.test"]) {
+    assert.deepEqual(parseManagementRoute(hash), { page: "home", playerId: null, tab: "overview" });
+  }
+  for (const id of ["", "..", ".", "a".repeat(81), "%2e%2e", "..%2fsecret", "a%2Fb", "a%5Cb", "a b", "<script>", "José", "x.y", "a\\b"]) {
+    const route = parseManagementRoute("#/roster/player/" + id);
+    assert.equal(route.playerId, null, id);
+    assert.equal(route.page, "roster");
+  }
+  for (const page of ["home", "team-stats"]) assert.equal(parseManagementRoute("#/" + page + "/player/valid-id").playerId, null);
+  assert.equal(parseManagementRoute("#/roster/coach/valid-id").playerId, null);
+});
+
+test("extra profile path components cannot smuggle a valid ID through a traversal-shaped route", () => {
+  for (const hash of ["#/roster/player/valid-id/extra", "#/roster/player/valid-id/../../advanced", "#/recruiting/player/valid-id/%2e%2e/secret"]) {
+    assert.equal(parseManagementRoute(hash).playerId, null, hash);
+  }
+});
+
+test("every later feature is locked on direct navigation unless its own flag is literally true", () => {
+  const cases = [
+    { page: "team-stats", feature: "teamStats" },
+    { page: "game-log", feature: "gameLog" },
+    { page: "advanced", feature: "advancedAnalytics" },
+  ];
+  for (const { page, feature } of cases) {
+    const route = { page, playerId: null, tab: "overview" };
+    for (const features of [undefined, {}, { [feature]: false }, { [feature]: "true" }, { [feature]: 1 }, { traditionalScouting: true }]) assert.equal(routeAllowed(route, features), false, page);
+    assert.equal(routeAllowed(route, { [feature]: true }), true, page);
+    for (const other of cases.filter(item => item.feature !== feature)) assert.equal(routeAllowed(route, { [other.feature]: true }), false, page + " needs its own flag");
+  }
+  assert.equal(routeAllowed(parseManagementRoute("#/team-stats"), {}), false);
+  // Unsupported top-level feature URLs normalize to home, never to restricted content.
+  for (const path of ["game-log", "advanced"]) assert.equal(parseManagementRoute("#/" + path).page, "home");
+});
+
+test("roster and recruit profile tabs enforce locks independently of list navigation and other flags", () => {
+  for (const page of ["roster", "recruiting"]) {
+    assert.equal(routeAllowed(parseManagementRoute("#/" + page), {}), true);
+    for (const tab of ["overview", "statistics", "scouting"]) assert.equal(routeAllowed(parseManagementRoute("#/" + page + "/player/p-02?tab=" + tab), {}), true);
+    for (const [tab, feature] of [["game-log", "gameLog"], ["advanced", "advancedAnalytics"]]) {
+      const route = parseManagementRoute("#/" + page + "/player/p-02?tab=" + tab);
+      assert.equal(routeAllowed(route, undefined), false);
+      assert.equal(routeAllowed(route, { teamStats: true }), false);
+      assert.equal(routeAllowed(route, { [feature]: true }), true);
+      assert.equal(routeAllowed(route, { [feature]: false }), false, "disabling access relocks an existing URL");
+    }
+  }
+});
+
+const formats = [
+  ["money", 125000.4, "$125,000", "$0"],
+  ["percent", 42.56, "42.6", "0.0"],
+  ["percent1", 42.56, "42.6", "0.0"],
+  ["decimal", 14.86, "14.9", "0.0"],
+  ["average", 14.86, "14.9", "0.0"],
+  ["decimal1", 14.86, "14.9", "0.0"],
+  ["decimal2", 3.456, "3.46", "0.00"],
+  ["three-decimal", 0.2876, ".288", ".000"],
+  ["decimal3", 0.2876, ".288", ".000"],
+];
+
+test("all nine stat formats preserve numeric zero and render sport-appropriate precision", () => {
+  for (const [format, numeric, expected, zero] of formats) {
+    assert.equal(statValue({ stats: { sample: numeric } }, { key: "sample", format }), expected, format);
+    assert.equal(statValue({ stats: { sample: 0 } }, { key: "sample", format }), zero, format + " zero");
+  }
+  assert.equal(statValue({ stats: { gp: 30 } }, { key: "gp" }), "30");
+  assert.equal(statValue({ stats: { sacks: 4.5 } }, { key: "sacks" }), "4.5");
+  assert.equal(statValue({ stats: { ip: "22.1" } }, { key: "ip" }), "22.1", "baseball innings are outs notation, not a rounded decimal");
+  assert.equal(statValue({ salary: 85000, stats: {} }, { key: "salary" }), "$85,000");
+  assert.equal(statValue({ salary: 85000, stats: {} }, { key: "salary" }, "EUR"), "€85,000");
+  assert.equal(statValue({ stats: { sample: 125000 } }, { key: "sample", format: "money" }, "EUR"), "€125,000");
+  assert.equal(statValue({ age: 26, stats: {} }, { key: "age" }), "26");
+  assert.equal(statValue({ gp: 99, stats: { gp: 0 } }, { key: "gp" }), "0", "a legitimate zero stat takes precedence over a player fallback");
+});
+
+test("all nine stat formats show an em dash for absent, null or non-finite numeric observations", () => {
+  for (const [format] of formats) for (const value of [undefined, null, NaN, Infinity, -Infinity]) {
+    assert.equal(statValue({ stats: { sample: value } }, { key: "sample", format }), "—", format + " " + value);
+  }
+  assert.equal(statValue({}, { key: "sample" }), "—");
+  assert.equal(statValue({ salary: null, stats: {} }, { key: "salary" }), "—");
+});
+
+test("basketball derived figures use the same totals and leave undefined rates unreported", () => {
+  const player = { stats: { gp: 20, minutes: 627, turnovers: 43, threePm: 31, threePa: 87, ftm: 48, fta: 57 } };
+  assert.equal(statValue(player, { key: "minPerGame", format: "decimal1" }), "31.4");
+  assert.equal(statValue(player, { key: "turnoversPerGame", format: "decimal1" }), "2.1");
+  assert.equal(statValue(player, { key: "threePct", format: "percent1" }), "35.6");
+  assert.equal(statValue(player, { key: "ftPct", format: "percent1" }), "84.2");
+  const keys = ["minPerGame", "turnoversPerGame", "threePct", "ftPct"];
+  for (const key of keys) {
+    assert.equal(statValue({ stats: { gp: 0, threePa: 0, fta: 0 } }, { key, format: "decimal1" }), "—", key + " zero denominator");
+    assert.equal(statValue({ stats: { gp: 20, threePa: 10, fta: 10 } }, { key, format: "decimal1" }), "—", key + " missing numerator");
+    assert.equal(statValue({ stats: { gp: 20, minutes: null, turnovers: null, threePa: 10, threePm: null, fta: 10, ftm: null } }, { key, format: "decimal1" }), "—", key + " null numerator");
+    assert.equal(statValue({ stats: { gp: 20, minutes: 0, turnovers: 0, threePa: 10, threePm: 0, fta: 10, ftm: 0 } }, { key, format: "decimal1" }), "0.0", key + " genuine zero");
+  }
+});
+
+test("currency formatting distinguishes recruiting funds, negative previews and configurable currency", () => {
+  assert.equal(money(420000), "$420,000");
+  assert.equal(money(0), "$0");
+  assert.equal(money(null), "$0");
+  assert.equal(money(undefined), "$0");
+  assert.equal(money(-15000), "-$15,000");
+  assert.equal(money(125000.6), "$125,001");
+  assert.equal(money(2500, "EUR"), "€2,500");
+});
+
+test("player heights remain readable across sport sizes and foot boundaries", () => {
+  assert.equal(heightLabel(59), "4′ 11″");
+  assert.equal(heightLabel(60), "5′ 0″");
+  assert.equal(heightLabel(68), "5′ 8″");
+  assert.equal(heightLabel(71.5), "5′ 11.5″");
+  assert.equal(heightLabel(72), "6′ 0″");
+  assert.equal(heightLabel(84), "7′ 0″");
+});
+
+// Run the real controller with a small DOM adapter. Exposing its closures is the
+// only controller change: rendering, guards, mutation handling and event binding
+// remain the production implementation. This establishes behavior, not layout.
+const controllerSource = (await readFile(new URL("../site/assets/management.js", import.meta.url), "utf8"))
+  .replace(/^import .+;\n/gm, "")
+  .replace(/^export /gm, "")
+  .replace("return Object.freeze({ dispose, get busy() { return busy; } });", "return Object.freeze({ dispose, get busy() { return busy; }, testing: { mutate, reload, retry, blocked, openSigning } });");
+const leagueSource = await readFile(new URL("../backend/apps_script/League.gs", import.meta.url), "utf8");
+const leagueContext = vm.createContext({});
+vm.runInContext(leagueSource, leagueContext);
+const LeagueCore = leagueContext.LeagueCore;
+const clone = value => structuredClone(value);
+const fixtureOrganization = { organizationId: "org-controller-fixture", sport: "basketball", homeCity: "Fictional Grove", nickname: "Mustangs", primaryColor: "#183D82", secondaryColor: "#78C5FC", logoId: "mustangs", creationStatus: "created", createdAt: "2026-12-19T18:00:00.000Z" };
+function controllerRecord(currency = "USD", sport = "basketball") {
+  const organization = { ...fixtureOrganization, sport: sport.replace(/^(mens|womens)-/, "") };
+  const state = LeagueCore.create({ sport, organization, seed: "isolated-controller-seed-01", leagueId: "isolated-controller-league-01" });
+  const league = clone(LeagueCore.project(state, organization));
+  league.config.currency = currency;
+  league.config.currencyLabel = currency;
+  return { gameId: "league-001", version: 2, sport: organization.sport, organization, league, features: { traditionalScouting: true, teamStats: false, gameLog: false, advancedAnalytics: false } };
+}
+
+const decodeText = value => value.replace(/&(?:amp|lt|gt|quot|#39);/g, entity => ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" })[entity]);
+const voidElements = new Set(["input", "br", "hr", "img", "meta", "link"]);
+class ControllerElement {
+  constructor(document, tag = "div", attributes = {}) {
+    this.ownerDocument = document;
+    this.tagName = tag;
+    this.attributes = { ...attributes };
+    this.dataset = {};
+    for (const [key, value] of Object.entries(attributes)) if (key.startsWith("data-")) this.dataset[key.slice(5).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())] = value;
+    this.disabled = Object.hasOwn(attributes, "disabled");
+    this.children = [];
+    this.listeners = new Map();
+    this.open = false;
+    this.classList = { toggle() {} };
+  }
+  setAttribute(key, value) { this.attributes[key] = String(value); }
+  getAttribute(key) { return this.attributes[key] ?? null; }
+  set value(value) { this.currentValue = value; }
+  get value() {
+    if (this.currentValue !== undefined) return this.currentValue;
+    if (this.tagName === "select") {
+      const options = this.querySelectorAll("option");
+      return (options.find(option => Object.hasOwn(option.attributes, "selected")) || options[0])?.attributes.value || "";
+    }
+    return this.attributes.value || "";
+  }
+  addEventListener(key, callback) { this.listeners.set(key, callback); }
+  trigger(key, fields = {}) {
+    const listener = this.listeners.get(key);
+    assert.equal(typeof listener, "function", `${key} must use a real controller listener`);
+    return listener({ currentTarget: this, target: this, preventDefault() {}, stopPropagation() {}, ...fields });
+  }
+  append(...elements) { for (const element of elements) { element.parentElement = this; this.children.push(element); } }
+  remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(child => child !== this); }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  focus() { this.ownerDocument.activeElement = this; }
+  contains(element) { return this === element || this.children.some(child => typeof child !== "string" && child.contains(element)); }
+  set textContent(value) { this.children = [String(value)]; }
+  get textContent() { return this.children.map(child => typeof child === "string" ? child : child.textContent).join(""); }
+  set innerHTML(markup) {
+    this.children = [];
+    const stack = [this]; let end = 0;
+    for (const match of String(markup).matchAll(/<(\/)?([A-Za-z][\w:-]*)([^>]*)>/g)) {
+      if (match.index > end) stack.at(-1).children.push(decodeText(markup.slice(end, match.index)));
+      end = match.index + match[0].length;
+      if (match[1]) { if (stack.length > 1) stack.pop(); continue; }
+      const attributes = Object.fromEntries([...match[3].matchAll(/([\w:-]+)(?:\s*=\s*"([^"]*)")?/g)].map(attribute => [attribute[1], decodeText(attribute[2] || "")]));
+      const child = new ControllerElement(this.ownerDocument, match[2], attributes);
+      stack.at(-1).append(child);
+      if (!voidElements.has(match[2]) && !/\/\s*$/.test(match[3])) stack.push(child);
+    }
+    if (end < markup.length) stack.at(-1).children.push(decodeText(markup.slice(end)));
+  }
+  matches(selector) {
+    const tag = selector.match(/^[a-z][\w-]*/i)?.[0];
+    if (tag && tag !== this.tagName) return false;
+    const id = selector.match(/#([\w-]+)/)?.[1];
+    if (id && id !== this.attributes.id) return false;
+    for (const [, name] of selector.matchAll(/\.([\w-]+)/g)) if (!(this.attributes.class || "").split(/\s+/).includes(name)) return false;
+    for (const [, key, value] of selector.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)) if (!Object.hasOwn(this.attributes, key) || value !== undefined && this.attributes[key] !== value) return false;
+    return true;
+  }
+  querySelectorAll(selector) {
+    const selectors = selector.split(",").map(item => item.trim());
+    const found = [];
+    for (const child of this.children) if (typeof child !== "string") {
+      if (selectors.some(item => child.matches(item))) found.push(child);
+      found.push(...child.querySelectorAll(selector));
+    }
+    return found;
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  closest(selector) { return this.matches(selector) ? this : this.parentElement?.closest(selector) || null; }
+}
+
+function controllerHarness(initialRecord = controllerRecord(), width = 1280) {
+  let record = clone(initialRecord);
+  const document = { activeElement: null, createElement(tag) { return new ControllerElement(document, tag); } };
+  document.body = document.createElement("body");
+  document.body.dataset = {};
+  const root = document.createElement("div"); document.body.append(root);
+  const listeners = new Map();
+  const location = { hash: "#/recruiting", pathname: "/game/", search: "" };
+  const session = {
+    get record() { return clone(record); },
+    busy: false, hasPendingSave: false,
+    refresh: async () => { record.version++; },
+    retry: async () => { session.hasPendingSave = false; record.version++; },
+  };
+  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, esc: escapeText, athleticText,
+    window: { innerWidth: width, scrollTo() {}, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) },
+    history: { replaceState(_state, _title, url) { location.hash = url.startsWith("#") ? url : ""; } },
+    createPortraitObserver: () => () => {}, renderLogo: async () => "",
+  });
+  vm.runInContext(controllerSource + "\nglobalThis.controllerFactory = createManagement;", context);
+  const controller = context.controllerFactory({ root, session, onLogout() {} });
+  return { root, document, session, controller, location, flushHash() { listeners.get("hashchange")(); }, navigate(hash) { location.hash = hash; listeners.get("hashchange")(); } };
+}
+
+for (const failureCode of ["CONFLICT", "FINALIZED", "ALREADY_SIGNED"]) test(`${failureCode}: failed reload preserves blocking and recovery; successful reload restores controls`, async () => {
+  const env = controllerHarness();
+  const candidate = env.session.record.league.candidates.find(player => player.recruitable);
+  try {
+    await env.controller.testing.mutate(async () => { throw Object.assign(Error("Stale fixture"), { code: failureCode }); }, { type: "shortlist", playerId: candidate.id });
+    assert.equal(env.controller.testing.blocked(), true);
+    assert.ok(env.root.querySelector("[data-reload]"));
+    assert.ok(env.root.querySelectorAll("[data-shortlist]").length > 0, "the board contains actual shortlist controls");
+    assert.ok(env.root.querySelectorAll("[data-shortlist]").every(button => button.disabled));
+    let attempts = 0;
+    await env.controller.testing.mutate(async () => { attempts++; }, { type: "shortlist", playerId: candidate.id });
+    assert.equal(attempts, 0, "known stale state cannot issue another mutation");
+    env.session.refresh = async () => { throw Object.assign(Error("Offline fixture"), { code: "TRANSPORT", uncertain: true }); };
+    await env.controller.testing.reload();
+    assert.equal(env.controller.testing.blocked(), true, "failed refresh must not clear a known conflict");
+    const reload = env.root.querySelector("[data-reload]");
+    assert.ok(reload, "reload remains available after a failed refresh");
+    assert.equal(reload.disabled, false);
+    assert.ok(env.root.querySelectorAll("[data-shortlist]").every(button => button.disabled));
+    env.session.refresh = async () => {};
+    await env.controller.testing.reload();
+    assert.equal(env.controller.testing.blocked(), false);
+    assert.equal(env.root.querySelector("[data-reload]"), null);
+    assert.equal(env.root.querySelector("[data-retry]"), null);
+    assert.ok(env.root.querySelectorAll("[data-shortlist]").every(button => !button.disabled));
+    await env.controller.testing.mutate(async () => { attempts++; }, { type: "shortlist", playerId: candidate.id });
+    assert.equal(attempts, 1, "successful refresh restores normal mutation flow");
+  } finally { env.controller.dispose(); }
+});
+
+test("uncertain save remains blocked through failed retry and failed reload, then pending retry recovers", async () => {
+  const env = controllerHarness();
+  const candidate = env.session.record.league.candidates[0];
+  try {
+    await env.controller.testing.mutate(async () => { env.session.hasPendingSave = true; throw Object.assign(Error("Response lost fixture"), { code: "TRANSPORT", uncertain: true }); }, { type: "shortlist", playerId: candidate.id });
+    assert.equal(env.controller.testing.blocked(), true);
+    assert.ok(env.root.querySelector("[data-retry]"));
+    assert.ok(env.root.querySelector("[data-reload]"));
+    let retries = 0;
+    env.session.retry = async () => { retries++; throw Object.assign(Error("Still offline fixture"), { code: "TRANSPORT", uncertain: true }); };
+    await env.controller.testing.retry();
+    assert.equal(retries, 1);
+    assert.equal(env.controller.testing.blocked(), true);
+    assert.ok(env.root.querySelector("[data-retry]"));
+    env.session.refresh = async () => { throw Object.assign(Error("Read failed fixture"), { code: "TRANSPORT", uncertain: true }); };
+    await env.controller.testing.reload();
+    assert.ok(env.root.querySelector("[data-retry]"));
+    assert.ok(env.root.querySelector("[data-reload]"));
+    env.session.retry = async () => { retries++; env.session.hasPendingSave = false; };
+    await env.controller.testing.retry();
+    assert.equal(retries, 2);
+    assert.equal(env.controller.testing.blocked(), false);
+    assert.equal(env.root.querySelector("[data-retry]"), null);
+    assert.equal(env.root.querySelector("[data-reload]"), null);
+    assert.match(env.root.textContent, /Progress saved/);
+  } finally { env.controller.dispose(); }
+});
+
+test("configured EUR renders throughout home, roster, recruiting, player contract and signing confirmation", () => {
+  const record = controllerRecord("EUR");
+  const env = controllerHarness(record);
+  try {
+    for (const route of ["#/home", "#/roster", "#/recruiting", "#/roster/player/" + record.league.roster[0].id]) {
+      env.navigate(route);
+      assert.ok(env.root.textContent.includes("€"), route + " formats actual money with configured currency");
+      assert.equal(env.root.textContent.includes("$"), false, route + " does not silently use USD");
+      assert.match(env.root.textContent, /Currency: EUR/);
+    }
+    env.navigate("#/recruiting");
+    const player = record.league.candidates.find(candidate => candidate.recruitable);
+    assert.ok(player);
+    env.controller.testing.openSigning(player.id);
+    const dialog = env.document.body.querySelector("dialog");
+    assert.equal(dialog.open, true);
+    assert.ok(dialog.textContent.includes(money(player.salary, "EUR")));
+    assert.ok(dialog.textContent.includes(money(record.league.budget - player.salary, "EUR")));
+    assert.equal(dialog.textContent.includes("$"), false);
+  } finally { env.controller.dispose(); }
+});
+
+const sportVariants = ['mens-basketball', 'womens-basketball', 'mens-soccer', 'womens-soccer', 'mens-volleyball', 'womens-volleyball', 'football', 'baseball', 'softball'];
+const playerIds = players => players.map(player => player.id);
+const comparisonValue = (player, key) => {
+  if (key === 'number') return Number(player.number);
+  const value = Object.hasOwn(player.stats || {}, key) ? player.stats[key] : player[key];
+  if (key === 'ip' && typeof value === 'string') {
+    const [innings, outs] = value.split('.').map(Number);
+    return innings * 3 + outs;
+  }
+  return value;
+};
+function assertOrdered(players, key, direction, original) {
+  const originalIndex = new Map(original.map((player, index) => [player.id, index]));
+  const present = value => value != null && (typeof value !== 'number' || Number.isFinite(value));
+  let missing = false;
+  let previous;
+  for (const player of players) {
+    const value = comparisonValue(player, key);
+    if (!present(value)) { missing = true; continue; }
+    assert.equal(missing, false, key + ' keeps missing values after all observations');
+    if (previous) {
+      const prior = comparisonValue(previous, key);
+      const comparison = typeof value === 'string' ? prior.localeCompare(value, 'en', { sensitivity: 'base', numeric: true }) : prior - value;
+      assert.ok(direction === 'asc' ? comparison <= 0 : comparison >= 0, key + ' ' + direction + ' compares raw observations');
+      if (comparison === 0) assert.ok(originalIndex.get(previous.id) < originalIndex.get(player.id), 'Equal values retain their original order');
+    }
+    previous = player;
+  }
+}
+
+test('all nine sports sort every configured statistic plus numeric and text player columns in both directions', () => {
+  for (const sport of sportVariants) {
+    const league = controllerRecord('USD', sport).league;
+    for (const players of [league.roster, league.candidates]) {
+      const original = JSON.stringify(players);
+      for (const key of new Set(['name', 'position', 'number', 'age', 'salary', ...league.config.statColumns.map(column => column.key)])) {
+        for (const direction of ['asc', 'desc']) {
+          const sorted = filterAndSortPlayers(players, { sortKey: key, direction });
+          assert.notEqual(sorted, players, 'Sorting returns a new array');
+          assert.deepEqual([...playerIds(sorted)].sort(), [...playerIds(players)].sort(), sport + ' retains all players');
+          assertOrdered(sorted, key, direction, players);
+        }
+      }
+      assert.equal(JSON.stringify(players), original, sport + ' source records remain untouched');
+    }
+  }
+});
+
+test('sorting uses raw numeric values, genuine zeros, baseball outs and stable missing-value placement', () => {
+  const players = [
+    { id: 'ten', name: 'Zulu', number: '10', salary: 100000, stats: { sample: 10, ip: '22.2' } },
+    { id: 'zero', name: 'Alpha', number: '02', salary: 9000, stats: { sample: 0, ip: '9.1' } },
+    { id: 'two', name: 'Beta', number: '01', salary: 85000, stats: { sample: 2, ip: '100.0' } },
+    { id: 'same', name: 'Beta', number: '03', salary: 85000, stats: { sample: 2, ip: '22.1' } },
+    { id: 'null', name: 'Missing', number: '04', stats: { sample: null } },
+    { id: 'missing', name: 'Absent', number: '05', stats: {} },
+    { id: 'invalid', name: 'Invalid', number: '06', stats: { sample: NaN } },
+  ];
+  assert.deepEqual(playerIds(filterAndSortPlayers(players, { sortKey: 'sample' })), ['zero', 'two', 'same', 'ten', 'null', 'missing', 'invalid']);
+  assert.deepEqual(playerIds(filterAndSortPlayers(players, { sortKey: 'sample', direction: 'desc' })), ['ten', 'two', 'same', 'zero', 'null', 'missing', 'invalid']);
+  assert.deepEqual(playerIds(filterAndSortPlayers(players.slice(0, 4), { sortKey: 'salary' })), ['zero', 'two', 'same', 'ten']);
+  assert.deepEqual(playerIds(filterAndSortPlayers(players.slice(0, 4), { sortKey: 'number' })), ['two', 'zero', 'same', 'ten']);
+  assert.deepEqual(playerIds(filterAndSortPlayers(players.slice(0, 4), { sortKey: 'name' })), ['zero', 'two', 'same', 'ten']);
+  assert.deepEqual(playerIds(filterAndSortPlayers(players.slice(0, 4), { sortKey: 'ip' })), ['zero', 'same', 'ten', 'two']);
+  assert.equal(rawPlayerValue(players[0], 'ip'), 68);
+  assert.equal(rawPlayerValue(players[1], 'number'), 2);
+  assert.equal(rawPlayerValue(players[1], 'sample'), 0);
+  assert.equal(rawPlayerValue(players[0], 'shortlist', { shortlistIds: ['ten'] }), 1);
+  assert.equal(rawPlayerValue(players[1], 'shortlist', { shortlistIds: ['ten'] }), 0);
+  assert.equal(rawPlayerValue({ stats: { gp: 20, minutes: 627, threePm: 0, threePa: 10 } }, 'minPerGame'), 31.35);
+  assert.equal(rawPlayerValue({ stats: { threePm: 0, threePa: 10 } }, 'threePct'), 0);
+  assert.equal(rawPlayerValue({ stats: { threePm: 0, threePa: 0 } }, 'threePct'), null);
+});
+
+test('all nine sports combine role and shortlist filters before sorting without mutating either board', () => {
+  for (const sport of sportVariants) {
+    const league = controllerRecord('USD', sport).league;
+    const position = league.candidates[0].position;
+    const included = league.candidates.filter(player => player.position === position).slice(0, 2);
+    const shortlistIds = [...included.map(player => player.id), league.candidates.find(player => player.position !== position).id];
+    const before = JSON.stringify(league);
+    const filtered = filterAndSortPlayers(league.candidates, { position, shortlistOnly: true, shortlistIds, sortKey: 'salary', direction: 'desc' });
+    assert.equal(filtered.length, 2, sport);
+    assert.ok(filtered.every(player => player.position === position && shortlistIds.includes(player.id)));
+    assertOrdered(filtered, 'salary', 'desc', league.candidates);
+    const roster = filterAndSortPlayers(league.roster, { sortKey: 'name' });
+    assert.equal(roster.length, league.roster.length, sport + ' recruit filters cannot affect the roster helper input');
+    assert.equal(JSON.stringify(league), before);
+    assert.notEqual(filterAndSortPlayers(league.roster), league.roster, 'Even an unsorted view returns an independent array');
+  }
+});
+
+function boardRows(env) { return env.root.querySelector('tbody')?.querySelectorAll('tr') || []; }
+function boardIds(env) { return boardRows(env).map(row => row.dataset.selectPlayer); }
+function click(env, element) {
+  assert.ok(element, 'Expected an actual rendered control');
+  const previous = env.location.hash;
+  element.trigger('click');
+  if (env.location.hash !== previous) env.flushHash();
+}
+function filterPosition(env, board, position) {
+  const select = env.root.querySelector('[data-position-board="' + board + '"]');
+  assert.ok(select, board + ' exposes a position control');
+  select.value = position;
+  select.trigger('change');
+}
+function sortHeader(env, board, key) { return env.root.querySelector('[data-sort-board="' + board + '"][data-sort-key="' + key + '"]'); }
+
+for (const sport of sportVariants) test(`${sport}: real board controls preserve independent filters, sorting and selection through profile/back`, () => {
+  const record = controllerRecord('USD', sport);
+  const rosterPosition = record.league.roster.find(player => record.league.roster.filter(other => other.position === player.position).length > 1).position;
+  const recruitPosition = record.league.candidates[0].position;
+  const shortlist = record.league.candidates.filter(player => player.position === recruitPosition).slice(0, 2);
+  record.league.shortlistIds = shortlist.map(player => player.id);
+  const env = controllerHarness(record, 375);
+  try {
+    env.navigate('#/roster');
+    filterPosition(env, 'roster', rosterPosition);
+    click(env, sortHeader(env, 'roster', 'salary'));
+    assert.equal(sortHeader(env, 'roster', 'salary').parentElement.getAttribute('aria-sort'), 'ascending');
+    click(env, sortHeader(env, 'roster', 'salary'));
+    assert.equal(sortHeader(env, 'roster', 'salary').parentElement.getAttribute('aria-sort'), 'descending');
+    const rosterBefore = boardIds(env);
+    const expectedRoster = record.league.roster.filter(player => player.position === rosterPosition);
+    assert.deepEqual([...rosterBefore].sort(), playerIds(expectedRoster).sort());
+    assertOrdered(rosterBefore.map(id => record.league.roster.find(player => player.id === id)), 'salary', 'desc', record.league.roster);
+    const selectedRoster = rosterBefore.at(-1);
+    click(env, boardRows(env).find(row => row.dataset.selectPlayer === selectedRoster));
+    click(env, env.root.querySelector('[data-profile="' + selectedRoster + '"]'));
+    assert.ok(env.root.querySelector('[data-back-list]'));
+    click(env, env.root.querySelector('[data-back-list]'));
+    assert.deepEqual(boardIds(env), rosterBefore);
+    assert.equal(env.root.querySelector('[data-position-board="roster"]').value, rosterPosition);
+    assert.equal(env.root.querySelector('[data-select-player="' + selectedRoster + '"]').getAttribute('aria-selected'), 'true');
+
+    env.navigate('#/recruiting');
+    assert.equal(env.root.querySelector('[data-position-board="recruiting"]').value, '', 'Recruit board has independent filter defaults');
+    assert.equal(sortHeader(env, 'recruiting', 'salary').parentElement.getAttribute('aria-sort'), 'none');
+    filterPosition(env, 'recruiting', recruitPosition);
+    click(env, env.root.querySelector('#shortlist-filter'));
+    const mobileSort = env.root.querySelector('[data-sort-select="recruiting"]');
+    mobileSort.value = 'name';
+    mobileSort.trigger('change');
+    assert.equal(sortHeader(env, 'recruiting', 'name').parentElement.getAttribute('aria-sort'), 'ascending', 'Mobile choice synchronizes the table header');
+    const recruitsBefore = boardIds(env);
+    assert.deepEqual([...recruitsBefore].sort(), playerIds(shortlist).sort());
+    assertOrdered(recruitsBefore.map(id => record.league.candidates.find(player => player.id === id)), 'name', 'asc', record.league.candidates);
+    const selectedRecruit = recruitsBefore.at(-1);
+    click(env, boardRows(env).find(row => row.dataset.selectPlayer === selectedRecruit));
+    click(env, env.root.querySelector('[data-profile="' + selectedRecruit + '"]'));
+    click(env, env.root.querySelector('[data-back-list]'));
+    assert.deepEqual(boardIds(env), recruitsBefore);
+    assert.equal(env.root.querySelector('#shortlist-filter').getAttribute('aria-pressed'), 'true');
+    assert.equal(env.root.querySelector('[data-position-board="recruiting"]').value, recruitPosition);
+    assert.equal(env.root.querySelector('[data-sort-select="recruiting"]').value, 'name');
+    assert.equal(env.root.querySelector('[data-select-player="' + selectedRecruit + '"]').getAttribute('aria-selected'), 'true');
+    env.navigate('#/roster');
+    assert.deepEqual(boardIds(env), rosterBefore, 'Recruit controls cannot overwrite roster state');
+    assert.equal(sortHeader(env, 'roster', 'salary').parentElement.getAttribute('aria-sort'), 'descending');
+    env.navigate('#/recruiting');
+    assert.deepEqual(boardIds(env), recruitsBefore, 'Roster navigation cannot overwrite recruit state');
+  } finally { env.controller.dispose(); }
+});
+
+test('all sport board headers remain structured, keyboard-operable controls in the mobile DOM', () => {
+  for (const sport of sportVariants) {
+    const env = controllerHarness(controllerRecord('USD', sport), 375);
+    try {
+      for (const board of ['roster', 'recruiting']) {
+        env.navigate('#/' + board);
+        const headers = env.root.querySelectorAll('th');
+        assert.ok(headers.length >= 8, sport + ' ' + board);
+        for (const header of headers) {
+          assert.equal(header.getAttribute('scope'), 'col');
+          assert.equal(header.getAttribute('aria-sort'), 'none');
+          assert.notEqual(header.getAttribute('aria-hidden'), 'true');
+          const button = header.querySelector('[data-sort-key]');
+          assert.ok(button, 'Each visible column has a sort control');
+          assert.equal(button.tagName, 'button');
+          assert.equal(button.getAttribute('type'), 'button');
+          assert.ok((button.getAttribute('aria-label') || button.textContent).trim(), 'Sorting has an accessible name');
+          button.focus();
+          assert.equal(env.document.activeElement, button, 'Native button remains a keyboard focus target');
+        }
+        const table = env.root.querySelector('table');
+        assert.ok(table.getAttribute('aria-label'));
+        const scroll = table.parentElement;
+        assert.equal(scroll.getAttribute('tabindex'), '0', 'Mobile horizontal scroll can receive keyboard focus');
+        assert.ok(scroll.getAttribute('aria-label'));
+        const mobileSort = env.root.querySelector('[data-sort-select="' + board + '"]');
+        assert.ok(mobileSort, 'Mobile layout offers all columns even when CSS hides a table column');
+        assert.deepEqual(mobileSort.querySelectorAll('option').map(option => option.value), ['', ...headers.map(header => header.querySelector('[data-sort-key]').dataset.sortKey)]);
+        assert.equal(env.root.querySelector('[data-sort-direction="' + board + '"]').disabled, true, 'Direction is unavailable until a column is selected');
+      }
+    } finally { env.controller.dispose(); }
+  }
+});
+
+test('mobile sort selection, direction, table headers and original-order reset share the actual board state', () => {
+  const record = controllerRecord();
+  const env = controllerHarness(record, 375);
+  try {
+    for (const board of ['roster', 'recruiting']) {
+      env.navigate('#/' + board);
+      const original = board === 'roster' ? record.league.roster : record.league.candidates;
+      const select = env.root.querySelector('[data-sort-select="' + board + '"]');
+      select.value = 'age';
+      select.trigger('change');
+      assertOrdered(boardIds(env).map(id => original.find(player => player.id === id)), 'age', 'asc', original);
+      assert.equal(sortHeader(env, board, 'age').parentElement.getAttribute('aria-sort'), 'ascending');
+      assert.equal(env.root.querySelector('[data-sort-direction="' + board + '"]').disabled, false);
+      click(env, env.root.querySelector('[data-sort-direction="' + board + '"]'));
+      assertOrdered(boardIds(env).map(id => original.find(player => player.id === id)), 'age', 'desc', original);
+      assert.equal(sortHeader(env, board, 'age').parentElement.getAttribute('aria-sort'), 'descending');
+      assert.equal(env.root.querySelector('[data-sort-select="' + board + '"]').value, 'age');
+      click(env, sortHeader(env, board, 'age'));
+      assert.equal(sortHeader(env, board, 'age').parentElement.getAttribute('aria-sort'), 'ascending');
+      assert.match(env.root.querySelector('[data-sort-direction="' + board + '"]').textContent, /Ascending/);
+      const reset = env.root.querySelector('[data-sort-select="' + board + '"]');
+      reset.value = '';
+      reset.trigger('change');
+      assert.deepEqual(boardIds(env), playerIds(original), 'Original order restores the saved array order');
+      assert.equal(env.root.querySelector('[data-sort-direction="' + board + '"]').disabled, true);
+      assert.ok(env.root.querySelectorAll('th').every(header => header.getAttribute('aria-sort') === 'none'));
+    }
+  } finally { env.controller.dispose(); }
+});

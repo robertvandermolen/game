@@ -28,6 +28,7 @@ if not NODE and Path("/Applications/ChatGPT.app/Contents/Resources/node").is_fil
     NODE = "/Applications/ChatGPT.app/Contents/Resources/node"
 
 RUNNER = r"""
+global.LeagueCore = require(require('node:path').join(require('node:path').dirname(process.argv[1]), 'League.gs'));
 const core = require(process.argv[1]);
 const {createHash, randomUUID} = require('node:crypto');
 const {createInterface} = require('node:readline');
@@ -35,6 +36,7 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 let service;
 let rows = [];
+let features = null;
 createInterface({input: process.stdin}).on('line', (line) => {
   if (!service) {
     const config = JSON.parse(line);
@@ -49,6 +51,8 @@ createInterface({input: process.stdin}).on('line', (line) => {
       isConfigured: () => true,
       adminTokenHash: config.adminHash,
       hash,
+      readFeatureState: () => clone(features),
+      writeFeatureState: state => { features = clone(state); },
       now: () => '2026-12-19T00:00:00.000Z',
       newId: () => randomUUID(),
       lock: {tryLock: () => true, releaseLock: () => {}},
@@ -102,6 +106,14 @@ class PythonAppsScriptContractTests(unittest.TestCase):
             directory = Path(temporary) / "private"
             instructor.setup_files(directory, 3)
             config = instructor.load_config(directory)
+            with (directory / "access-codes.csv").open(newline="") as stream:
+                issued = list(csv.DictReader(stream))
+            local_code = "L" * 43
+            with (directory / "access-codes.csv").open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=instructor.UNIFIED_CODE_FIELDS)
+                writer.writeheader()
+                writer.writerow({"gameId": "league-811", "accessCode": local_code, "environment": "local-review", "gameUrl": "http://127.0.0.1:8765/game/", "sportVariant": "fresh-onboarding"})
+                writer.writerows({**row, "environment": "live", "gameUrl": instructor.LIVE_GAME_URL, "sportVariant": ""} for row in issued)
             process = subprocess.Popen(
                 [NODE, "-e", RUNNER, str(ROOT / "backend/apps_script/Core.gs")],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -117,6 +129,8 @@ class PythonAppsScriptContractTests(unittest.TestCase):
                     opener=opener,
                 )
                 messages = instructor.verify_integration(client, config, directory)
+                self.assertNotIn(local_code, json.dumps(opener.requests), "The first local-review row must never become a live verification fixture")
+                self.assertEqual([request["accessCode"] for request in opener.requests if request["action"] == "student.get"][:2], [row["accessCode"] for row in issued[:2]])
                 self.assertEqual(len(messages), 8)
                 self.assertIn("simultaneous", messages[5])
                 self.assertIn("Still required", messages[-1])
@@ -128,10 +142,18 @@ class PythonAppsScriptContractTests(unittest.TestCase):
                 result = instructor.initialize(client, config, directory)
                 self.assertEqual(result, {"created": 0, "existing": 3})
                 self.assertEqual(instructor.list_records(client, config["adminToken"]), records)
-                self.assertEqual(records[0]["saveSchemaVersion"], 2)
+                self.assertEqual(records[0]["saveSchemaVersion"], 3)
                 self.assertEqual(records[0]["stage"], "team-creation")
-                with (directory / "access-codes.csv").open(newline="") as stream:
-                    first_code = next(csv.DictReader(stream))["accessCode"]
+                flags = instructor.feature_settings(client, config["adminToken"])
+                self.assertEqual(flags["featureVersion"], 0)
+                enabled = instructor.set_feature(client, config, directory, "teamStats", True, 0)
+                self.assertTrue(enabled["features"]["teamStats"])
+                with self.assertRaises(storage_client.ApiError) as conflict:
+                    instructor.set_feature(client, config, directory, "teamStats", False, 0)
+                self.assertEqual(conflict.exception.code, "CONFLICT")
+                instructor.set_feature(client, config, directory, "teamStats", False, 1)
+                self.assertEqual(instructor.list_records(client, config["adminToken"]), records)
+                first_code = instructor.live_code_rows(directory)[0]["accessCode"]
                 created = storage_client.validate_record(client.send(storage_client.new_request(
                     "student.createTeam", accessCode=first_code, sport="football",
                     expectedVersion=records[0]["version"], branding={
@@ -141,6 +163,13 @@ class PythonAppsScriptContractTests(unittest.TestCase):
                 ))["record"])
                 self.assertEqual(created["stage"], "team-home")
                 self.assertEqual(created["organization"]["sport"], "football")
+                initialized = client.send(storage_client.new_request(
+                    "student.league.initialize", accessCode=first_code, expectedVersion=created["version"],
+                ))["record"]
+                self.assertEqual(len(initialized["league"]["candidates"]), 15)
+                created = storage_client.validate_record(initialized)
+                self.assertNotIn("league", created)
+                self.assertEqual(instructor.student_record(client, first_code), created)
                 with self.assertRaises(storage_client.ApiError) as finalized:
                     instructor.mutation(client, directory, storage_client.new_request(
                         "admin.save", adminToken=config["adminToken"], gameId="league-001",
@@ -160,7 +189,7 @@ class PythonAppsScriptContractTests(unittest.TestCase):
                 self.assertEqual(reset["record"]["teamDraft"]["homeCity"], "")
                 replayed = client.send(reset_request)
                 self.assertTrue(replayed["replayed"])
-                self.assertEqual(replayed["record"], reset["record"])
+                self.assertEqual(storage_client.validate_record(replayed["record"]), reset["record"])
                 self.assertEqual(instructor.student_record(client, first_code), reset["record"])
             finally:
                 process.stdin.close()
