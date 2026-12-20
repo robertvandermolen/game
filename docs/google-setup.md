@@ -4,7 +4,7 @@ Use your free personal Gmail account. No payment, billing account,
 service-account key, or Google credentials in GitHub are needed.
 
 **Existing installation:** the current backend has already been upgraded to
-Apps Script deployment version 6 at its existing URL, with the instructor
+Apps Script deployment version 7 at its existing URL, with the instructor
 dashboard added after a full private Games backup. Save schema remains 3;
 all three existing issued codes and records are preserved. Do not repeat setup
 or replace these codes. Private instructor documentation is maintained under
