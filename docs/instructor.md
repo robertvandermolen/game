@@ -54,8 +54,9 @@ it does not print access-code hashes or raw private state.
 
 - `version` is a game's concurrency counter. Supply its current value as
   `--expected-version`; successful changes increment it.
-- `saveSchemaVersion: 2` identifies the onboarding format. It is not the
-  expected record version. The request API remains `apiVersion: 1`.
+- `saveSchemaVersion: 3` identifies the current recruiting format, with older
+  saves accepted by additive normalization. It is not the expected record
+  version. The request API remains `apiVersion: 1`.
 
 Stages are `sport-selection`, `team-creation`, and `team-home`. Progress is
 saved on the server. Once **Create Team** is confirmed, students cannot change
@@ -102,7 +103,7 @@ The prompt hides input. The tool resolves the code through the private local
 The reset request does not contain the student code. One unique local mapping
 is required; there is deliberately no `--access-code CODE` argument.
 
-A confirmed reset clears that game's sport, draft, and created organization,
+A confirmed reset clears that game's sport, draft, created organization and recruiting league,
 returns it to `sport-selection`, and increments its version. It preserves its
 issued code, game ID, enabled flag, and unrelated server-only attributes. It
 does not reset other games or rotate credentials. The same code can start

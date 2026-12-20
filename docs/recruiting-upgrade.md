@@ -1,7 +1,8 @@
 # Recruiting upgrade, backup and rollback
 
-The first recruiting round was upgraded to Apps Script deployment version 3 on
-2026-12-19, following the procedure below. See [release verification](recruiting-release.md)
+The first recruiting round was upgraded to save schema 3 on 2026-12-19,
+following the procedure below. Apps Script deployment version 4 also moves
+all Sheet readiness checks and reads inside the script lock. See [release verification](recruiting-release.md)
 for the private backup and acceptance record. Keep the existing Sheet, access
 codes, Script Properties, deployment URL, and instructor configuration.
 

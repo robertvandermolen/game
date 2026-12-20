@@ -545,7 +545,9 @@ var SportsStorage = (function () {
       }
       requireFields(request, ['apiVersion', 'action', 'requestId'].concat(fields[request.action]));
       if (request.action === 'health') {
-        return { service: 'sports-storage', storageReady: !!dependencies.isConfigured() };
+        return locked(function () {
+          return { service: 'sports-storage', storageReady: !!dependencies.isConfigured() };
+        });
       }
       var branding = null;
       if (request.action === 'student.save' || request.action === 'admin.save' ||
@@ -571,8 +573,10 @@ var SportsStorage = (function () {
         fail('VALIDATION', 'Choose a supported feature, enabled flag, and current feature version.', false);
       }
       if (request.action.indexOf('admin.') === 0) adminAuthentication(request.adminToken);
-      requireConfigured();
       return locked(function () {
+        // Readiness can touch Sheets and prime an execution's read cache. It
+        // must share the same lock as the subsequent version read and write.
+        requireConfigured();
         var rows = repository.readAll();
         if (rows.length > MAX_GAMES) throw new Error('Stored games exceed the schema limit.');
         if (rows.some(function (row) { return constantEqual(row.codeHash, dependencies.adminTokenHash); })) {

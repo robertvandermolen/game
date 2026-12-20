@@ -449,6 +449,7 @@ function gasFixture() {
     },
     SpreadsheetApp: {
       openById(id) {
+        assert.equal(locked, true, 'Even initial SpreadsheetApp access must follow script-lock acquisition');
         assert.equal(id, 'sheet_' + 's'.repeat(30));
         if (openFailure) throw new Error('Private spreadsheet-id or owner email address');
         return spreadsheet;
@@ -457,6 +458,7 @@ function gasFixture() {
     },
     LockService: {
       getScriptLock: () => ({
+        hasLock: () => locked,
         tryLock() {
           if (locked) return false;
           locked = true;
@@ -1001,4 +1003,157 @@ test('Apps Script adapter stores instructor flags and revision in one property w
   assert.equal(f.post('student.get', { accessCode: STUDENT_A }).data.record.features.gameLog, true);
   assert.equal(f.post('admin.features.set', { ...payload, enabled: false, expectedFeatureVersion: 1 }).data.features.gameLog, false);
   assert.deepEqual(f.cells, before);
+});
+
+// Each execution receives its own Sheets read-ahead snapshot on first access.
+// A second execution can finish while the first is waiting to acquire the lock;
+// opening Sheets before that wait would permanently retain the older version.
+function cachedExecutionFixture() {
+  const initial = createdLeagueFixture();
+  const record = initializeLeague(initial);
+  const cells = [
+    ['game_id', 'access_code_hash', 'enabled', 'state_json'],
+    ...initial.db.rows.map(row => [row.gameId, row.codeHash, row.enabled, JSON.stringify(row.state)])
+  ];
+  const events = [];
+  let owner = null;
+  let writes = 0;
+  function execution(name) {
+    let snapshot = null;
+    let pending = [];
+    let beforeAcquire = null;
+    let loseConfirmation = false;
+    const lock = {
+      hasLock: () => owner === name,
+      tryLock() {
+        if (beforeAcquire) { const callback = beforeAcquire; beforeAcquire = null; callback(); }
+        if (owner !== null) return false;
+        owner = name; events.push([name, 'lock']); return true;
+      },
+      releaseLock() { assert.equal(owner, name); events.push([name, 'release']); owner = null; }
+    };
+    const sheet = {
+      getLastRow() { events.push([name, 'lastRow', owner === name]); return snapshot.length; },
+      getRange(row, column, rows, columns) {
+        return {
+          getValues() {
+            events.push([name, 'read', owner === name]);
+            return Array.from({ length: rows }, (_, r) => Array.from({ length: columns }, (_, c) => snapshot[row - 1 + r]?.[column - 1 + c] ?? ''));
+          },
+          setValues(values) {
+            assert.equal(owner, name);
+            events.push([name, 'write', row, column, rows, columns]);
+            writes++;
+            for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
+              snapshot[row - 1 + r] ||= [];
+              snapshot[row - 1 + r][column - 1 + c] = values[r][c];
+              pending.push([row - 1 + r, column - 1 + c, values[r][c]]);
+            }
+          }
+        };
+      }
+    };
+    const gas = vm.createContext({
+      PropertiesService: { getScriptProperties: () => ({ getProperties: () => ({ SPREADSHEET_ID: 'sheet_' + 's'.repeat(30), ADMIN_TOKEN_HASH: hash(ADMIN) }) }) },
+      SpreadsheetApp: {
+        openById() {
+          events.push([name, 'open', owner === name]);
+          snapshot = clone(cells);
+          return { getSheetByName: () => sheet };
+        },
+        flush() {
+          assert.equal(owner, name, 'Durable flush must precede unlock');
+          events.push([name, 'flush']);
+          for (const [row, column, value] of pending) { cells[row] ||= []; cells[row][column] = value; }
+          pending = [];
+          if (loseConfirmation) { loseConfirmation = false; throw Error('Synthetic lost flush confirmation'); }
+        }
+      },
+      LockService: { getScriptLock: () => lock },
+      CacheService: { getScriptCache: () => ({ get: () => null, put() {} }) },
+      Utilities: {
+        DigestAlgorithm: { SHA_256: 'SHA_256' }, Charset: { UTF_8: 'UTF_8' }, getUuid: () => crypto.randomUUID(),
+        computeDigest: (_, value) => Array.from(crypto.createHash('sha256').update(value, 'utf8').digest())
+      }
+    });
+    vm.runInContext(leagueSource, gas);
+    vm.runInContext(coreSource, gas);
+    vm.runInContext(adapterSource, gas);
+    const service = gas.storageService_();
+    return {
+      handle: request => clone(service.handle(request)),
+      beforeLock(callback) { beforeAcquire = callback; },
+      loseNextFlushConfirmation() { loseConfirmation = true; },
+      get opened() { return snapshot !== null; }
+    };
+  }
+  return { record, cells, events, execution, get writes() { return writes; }, holdLock() { owner = 'another execution'; } };
+}
+
+for (const type of ['shortlist', 'sign']) test(`independent cached Sheets executions serialize competing ${type} changes from one version`, () => {
+  const f = cachedExecutionFixture();
+  const candidates = f.record.league.candidates.filter(player => player.recruitable).slice(0, 2);
+  const firstRequest = request('student.league.' + type, { accessCode: STUDENT_A, expectedVersion: f.record.version, playerId: candidates[0].id, ...(type === 'shortlist' ? { selected: true } : {}) });
+  const secondRequest = request('student.league.' + type, { accessCode: STUDENT_A, expectedVersion: f.record.version, playerId: candidates[1].id, ...(type === 'shortlist' ? { selected: true } : {}) });
+  const first = f.execution('first');
+  const second = f.execution('second');
+  assert.equal(first.opened, false, 'Creating an adapter must not prime Sheets');
+  assert.equal(second.opened, false);
+  let winner;
+  second.beforeLock(() => {
+    assert.equal(second.opened, false, 'Readiness/header reads must not precede lock acquisition');
+    winner = first.handle(firstRequest);
+    assert.equal(winner.ok, true);
+  });
+  const loser = second.handle(secondRequest);
+  assert.equal(loser.ok, false);
+  assert.equal(loser.error.code, 'CONFLICT');
+  assert.equal(loser.error.retryable, false);
+  assert.equal(f.writes, 1, 'Only the winning request may write its state and receipt');
+  const saved = JSON.parse(f.cells[1][3]);
+  assert.equal(saved.version, f.record.version + 1);
+  assert.ok(saved.receipts.some(receipt => receipt.requestId === firstRequest.requestId));
+  assert.equal(saved.receipts.some(receipt => receipt.requestId === secondRequest.requestId), false);
+  if (type === 'shortlist') assert.deepEqual(saved.league.shortlistIds, [candidates[0].id]);
+  else {
+    assert.deepEqual(saved.league.signedIds, [candidates[0].id]);
+    assert.equal(winner.data.record.league.budget, f.record.league.budget - candidates[0].salary);
+  }
+  for (const [, kind, locked] of f.events) if (['open', 'lastRow', 'read'].includes(kind)) assert.equal(locked, true, 'Every Sheets access must occur under its execution lock');
+  const replay = f.execution('retry').handle(firstRequest);
+  assert.equal(replay.ok, true);
+  assert.equal(replay.data.replayed, true);
+  assert.equal(replay.data.record.version, saved.version);
+  assert.equal(f.writes, 1);
+  const writeIndex = f.events.findIndex(event => event[0] === 'first' && event[1] === 'write');
+  assert.deepEqual(f.events.slice(writeIndex, writeIndex + 3).map(event => event[1]), ['write', 'flush', 'release']);
+});
+
+test('independent execution replays a durable signing after lost flush confirmation without another charge', () => {
+  const f = cachedExecutionFixture();
+  const player = f.record.league.candidates.find(candidate => candidate.recruitable);
+  const change = request('student.league.sign', { accessCode: STUDENT_A, expectedVersion: f.record.version, playerId: player.id });
+  const first = f.execution('uncertain');
+  first.loseNextFlushConfirmation();
+  assert.equal(first.handle(change).error.code, 'UNAVAILABLE');
+  const replay = f.execution('retry').handle(change);
+  assert.equal(replay.ok, true);
+  assert.equal(replay.data.replayed, true);
+  assert.equal(replay.data.record.league.budget, f.record.league.budget - player.salary);
+  assert.equal(replay.data.record.version, f.record.version + 1);
+  assert.equal(f.writes, 1);
+});
+
+test('health checks acquire the same lock before readiness reads; busy requests never open Sheets', () => {
+  const f = cachedExecutionFixture();
+  const execution = f.execution('health');
+  assert.deepEqual(execution.handle(request('health')).data, { service: 'sports-storage', storageReady: true });
+  assert.deepEqual(f.events[0], ['health', 'lock']);
+  assert.deepEqual(f.events[1], ['health', 'open', true]);
+  assert.deepEqual(f.events.slice(-2), [['health', 'flush'], ['health', 'release']]);
+  f.holdLock();
+  const waiting = f.execution('waiting');
+  assert.equal(waiting.handle(request('health')).error.code, 'BUSY');
+  assert.equal(waiting.handle(request('student.get', { accessCode: STUDENT_A })).error.code, 'BUSY');
+  assert.equal(waiting.opened, false);
 });

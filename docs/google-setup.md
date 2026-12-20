@@ -4,18 +4,20 @@ Use your free personal Gmail account. No payment, billing account,
 service-account key, or Google credentials in GitHub are needed.
 
 **Existing installation:** the current backend has already been upgraded to
-Apps Script deployment version 2 at its existing URL, after a full private
-Games backup and schema migration. All three issued access codes and their
-record versions were preserved. Do not repeat setup or replace these codes.
+Apps Script deployment version 4 at its existing URL, after a full private
+Games backup and additive schema-3 migration. All three issued access codes
+were preserved. Do not repeat setup or replace these codes.
 Use the [instructor guide](instructor.md) for later backed-up migrations,
 private snapshots, individual resets, and retries. The steps below describe a
 new installation, not a requirement to recreate the working one.
 
-The published onboarding flow has passed the recorded Chrome persistence,
-creation, retry, and reset checks. Private backups were retained before the
-test-game resets; all three issued codes remain unchanged and ready to start
-onboarding. See [acceptance results](verification.md#onboarding-rollout-acceptance)
-for exact coverage and untested browsers/devices.
+The published recruiting flow has passed Chrome creation, persistence,
+filtering, sorting, signing, cross-session retrieval, instructor-lock and reset
+checks. The designated `league-001` and `league-002` codes are ready for fresh
+onboarding; the existing `league-003` team was preserved. See
+[release acceptance](recruiting-release.md) for coverage and remaining limits,
+and [earlier onboarding results](verification.md#onboarding-rollout-acceptance)
+for historical checks.
 
 ## 1. Generate fictional access codes locally
 

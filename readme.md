@@ -8,7 +8,7 @@ preset interviews, shortlists, affordable role-aware signings, approved
 portraits, and instructor feature locks are implemented. Roster and recruiting
 filters combine with reversible numeric/alphabetical column sorting, including
 mobile controls. Board settings survive profile/report navigation. The existing
-Apps Script deployment is version 3 at the same URL, with existing codes and
+Apps Script deployment is version 4 at the same URL, with existing codes and
 records preserved by the backed-up schema migration.
 
 Start the isolated [local recruiting review](docs/recruiting-local-review.md)

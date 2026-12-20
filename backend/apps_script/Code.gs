@@ -13,9 +13,12 @@ function hashToken_(value) {
     .join('');
 }
 
-function sheetRepository_(spreadsheetId) {
+function sheetRepository_(spreadsheetId, lock) {
   var spreadsheet;
   function book() {
+    // No Sheets call, including a header/readiness check, may precede the
+    // script lock: even an early metadata read can prime a stale read cache.
+    if (lock && !lock.hasLock()) throw new Error('Storage access requires the script lock.');
     if (!spreadsheet) spreadsheet = SpreadsheetApp.openById(spreadsheetId);
     return spreadsheet;
   }
@@ -80,7 +83,8 @@ function storageService_() {
   var properties = PropertiesService.getScriptProperties().getProperties();
   var spreadsheetId = properties.SPREADSHEET_ID;
   var adminHash = properties.ADMIN_TOKEN_HASH;
-  var repository = sheetRepository_(spreadsheetId);
+  var lock = LockService.getScriptLock();
+  var repository = sheetRepository_(spreadsheetId, lock);
   return SportsStorage.createService({
     repository: repository,
     adminTokenHash: adminHash,
@@ -99,7 +103,7 @@ function storageService_() {
       // Feature revisions and receipts share one property, outside all student data.
       PropertiesService.getScriptProperties().setProperty('RECRUITING_FEATURES_JSON', JSON.stringify(state));
     },
-    lock: LockService.getScriptLock(),
+    lock: lock,
     flush: function () { SpreadsheetApp.flush(); },
     throttle: requestThrottle_
   });
@@ -185,7 +189,7 @@ function backupAndMigrateRecruiting() {
   try {
     var spreadsheet = SpreadsheetApp.openById(properties.SPREADSHEET_ID);
     var sheet = spreadsheet.getSheetByName(STORAGE_SHEET_NAME_);
-    var repository = sheetRepository_(properties.SPREADSHEET_ID);
+    var repository = sheetRepository_(properties.SPREADSHEET_ID, lock);
     if (!repository.isReady()) throw new Error('The Games tab is missing or has different headers.');
     var suffix = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14);
     var backupName = 'Games_backup_' + suffix + '_' + Utilities.getUuid().slice(0, 8);
