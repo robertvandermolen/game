@@ -44,9 +44,12 @@ eligibility, scaling and formatting. Zero or missing opportunities produce an
 unavailable value, never infinity or an invented zero. Baseball innings use
 recorded outs, with 27-out baseball and 21-out softball ERA scaling.
 
-The frontend defaults to totals and offers statistic and denominator selection.
-Displayed rates expose their calculation and opportunity count, can be sorted,
-and use the same definition for both compared players. Previously derived
+Week 1 uses totals. Week 2 statistic and denominator selectors display adjacent
+total/opportunity and calculated-rate columns. Both columns can be sorted, and
+the rate keeps its calculation visible. Comparisons use the same definition for
+both players. Stat headings use `stat-help.js` for full names and short
+sport-aware explanations, shown in a viewport-positioned tooltip on hover,
+keyboard focus or a touch help button. Previously derived
 columns and report text are withheld until Week 2.
 
 Recruiting history reconstructs original candidates through the saved generator

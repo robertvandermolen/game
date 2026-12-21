@@ -138,3 +138,10 @@ prominent catch-up notice. If earlier work is locked, explain instructor access
 is needed and keep the later card hidden. Locked, redacted progress gets neutral
 waiting copy. This home presentation does not change independent week access,
 completed-work review or saved progress; it never infers due dates or grades.
+
+Roster stat headings provide full names and concise sport-aware definitions on
+hover, keyboard focus or the touch help control. Keep these popovers outside
+scrolling tables so descriptions remain visible. Once Week 2 is unlocked, the
+selected statistic uses adjacent total/opportunity and calculated-rate columns,
+both sortable; retain the formula and sample size. Week 1 still exposes totals
+only. Stat terminology is maintained in `site/assets/stat-help.js`.

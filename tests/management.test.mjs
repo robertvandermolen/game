@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 const Week2Core = createRequire(import.meta.url)("../backend/apps_script/Week2.gs");
+import { statHelp } from "../site/assets/stat-help.js";
 import { athleticText, escapeText } from "../site/assets/athletic-type.js";
 import { parseManagementRoute, routeAllowed, statValue, money, heightLabel, rawPlayerValue, filterAndSortPlayers, previewLineup } from "../site/assets/management.js";
 
@@ -176,8 +177,10 @@ class ControllerElement {
     this.children = [];
     this.listeners = new Map();
     this.open = false;
+    this.style = {};
     this.classList = { toggle() {} };
   }
+  getBoundingClientRect() { return { left: 100, top: 150, bottom: 190, width: 150, height: 40 }; }
   setAttribute(key, value) { this.attributes[key] = String(value); }
   getAttribute(key) { return this.attributes[key] ?? null; }
   set value(value) { this.currentValue = value; }
@@ -253,8 +256,8 @@ function controllerHarness(initialRecord = controllerRecord(), width = 1280) {
     refresh: async () => { record.version++; },
     retry: async () => { session.hasPendingSave = false; record.version++; },
   };
-  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, esc: escapeText, athleticText,
-    window: { innerWidth: width, scrollTo() {}, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) },
+  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, statHelp, setTimeout, clearTimeout, esc: escapeText, athleticText,
+    window: { innerWidth: width, innerHeight: 844, scrollTo() {}, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) },
     history: { replaceState(_state, _title, url) { location.hash = url.startsWith("#") ? url : ""; } },
     createPortraitObserver: () => () => {}, renderLogo: async () => "",
   });
@@ -642,14 +645,15 @@ for (const sport of sportVariants) test(`${sport}: Week 2 roster and lineup cont
   const record = week2Record(sport), env = controllerHarness(record, 375);
   try {
     env.navigate('#/roster');
-    assert.equal(env.root.querySelector('[data-rate-mode="roster"]').value, 'totals');
+    assert.equal(env.root.querySelector('[data-rate-mode="roster"]'), null);
+    assert.ok(env.root.querySelector('th.rate-total'));
+    assert.ok(env.root.querySelector('th.calculated-rate'));
     const position = record.league.roster[0].position;
     filterPosition(env, 'roster', position);
     const statistic = env.root.querySelector('[data-rate-statistic="roster"]');
     assert.ok(statistic);
     const allowed = record.league.rates.filter(rate => rate.positions.includes(position));
     for (const option of statistic.querySelectorAll('option')) assert.ok(allowed.some(rate => rate.statistic === option.value), sport + ' position-specific statistic');
-    const mode = env.root.querySelector('[data-rate-mode="roster"]'); mode.value = 'rates'; mode.trigger('change');
     // The fixture selector implements exact attributes, so inspect native control data.
     const buttons = env.root.querySelectorAll('[data-sort-key]');
     const rateButton = buttons.find(button => button.dataset.sortKey.startsWith('rate:'));
@@ -699,7 +703,8 @@ test('recruiting history preserves signed and unsigned categories, comparison an
     assert.match(env.root.textContent, /this does not mean you considered them/);
     assert.match(env.root.textContent, /Earlier interview activity unavailable/);
     assert.equal(env.root.querySelectorAll('.history-player').length, 2);
-    assert.equal(env.root.querySelector('[data-rate-mode="history"]').value, 'totals');
+    assert.ok(env.root.querySelector('th.rate-total'));
+    assert.ok(env.root.querySelector('th.calculated-rate'));
     const status = env.root.querySelector('[data-history-status]'); status.value = 'signed'; status.trigger('change');
     assert.equal(env.root.querySelector('.history-table').querySelectorAll('tbody')[0].querySelectorAll('tr').length, 1);
   } finally { env.controller.dispose(); }
@@ -741,5 +746,70 @@ for (const scenario of homeAssignmentCases) test('team home assignment: ' + scen
     if (scenario.card === '2') assert.match(cards[0].textContent, /3 of 3 starting decisions completed/);
     assert.ok(env.root.querySelector('[data-route="roster"]'), 'basic roster remains available');
     assert.deepEqual(env.session.record, before, 'home rendering preserves saved progress and permissions');
+  } finally { env.controller.dispose(); }
+});
+
+test('stat details: GP help works on hover, keyboard focus and tap without sorting or changing progress', () => {
+  const record = controllerRecord(), before = clone(record), env = controllerHarness(record, 375);
+  try {
+    env.navigate('#/roster');
+    const header = sortHeader(env, 'roster', 'gp');
+    const info = header.parentElement.querySelector('[data-stat-info]');
+    const tooltip = env.root.querySelector('#stat-tooltip');
+    const initialOrder = boardIds(env);
+    assert.equal(header.getAttribute('aria-describedby'), 'stat-tooltip');
+    assert.ok(info.getAttribute('aria-label').includes('Games played'));
+    assert.equal(tooltip.getAttribute('role'), 'tooltip');
+    header.trigger('mouseenter');
+    assert.equal(tooltip.hidden, false);
+    assert.match(tooltip.textContent, /Games played/);
+    assert.ok(tooltip.querySelector('span').textContent.length > 15);
+    assert.equal(tooltip.parentElement, env.root.querySelector('.management-shell'), 'tooltip lives outside the scrolling table');
+    assert.ok(parseFloat(tooltip.style.left) >= 12);
+    assert.ok(parseFloat(tooltip.style.top) >= 12);
+    header.trigger('keydown', { key: 'Escape' });
+    assert.equal(tooltip.hidden, true);
+    header.trigger('focus');
+    assert.equal(tooltip.hidden, false);
+    info.trigger('click');
+    info.trigger('mouseleave');
+    assert.equal(tooltip.hidden, false, 'tap pins the description');
+    info.trigger('click');
+    assert.equal(tooltip.hidden, true, 'second tap closes it');
+    assert.deepEqual(boardIds(env), initialOrder, 'help does not sort players');
+    assert.equal(header.parentElement.getAttribute('aria-sort'), 'none');
+    assert.equal(env.root.querySelector('th.calculated-rate'), null, 'Week 1 exposes no calculated column');
+    assert.deepEqual(env.session.record, before);
+  } finally { env.controller.dispose(); }
+});
+
+test('stat details: selected total and calculated rate stay adjacent and sort separately with visible opportunities', () => {
+  const record = week2Record(), env = controllerHarness(record, 375);
+  try {
+    env.navigate('#/roster');
+    const statistic = env.root.querySelector('[data-rate-statistic="roster"]');
+    statistic.value = 'Points'; statistic.trigger('change');
+    const denominator = env.root.querySelector('[data-rate-denominator="roster"]');
+    denominator.value = 'points:minutes'; denominator.trigger('change');
+    const headers = env.root.querySelectorAll('th');
+    const total = sortHeader(env, 'roster', 'total:points:minutes');
+    let rate = sortHeader(env, 'roster', 'rate:points:minutes');
+    assert.equal(headers.indexOf(rate.parentElement), headers.indexOf(total.parentElement) + 1);
+    assert.equal(env.root.querySelector('[data-rate-mode="roster"]'), null);
+    assert.match(total.textContent, /Points total/); assert.match(rate.textContent, /Points.*minute/);
+    const player = record.league.roster[0], observation = player.rateValues['points:minutes'];
+    const row = env.root.querySelector('[data-select-player="' + player.id + '"]');
+    assert.match(row.querySelector('.rate-total').textContent, new RegExp('Out of ' + observation.denominator));
+    assert.ok(row.querySelector('.rate-total').textContent.startsWith(String(observation.numerator)));
+    assert.ok(row.querySelector('.calculated-rate').textContent.includes(observation.display));
+    assert.ok(row.querySelector('.calculated-rate').textContent.includes(observation.formula));
+    total.trigger('click');
+    assert.equal(sortHeader(env, 'roster', 'total:points:minutes').parentElement.getAttribute('aria-sort'), 'ascending');
+    rate = sortHeader(env, 'roster', 'rate:points:minutes');
+    rate.trigger('click');
+    assert.equal(sortHeader(env, 'roster', 'rate:points:minutes').parentElement.getAttribute('aria-sort'), 'ascending');
+    assertOrdered(boardIds(env).map(id => record.league.roster.find(item => item.id === id)), 'rate:points:minutes', 'asc', record.league.roster);
+    assert.ok(env.root.querySelector('[data-sort-select="roster"]').querySelectorAll('option').some(option => option.value === 'total:points:minutes'));
+    assert.ok(env.root.querySelector('[data-sort-select="roster"]').querySelectorAll('option').some(option => option.value === 'rate:points:minutes'));
   } finally { env.controller.dispose(); }
 });

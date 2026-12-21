@@ -3,6 +3,8 @@ import { renderLogo } from "./branding.js?v=20261221-week2";
 import { createPortraitObserver } from "./player-portraits.js?v=20261221-week2";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 
+import { statHelp } from "./stat-help.js?v=20261221-stat-details";
+
 const LOCK_COPY = "Unlocks later in the semester";
 const ARROW = '<svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 10h19m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 const LOCK = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M5 10V6a5 5 0 0 1 10 0v4M4 10h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M10 14v4" stroke="currentColor" stroke-width="2.4"/></svg>';
@@ -146,7 +148,8 @@ export function createManagement({ root, session, onLogout }) {
   let signingSummary = null;
   let focusToRestore = null;
   const interviews = new Map();
-  const rateState = { roster: { statistic: "", rateId: "", mode: "totals" }, recruiting: { statistic: "", rateId: "", mode: "totals" }, history: { statistic: "", rateId: "", mode: "totals" } };
+  const rateState = { roster: { statistic: "", rateId: "" }, recruiting: { statistic: "", rateId: "" }, history: { statistic: "", rateId: "" } };
+  let statHelpAnchor = null, statHelpPinned = false, statHelpCloseTimer;
   const comparisons = { roster: [null, null], history: [null, null] };
   let historyStatus = "";
   let lineupDraft = null;
@@ -241,8 +244,10 @@ export function createManagement({ root, session, onLogout }) {
     const active = current.sortKey === column.key;
     const direction = active ? current.direction === "asc" ? "ascending" : "descending" : "none";
     const nextDirection = active && current.direction === "asc" ? "descending" : "ascending";
-    return '<th scope="col" class="' + (column.className || "") + '" aria-sort="' + direction + '"><button type="button" class="column-sort' + (active ? " is-sorted" : "") + '" data-sort-board="' + board + '" data-sort-key="' + esc(column.key) + '" data-focus-key="sort-' + board + '-' + esc(column.key) + '" aria-label="Sort by ' + esc(column.sortLabel || column.label) + ', ' + nextDirection + '">' +
-      (column.compact ? '<span aria-hidden="true">★</span><span class="sr-only">Shortlist</span>' : esc(column.label)) + '<span class="sort-indicator" aria-hidden="true">' + (active && current.direction === "desc" ? "↓" : "↑") + '</span></button></th>';
+    const help = statHelp(column, league().sportKey, league().rates || []);
+    const helpAttributes = help ? ' data-stat-help data-stat-name="' + esc(help.name) + '" data-stat-description="' + esc(help.description) + '" aria-describedby="stat-tooltip"' : '';
+    return '<th scope="col" class="' + (column.className || "") + ' stat-heading" aria-sort="' + direction + '"><button type="button" class="column-sort' + (active ? " is-sorted" : "") + '" data-sort-board="' + board + '" data-sort-key="' + esc(column.key) + '" data-focus-key="sort-' + board + '-' + esc(column.key) + '" aria-label="Sort by ' + esc(help?.name || column.sortLabel || column.label) + ', ' + nextDirection + '"' + helpAttributes + '>' +
+      (column.compact ? '<span aria-hidden="true">★</span><span class="sr-only">Shortlist</span>' : esc(column.label)) + '<span class="sort-indicator" aria-hidden="true">' + (active && current.direction === "desc" ? "↓" : "↑") + '</span></button>' + (help ? '<button type="button" class="stat-info" data-stat-info' + helpAttributes + ' data-focus-key="stat-help-' + board + '-' + esc(column.key) + '" aria-label="About ' + esc(help.name) + '">?</button>' : '') + '</th>';
   }
 
   function mobileSortControls(recruiting) {
@@ -362,19 +367,21 @@ export function createManagement({ root, session, onLogout }) {
     const position = boardState[board]?.position;
     const rates = (league().rates || []).filter(rate => (!position || rate.positions.includes(position)) && players.some(player => Object.hasOwn(player.rateValues || {}, rate.id)));
     const statistics = [...new Set(rates.map(rate => rate.statistic))];
-    return '<div class="rate-controls"><label>Statistic<select data-rate-statistic="' + board + '" data-focus-key="rate-statistic-' + board + '">' + statistics.map(stat => '<option value="' + esc(stat) + '"' + (current.statistic === stat ? ' selected' : '') + '>' + esc(stat) + '</option>').join('') + '</select></label><label>Denominator<select data-rate-denominator="' + board + '" data-focus-key="rate-denominator-' + board + '">' + rates.filter(rate => rate.statistic === current.statistic).map(rate => '<option value="' + esc(rate.id) + '"' + (chosen.id === rate.id ? ' selected' : '') + '>' + esc(rate.denominatorLabel) + '</option>').join('') + '</select></label><label>Display<select data-rate-mode="' + board + '" data-focus-key="rate-mode-' + board + '"><option value="totals"' + (current.mode === 'totals' ? ' selected' : '') + '>Totals</option><option value="rates"' + (current.mode === 'rates' ? ' selected' : '') + '>Rates</option></select></label></div>';
+    return '<div class="rate-controls"><label>Statistic<select data-rate-statistic="' + board + '" data-focus-key="rate-statistic-' + board + '">' + statistics.map(stat => '<option value="' + esc(stat) + '"' + (current.statistic === stat ? ' selected' : '') + '>' + esc(stat) + '</option>').join('') + '</select></label><label>Denominator<select data-rate-denominator="' + board + '" data-focus-key="rate-denominator-' + board + '">' + rates.filter(rate => rate.statistic === current.statistic).map(rate => '<option value="' + esc(rate.id) + '"' + (chosen.id === rate.id ? ' selected' : '') + '>' + esc(rate.denominatorLabel) + '</option>').join('') + '</select></label></div>';
   }
 
   function rateColumns(board) {
     if (!features().statisticalRates) return [];
     const rate = selectedRate(board);
-    return rate ? [{ key: (rateState[board].mode === 'totals' ? 'total:' : 'rate:') + rate.id, rateId: rate.id, mode: rateState[board].mode,
-      className: "rate-cell", label: rateState[board].mode === 'totals' ? rate.statistic + ' total' : rate.label }] : [];
+    return rate ? [
+      { key: 'total:' + rate.id, rateId: rate.id, mode: 'totals', className: 'rate-cell rate-total', label: statHelp({ key: 'total:' + rate.id, rateId: rate.id, mode: 'totals' }, league().sportKey, league().rates)?.name || rate.statistic + ' total' },
+      { key: 'rate:' + rate.id, rateId: rate.id, mode: 'rates', className: 'rate-cell calculated-rate', label: rate.label },
+    ] : [];
   }
 
   function statCell(player, column) {
     const observation = column.rateId ? player.rateValues?.[column.rateId] : null;
-    return esc(statValue(player, column, league().config.currency)) + (observation ? '<small class="rate-calculation">' + esc(column.mode === 'totals' ? 'Opportunities: ' + (observation.denominator ?? 'Unavailable') : observation.formula) + '</small>' : '');
+    return esc(statValue(player, column, league().config.currency)) + (observation ? '<small class="rate-calculation">' + esc(column.mode === 'totals' ? 'Out of ' + (observation.denominator ?? 'Unavailable') : observation.formula) + '</small>' : '');
   }
 
   function comparisonPanel(players, context) {
@@ -486,7 +493,9 @@ export function createManagement({ root, session, onLogout }) {
       const player = source.find((item) => item.id === route.playerId);
       content = player ? profile(player, route.page === "recruiting") : '<main class="management-main"><section class="management-panel"><h2>PLAYER NO LONGER IN THIS VIEW</h2><p>The saved roster or recruiting board changed.</p><button type="button" class="management-secondary" data-route="' + route.page + '">Back to ' + (route.page === "roster" ? "roster" : "recruiting") + '</button></section></main>';
     } else content = route.page === "roster" ? roster() : route.page === "recruiting" ? recruiting() : route.page === "team-stats" ? teamStats() : route.page === "recruiting-history" ? recruitingHistory() : route.page === "lineup" ? lineup() : home();
-    root.innerHTML = '<div class="management-shell">' + (ownedProfile ? "" : navigation() + banner()) + feedback() + content + footer() + '</div>';
+    clearTimeout(statHelpCloseTimer);
+    statHelpAnchor = null; statHelpPinned = false;
+    root.innerHTML = '<div class="management-shell">' + (ownedProfile ? "" : navigation() + banner()) + feedback() + content + footer() + '<div id="stat-tooltip" class="stat-tooltip" role="tooltip" hidden></div></div>';
     bind();
     observer = createPortraitObserver(root, (element) => {
       const player = [...(state?.roster || []), ...(state?.candidates || []), ...(state?.recruitingHistory || []).map(entry => entry.player)].find((item) => item.id === element.dataset.playerId);
@@ -517,7 +526,55 @@ export function createManagement({ root, session, onLogout }) {
     else location.hash = next;
   }
 
+  function hideStatHelp() {
+    clearTimeout(statHelpCloseTimer);
+    const tooltip = root.querySelector('#stat-tooltip');
+    if (tooltip) tooltip.hidden = true;
+    statHelpAnchor = null; statHelpPinned = false;
+  }
+
+  function showStatHelp(trigger, pinned = false) {
+    clearTimeout(statHelpCloseTimer);
+    if (disposed) return;
+    const tooltip = root.querySelector('#stat-tooltip');
+    if (!tooltip) return;
+    if (!pinned && statHelpPinned && statHelpAnchor === trigger) return;
+    statHelpAnchor = trigger; statHelpPinned = pinned;
+    tooltip.innerHTML = '<strong>' + esc(trigger.dataset.statName) + '</strong><span>' + esc(trigger.dataset.statDescription) + '</span>';
+    tooltip.hidden = false;
+    const anchor = trigger.getBoundingClientRect(), box = tooltip.getBoundingClientRect();
+    const viewportWidth = window.innerWidth, viewportHeight = window.innerHeight;
+    tooltip.style.left = Math.max(12, Math.min(anchor.left + anchor.width / 2 - box.width / 2, viewportWidth - box.width - 12)) + 'px';
+    const top = anchor.top - box.height - 10;
+    tooltip.style.top = Math.max(12, Math.min(top >= 12 ? top : anchor.bottom + 10, viewportHeight - box.height - 12)) + 'px';
+  }
+
+  function leaveStatHelp(event) {
+    if (statHelpPinned) return;
+    const next = event.relatedTarget, tooltip = root.querySelector('#stat-tooltip');
+    if (next && (tooltip?.contains(next) || statHelpAnchor?.closest('.stat-heading')?.contains(next))) return;
+    clearTimeout(statHelpCloseTimer);
+    statHelpCloseTimer = setTimeout(hideStatHelp, 150);
+  }
+
+  function outsideStatHelp(event) {
+    if (statHelpAnchor && !statHelpAnchor.closest('.stat-heading')?.contains(event.target) && !root.querySelector('#stat-tooltip')?.contains(event.target)) hideStatHelp();
+  }
+
   function bind() {
+    root.querySelectorAll('[data-stat-help]').forEach(trigger => {
+      trigger.addEventListener('mouseenter', () => showStatHelp(trigger));
+      trigger.addEventListener('focus', () => showStatHelp(trigger));
+      trigger.addEventListener('mouseleave', leaveStatHelp);
+      trigger.addEventListener('blur', leaveStatHelp);
+      trigger.addEventListener('keydown', event => { if (event.key === 'Escape') { hideStatHelp(); event.preventDefault(); } });
+    });
+    root.querySelectorAll('[data-stat-info]').forEach(button => button.addEventListener('click', () => {
+      if (statHelpPinned && statHelpAnchor === button) hideStatHelp();
+      else showStatHelp(button, true);
+    }));
+    root.querySelector('#stat-tooltip')?.addEventListener('mouseenter', () => clearTimeout(statHelpCloseTimer));
+    root.querySelector('#stat-tooltip')?.addEventListener('mouseleave', leaveStatHelp);
     root.querySelectorAll("[data-route]").forEach((button) => button.addEventListener("click", () => navigate(button.dataset.route)));
     root.querySelectorAll("[data-logout]").forEach((button) => button.addEventListener("click", () => {
       if (!busy) { dispose(); onLogout(); }
@@ -570,10 +627,10 @@ export function createManagement({ root, session, onLogout }) {
       current.direction = current.direction === "asc" ? "desc" : "asc";
       render();
     }));
-    root.querySelectorAll("[data-rate-statistic], [data-rate-denominator], [data-rate-mode]").forEach(select => select.addEventListener("change", () => {
-      const board = select.dataset.rateStatistic || select.dataset.rateDenominator || select.dataset.rateMode;
+    root.querySelectorAll("[data-rate-statistic], [data-rate-denominator]").forEach(select => select.addEventListener("change", () => {
+      const board = select.dataset.rateStatistic || select.dataset.rateDenominator;
       const current = rateState[board];
-      const field = select.dataset.rateStatistic ? "statistic" : select.dataset.rateDenominator ? "rateId" : "mode";
+      const field = select.dataset.rateStatistic ? "statistic" : "rateId";
       current[field] = select.value;
       if (boardState[board].sortKey?.startsWith("rate:") || boardState[board].sortKey?.startsWith("total:")) boardState[board].sortKey = null;
       render();
@@ -709,12 +766,19 @@ export function createManagement({ root, session, onLogout }) {
 
   function dispose() {
     if (disposed) return;
+    hideStatHelp();
     disposed = true; revision += 1; observer?.(); dialog.close(); dialog.remove();
     window.removeEventListener("hashchange", onHashChange);
+    window.removeEventListener('resize', hideStatHelp);
+    window.removeEventListener('scroll', hideStatHelp, true);
+    window.removeEventListener('pointerdown', outsideStatHelp);
     history.replaceState(null, "", location.pathname + location.search);
   }
 
   window.addEventListener("hashchange", onHashChange);
+  window.addEventListener('resize', hideStatHelp);
+  window.addEventListener('scroll', hideStatHelp, true);
+  window.addEventListener('pointerdown', outsideStatHelp);
   render({ top: true });
   if (!league()) void initialize();
   return Object.freeze({ dispose, get busy() { return busy; } });
