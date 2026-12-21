@@ -516,3 +516,120 @@ test('interview selections send a versioned mutation and a locked week clears th
   assert.equal(requests.at(-1).action, 'student.league.interview');
   assert.equal(requests.at(-1).expectedVersion, saved.version);
 });
+
+
+const progressWeeks = enabled => Object.fromEntries(Array.from({ length: 16 }, (_, index) => ['week' + (index + 1), enabled.includes(index + 1)]));
+function progressionFixture({ unlocked = [1, 2], available = [1], completed = [], currentWeek = 'week1', behind = true } = {}) {
+  return { unlockedWeeks: progressWeeks(unlocked), availableWeeks: progressWeeks(available), completedWeeks: progressWeeks(completed), currentWeek, behind };
+}
+
+test('sequential progression projection retains only bounded weekly readiness metadata and supports legacy records', () => {
+  const incoming = weeklyRecord('basketball', false);
+  incoming.weeks.week2 = true;
+  incoming.progression = progressionFixture();
+  incoming.progression.serverSecret = 'private-progression';
+  incoming.progression.unlockedWeeks.serverSecret = 'private-unlock';
+  incoming.progression.availableWeeks.week17 = true;
+  incoming.progression.completedWeeks.teacherOnly = true;
+  const before = structuredClone(incoming), projected = validateRecord(incoming);
+  assert.deepEqual(projected.progression, progressionFixture());
+  assert.equal(projected.weeks.week2, true, 'instructor unlock remains distinct from available student work');
+  assert.equal(projected.progression.availableWeeks.week2, false);
+  assert.equal(projected.features.startingLineup, false);
+  assert.deepEqual(Object.keys(projected.progression.unlockedWeeks), Array.from({ length: 16 }, (_, index) => 'week' + (index + 1)));
+  assert.equal(JSON.stringify(projected).includes('private-'), false);
+  assert.deepEqual(incoming, before, 'validation must not change the server response');
+  const later = { ...incoming, progression: progressionFixture({ unlocked: [1, 2, 16], available: [16], completed: Array.from({ length: 15 }, (_, index) => index + 1), currentWeek: 'week16', behind: false }) };
+  assert.equal(validateRecord(later).progression.currentWeek, 'week16', 'future implemented weeks use the same bounded contract');
+  later.progression.currentWeek = null;
+  assert.equal(validateRecord(later).progression.currentWeek, null);
+  assert.equal(Object.hasOwn(validateRecord(fixture()), 'progression'), false);
+});
+
+test('sequential progression rejects malformed metadata rather than confirming a save', () => {
+  const baseline = weeklyRecord('basketball', false); baseline.progression = progressionFixture();
+  for (const change of [
+    value => { value.progression = null; },
+    value => { value.progression = []; },
+    value => { delete value.progression.unlockedWeeks; },
+    value => { value.progression.availableWeeks = []; },
+    value => { value.progression.completedWeeks = null; },
+    value => { delete value.progression.unlockedWeeks.week16; },
+    value => { value.progression.availableWeeks.week2 = 'false'; },
+    value => { value.progression.completedWeeks.week1 = 1; },
+    value => { value.progression.currentWeek = 'week0'; },
+    value => { value.progression.currentWeek = 'week17'; },
+    value => { value.progression.currentWeek = 'week1<script>'; },
+    value => { value.progression.currentWeek = new String('week1'); },
+    value => { delete value.progression.currentWeek; },
+    value => { value.progression.behind = 'true'; },
+    value => { delete value.progression.behind; },
+  ]) {
+    const input = structuredClone(baseline); change(input);
+    assert.throws(() => validateRecord(input), { code: 'TRANSPORT', uncertain: true });
+  }
+});
+
+function sequentialSigningRecords() {
+  const before = recruitingRecord('basketball', 6), org = before.organization;
+  let state = League.create({ sport: 'basketball', organization: org, seed: 'synthetic-private-seed-independent', leagueId: 'synthetic-league-id' });
+  let league = League.project(state, org);
+  while (league.totalSpots - league.roster.length > 1) {
+    const player = league.candidates.find(item => item.recruitable);
+    state = League.apply(state, org, { type: 'sign', playerId: player.id });
+    league = League.project(state, org);
+  }
+  const finalPlayer = league.candidates.find(item => item.recruitable);
+  const finished = League.apply(state, org, { type: 'sign', playerId: finalPlayer.id });
+  const publicLeague = (saved, open) => {
+    const result = Week2.gateLeague(League.project(saved, org), open);
+    result.opponents = result.opponents.map(({ id, roster, lastSeasonRecord, name, homeCity, nickname, logoId, primaryColor, secondaryColor }) => ({ id, team: { name, homeCity, nickname, logoId, primaryColor, secondaryColor }, lastSeasonRecord, rosterCount: roster.length }));
+    if (open && result.complete) { result.candidates = []; result.shortlistIds = []; delete result.recruitingHistory; }
+    return result;
+  };
+  const features = open => ({ traditionalScouting: true, recruiting: true, recruitingHistory: true, statisticalRates: open, playerComparisons: open, startingLineup: open, teamStats: false, advancedAnalytics: false, gameLog: false });
+  Object.assign(before, { league: publicLeague(state, false), weeks: progressWeeks([1, 2]), features: features(false), progression: progressionFixture() });
+  const after = { ...before, version: 7, league: publicLeague(finished, true), features: features(true), progression: progressionFixture({ available: [1, 2], completed: [1], currentWeek: 'week2', behind: false }) };
+  const relocked = { ...after, league: publicLeague(finished, false), weeks: progressWeeks([1]), features: features(false), progression: progressionFixture({ unlocked: [1], available: [1], completed: [1], currentWeek: 'week2', behind: false }) };
+  return { before, after, relocked, finalPlayer };
+}
+
+test('sequential progression adopts readiness after the final recruiting save and refreshed instructor locks', async () => {
+  const { before, after, relocked, finalPlayer } = sequentialSigningRecords();
+  let current = before, writes = 0; const requests = [];
+  const session = createSession({
+    makeRequest: (action, fields) => ({ action, requestId: 'sequential-fixture-' + requests.length, ...fields }),
+    send: async request => {
+      requests.push(structuredClone(request));
+      if (request.action === 'student.league.sign') { writes++; current = after; }
+      return { record: current };
+    },
+  });
+  await session.login(code);
+  assert.equal(session.record.progression.currentWeek, 'week1');
+  assert.equal(session.record.progression.behind, true);
+  assert.equal(session.record.weeks.week2, true);
+  assert.equal(session.record.features.startingLineup, false);
+  assert.deepEqual(session.record.league.rates, []);
+  await session.sign(finalPlayer.id);
+  assert.equal(session.record.version, 7);
+  assert.equal(session.record.league.complete, true);
+  assert.equal(session.record.progression.completedWeeks.week1, true);
+  assert.equal(session.record.progression.currentWeek, 'week2');
+  assert.equal(session.record.progression.behind, false);
+  assert.equal(session.record.features.startingLineup, true);
+  assert.ok(session.record.league.rates.length > 0);
+  current = relocked;
+  await session.refresh();
+  assert.equal(session.record.features.startingLineup, false);
+  assert.equal(session.record.progression.availableWeeks.week2, false);
+  assert.equal(session.record.progression.completedWeeks.week1, true, 'relocking never removes completion');
+  assert.deepEqual(session.record.league.rates, []);
+  current = after;
+  await session.refresh();
+  assert.equal(session.record.features.startingLineup, true);
+  assert.equal(session.record.progression.availableWeeks.week2, true);
+  assert.equal(writes, 1);
+  assert.deepEqual(requests.map(request => request.action), ['student.login', 'student.league.sign', 'student.get', 'student.get']);
+  assert.equal(requests[1].expectedVersion, 6);
+});

@@ -6,8 +6,9 @@ restricted Google Sheet. There is no alternative playable environment.
 
 ## Access
 
-Weekly availability is independent: Week 1 controls recruiting and its history;
-Week 2 controls statistical rates, comparisons and starting lineups. Class
+Instructor unlock settings remain independent: Week 1 controls recruiting and
+its history; Week 2 controls statistical rates, comparisons and starting lineups.
+Student availability is sequential and requires every earlier week’s completion. Class
 settings share the existing feature revision and durable receipt mechanism.
 League overrides require the account and game revisions. Existing recruiting
 permissions map to Week 1 without rewriting saved games. Week 2 defaults locked;
@@ -27,8 +28,8 @@ requires saved lineup confirmation. Later unlocked work stays off home until
 earlier work is complete. A prominent catch-up notice appears when an unfinished
 earlier week trails a later unlock; locked earlier work directs the student to
 the instructor. Locked/redacted completion uses neutral waiting copy. The
-read-only instructor preview follows the same home presentation. Weekly access
-and navigation continue to use the independent backend permissions.
+read-only instructor preview follows the same home presentation. Navigation and data access use the student’s prerequisite-gated backend
+permissions.
 
 A completed recruiting roster combined with effective Week 2 access closes
 student Recruiting and Recruiting History. Their menu entries and roster
@@ -38,6 +39,21 @@ signing mutations are refused. Weekly settings and saved history are unchanged.
 Owned-roster reports and Week 2 lineup activity remain available. Authorized
 instructor inspection uses the retained recruiting history; View as Student
 applies the same closure as the student interface.
+
+The backend week registry defines implemented features and completion handlers
+for the 16-week chain. Week 1 completes when its roster is full; Week 2 requires
+saved lineup confirmation. Unimplemented weeks and unregistered future feature
+flags remain unavailable, including legacy preview toggles. Class settings and
+individual overrides are retained. Student reads/saves use gated feature flags;
+locked rates, derived report figures, comparisons and lineup data are withheld.
+
+Records add an allowlisted `progression` projection: `unlockedWeeks`,
+`availableWeeks`, `completedWeeks`, `currentWeek` and `behind`. The original
+`weeks` field retains configured access, while `features` reports tools the
+student can currently use. A pure compact completion helper avoids regenerating
+player data merely to report readiness. Legacy out-of-order decisions stay
+private and intact until the prerequisites are met. Instructor inspection may
+review saved progress; View as Student applies the same restrictions as the game.
 
 ## Domain and persistence
 

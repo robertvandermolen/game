@@ -617,12 +617,20 @@ var LeagueCore = (function () {
     }
     return validate(next, organization);
   }
+  // Completion is read from compact decisions after normalizeState/validate.
+  // Do not regenerate player records just to report course progress.
+  function completion(state) {
+    if (!object(state) || !CONFIGS[state.sportKey] || !Array.isArray(state.signedIds)) fail('VALIDATION', 'The saved league is invalid.');
+    return { week1: state.signedIds.length === configFor(state).needs.length,
+      week2: !!(state.week2 && state.week2.confirmed === true) };
+  }
+
   function week2Rules() {
     if (typeof Week2Core !== 'undefined') return Week2Core;
     if (typeof require === 'function') return require('./Week2.gs');
     fail('VALIDATION', 'Week 2 rules are unavailable.');
   }
 
-  return { create: create, validate: validate, project: project, apply: apply, sportKeyFor: sportKeyFor };
+  return { create: create, validate: validate, project: project, apply: apply, completion: completion, sportKeyFor: sportKeyFor };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = LeagueCore;

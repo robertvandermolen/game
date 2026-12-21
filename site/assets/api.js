@@ -55,6 +55,22 @@ function object(value) { if (!value || typeof value !== "object" || Array.isArra
 function text(value, max = 2000) { if (typeof value !== "string" || value.length > max) projectionError(); return value; }
 function number(value, integer = false) { if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || (integer && !Number.isSafeInteger(value))) projectionError(); return value; }
 function list(value, max, map) { if (!Array.isArray(value) || value.length > max) projectionError(); return value.map(map); }
+function weekProjection(value) {
+  object(value);
+  const result = {};
+  for (let week = 1; week <= 16; week++) {
+    const key = "week" + week;
+    if (typeof value[key] !== "boolean") projectionError();
+    result[key] = value[key];
+  }
+  return result;
+}
+function progressionProjection(value) {
+  object(value);
+  if (!(value.currentWeek === null || typeof value.currentWeek === "string" && /^week(?:[1-9]|1[0-6])$/.test(value.currentWeek)) || typeof value.behind !== "boolean") projectionError();
+  return { unlockedWeeks: weekProjection(value.unlockedWeeks), availableWeeks: weekProjection(value.availableWeeks),
+    completedWeeks: weekProjection(value.completedWeeks), currentWeek: value.currentWeek, behind: value.behind };
+}
 function seasonRecord(value, withLabel = false) {
   object(value);
   const result = { wins: number(value.wins, true), losses: number(value.losses, true) };
@@ -237,16 +253,10 @@ export function validateRecord(record) {
   const league = record.league == null ? null : validateLeague(record.league);
   const expectedSportKeys = { basketball: ["womens-basketball", "mens-basketball"], soccer: ["womens-soccer", "mens-soccer"], volleyball: ["womens-volleyball", "mens-volleyball"] }[record.sport] || [record.sport];
   if (league && !expectedSportKeys.includes(league.sportKey)) projectionError();
-  const weeks = {};
-  if (record.weeks !== undefined) {
-    object(record.weeks);
-    for (let week = 1; week <= 16; week++) {
-      if (typeof record.weeks["week" + week] !== "boolean") projectionError();
-      weeks["week" + week] = record.weeks["week" + week];
-    }
-  }
+  const weeks = record.weeks === undefined ? null : weekProjection(record.weeks);
   return {
     ...(record.weeks === undefined ? {} : { weeks }),
+    ...(record.progression === undefined ? {} : { progression: progressionProjection(record.progression) }),
     gameId: record.gameId,
     sport: record.sport,
     version: record.version,

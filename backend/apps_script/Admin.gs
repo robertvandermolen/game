@@ -15,6 +15,10 @@ var AdminCore = (function () {
       description: index === 0 ? 'Recruiting, scouting, interviews, shortlists, signings and recruiting history.' : index === 1 ? 'Statistical rates, player comparisons and three starting lineup decisions.' : 'Reserved for a future course release.',
       features: index === 0 ? ['recruiting', 'recruitingHistory'] : index === 1 ? ['statisticalRates', 'playerComparisons', 'startingLineup'] : [], implemented: index < 2 };
   });
+  function weekCatalog() {
+    var rules = SportsStorage.weekRules();
+    return WEEKS.map(function (week, index) { return Object.assign({}, week, { implemented: rules[index].implemented, features: rules[index].features.slice() }); });
+  }
   var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed'];
   var OPERATIONS = ['disable', 'reactivate', 'archive', 'restore', 'reset', 'regenerate', 'set-code', 'delete'];
   var FIELDS = {
@@ -66,7 +70,7 @@ var AdminCore = (function () {
           typeof account.legacyHistory !== 'boolean' || !(account.enabledBeforeArchive === null || typeof account.enabledBeforeArchive === 'boolean') ||
           !Array.isArray(account.activityReceipts) || account.activityReceipts.length > MAX_RECEIPTS || account.activityReceipts.some(function (id) { return !UUID.test(id); }) ||
           ['createdAt', 'firstLoginAt', 'lastLoginAt', 'lastActivityAt', 'archivedAt'].some(function (key) { return account[key] !== null && !timestamp(account[key]); }) ||
-          Object.keys(account.weekOverrides).some(function (key) { return !WEEKS.some(function (week) { return week.key === key && week.implemented; }) || typeof account.weekOverrides[key] !== 'boolean'; }) ||
+          Object.keys(account.weekOverrides).some(function (key) { return !weekCatalog().some(function (week) { return week.key === key && week.implemented; }) || typeof account.weekOverrides[key] !== 'boolean'; }) ||
           Object.keys(account.featureOverrides).some(function (key) { return !FEATURES.some(function (feature) { return feature.key === key; }) || typeof account.featureOverrides[key] !== 'boolean'; })) error('UNAVAILABLE', 'Stored account metadata is invalid.');
       meta.accounts[row.gameId] = account;
       if (meta.usedGameIds.indexOf(row.gameId) === -1) meta.usedGameIds.push(row.gameId);
@@ -159,6 +163,8 @@ var AdminCore = (function () {
       var state = deps.normalizeState(row.state), account = meta.accounts[row.gameId];
       var org = state.organization;
       var savedLineup = state.league && state.league.week2;
+      var configuredFlags = effectiveFeatures(meta, row.gameId, features);
+      var progression = SportsStorage.progressionForState(state, configuredFlags);
       return { gameId: row.gameId, accountVersion: account.accountVersion, recordVersion: state.version,
         status: account.archivedAt ? 'archived' : row.enabled ? 'active' : 'disabled', enabled: row.enabled,
         createdAt: account.createdAt, firstLoginAt: account.firstLoginAt, lastLoginAt: account.lastLoginAt, loginCount: account.loginCount,
@@ -168,7 +174,8 @@ var AdminCore = (function () {
         recruitingComplete: !!(state.league && projectedRecord(row, meta, features).league.complete),
         teamCreated: !!org,
         lineupProgress: savedLineup ? (savedLineup.decisions || []).length : 0, lineupConfirmed: !!(savedLineup && savedLineup.confirmed),
-        weekOverrides: clone(account.weekOverrides), effectiveWeeks: SportsStorage.weeksForFeatures(effectiveFeatures(meta, row.gameId, features)),
+        weekOverrides: clone(account.weekOverrides), effectiveWeeks: progression.unlockedWeeks,
+        availableWeeks: progression.availableWeeks, progression: progression,
         featureOverrides: clone(account.featureOverrides), effectiveFeatures: effectiveFeatures(meta, row.gameId, features) };
     }
     function progressProjection(row, record) {
@@ -337,7 +344,7 @@ var AdminCore = (function () {
       if (action === 'admin.dashboard.overview') {
         var all = accountList(rows, meta, features), summary = { total: all.length, active: 0, disabled: 0, archived: 0, neverLoggedIn: 0, unknownLoginHistory: 0, teamsCreated: 0, recruitingComplete: 0 };
         all.forEach(function (account) { summary[account.status]++; if (account.historicalLoginStatus === 'unknown' && account.loginCount === 0) summary.unknownLoginHistory++; else if (account.loginCount === 0) summary.neverLoggedIn++; if (account.stage === 'team-home') summary.teamsCreated++; if (account.recruitingComplete) summary.recruitingComplete++; });
-        return { summary: summary, weeks: weekFlags(features), weekCatalog: clone(WEEKS), accounts: all.slice(0, 50), recentActivity: meta.audit.slice(-20).reverse(), features: features.features, featureVersion: features.featureVersion, batches: clone(meta.batches), adminVersion: meta.version, historyAvailableFrom: meta.trackingSince, activityRetentionLimit: MAX_AUDIT };
+        return { summary: summary, weeks: weekFlags(features), weekCatalog: weekCatalog(), accounts: all.slice(0, 50), recentActivity: meta.audit.slice(-20).reverse(), features: features.features, featureVersion: features.featureVersion, batches: clone(meta.batches), adminVersion: meta.version, historyAvailableFrom: meta.trackingSince, activityRetentionLimit: MAX_AUDIT };
       }
       if (action === 'admin.accounts.list') { var list = page(filteredAccounts(rows, meta, features, request), request, 50); return { accounts: list.items, nextCursor: list.nextCursor, total: list.total, adminVersion: meta.version }; }
       if (action === 'admin.accounts.detail') {
@@ -351,7 +358,7 @@ var AdminCore = (function () {
           instructorOnly: { available: false, note: 'Hidden teaching attributes and future simulation mechanics have not been implemented.' }, readOnly: true, adminVersion: meta.version };
       }
       if (action === 'admin.activity.list') { var events = page(eventList(meta, request), request, 200); return { activity: events.items, nextCursor: events.nextCursor, total: events.total, historyAvailableFrom: meta.trackingSince, activityDroppedBefore: meta.activityDroppedBefore || null, activityRetentionLimit: MAX_AUDIT }; }
-      if (action === 'admin.controls.get') return { features: features.features, weeks: weekFlags(features), weekCatalog: clone(WEEKS), featureVersion: features.featureVersion, accounts: accountList(rows, meta, features).slice(0, 50), nextCursor: rows.length > 50 ? '50' : null, total: rows.length, catalog: clone(FEATURES), adminVersion: meta.version };
+      if (action === 'admin.controls.get') return { features: features.features, weeks: weekFlags(features), weekCatalog: weekCatalog(), featureVersion: features.featureVersion, accounts: accountList(rows, meta, features).slice(0, 50), nextCursor: rows.length > 50 ? '50' : null, total: rows.length, catalog: clone(FEATURES), adminVersion: meta.version };
       if (action === 'admin.batches.list') return { batches: clone(meta.batches), adminVersion: meta.version };
       if (action === 'admin.backups.list') { var backups = page(deps.listBackups ? deps.listBackups().map(backupProjection) : [], request, 50); return { backups: backups.items, nextCursor: backups.nextCursor, total: backups.total, adminVersion: meta.version }; }
       if (action === 'admin.backups.download') { if (typeof request.backupId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(request.backupId)) fail('VALIDATION', 'Select a valid private backup.'); return { snapshot: deps.downloadBackup(request.backupId) }; }
@@ -413,7 +420,7 @@ var AdminCore = (function () {
         result.affectedIds = [renamed.gameId];
       } else if (action === 'admin.controls.set') {
         var weekly = request.week !== undefined;
-        if (weekly ? request.feature !== undefined || !WEEKS.some(function (week) { return week.key === request.week && week.implemented; }) : !FEATURES.some(function (feature) { return feature.key === request.feature; })) fail('VALIDATION', 'Choose an implemented week or supported feature.');
+        if (weekly ? request.feature !== undefined || !weekCatalog().some(function (week) { return week.key === request.week && week.implemented; }) : !FEATURES.some(function (feature) { return feature.key === request.feature; })) fail('VALIDATION', 'Choose an implemented week or supported feature.');
         if (!(typeof request.enabled === 'boolean' || request.enabled === null)) fail('VALIDATION', 'Choose a supported access setting.');
         if (request.targets !== undefined) {
           targets(request, rows, meta).forEach(function (row) {
@@ -466,6 +473,6 @@ var AdminCore = (function () {
     } };
   }
   return { createService: createService, normalizeMeta: normalizeMeta, effectiveFeatures: effectiveFeatures, recordStudentEvent: recordStudentEvent,
-    fields: clone(FIELDS), features: clone(FEATURES), weeks: clone(WEEKS), maxAccounts: MAX_ACCOUNTS, maxBatch: MAX_BATCH, maxTargets: MAX_TARGETS, auditRetention: MAX_AUDIT };
+    fields: clone(FIELDS), features: clone(FEATURES), get weeks() { return weekCatalog(); }, maxAccounts: MAX_ACCOUNTS, maxBatch: MAX_BATCH, maxTargets: MAX_TARGETS, auditRetention: MAX_AUDIT };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = AdminCore;

@@ -136,7 +136,10 @@ test('student access resolves exactly one own record and does not expose storage
     gameId: 'league-001', sport: null, version: 0, updatedAt: '2026-12-19T18:00:00.000Z',
     saveSchemaVersion: 3, stage: 'sport-selection', teamDraft: DEFAULT_DRAFT, organization: null, league: null,
     features: { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false },
-    weeks: Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i === 0]))
+    weeks: Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i === 0])),
+    progression: { unlockedWeeks: Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i === 0])),
+      availableWeeks: Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i === 0])),
+      completedWeeks: Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), false])), currentWeek: 'week1', behind: false }
   });
   const serialized = JSON.stringify(result);
   for (const forbidden of ['league-002', 'codeHash', 'receipts', hash(STUDENT_A), 'serverOnly']) {
@@ -178,7 +181,7 @@ test('admin list and updates use separate permission and compact public identity
   f.initialize();
   const list = f.send('admin.list', { adminToken: ADMIN });
   assert.equal(list.data.records.length, 2);
-  assert.deepEqual(Object.keys(list.data.records[0]), ['gameId', 'sport', 'version', 'updatedAt', 'saveSchemaVersion', 'stage', 'teamDraft', 'organization', 'features', 'weeks']);
+  assert.deepEqual(Object.keys(list.data.records[0]), ['gameId', 'sport', 'version', 'updatedAt', 'saveSchemaVersion', 'stage', 'teamDraft', 'organization', 'features', 'weeks', 'progression']);
   const update = f.send('admin.save', {
     adminToken: ADMIN, gameId: 'league-001', sport: 'volleyball', expectedVersion: 0
   });
@@ -980,7 +983,8 @@ test('instructor feature revisions are isolated from all student records and pro
   assert.equal(f.db.featureWrites, 1);
   assert.equal(f.send('admin.features.set', payload).error.code, 'CONFLICT');
   assert.equal(f.send('admin.features.set', { ...payload, feature: 'traditionalScouting' }).error.code, 'VALIDATION');
-  assert.equal(f.send('student.get', { accessCode: STUDENT_A }).data.record.features.advancedAnalytics, true);
+  assert.equal(f.send('student.get', { accessCode: STUDENT_A }).data.record.features.advancedAnalytics, false, 'unregistered future mechanics stay hidden');
+  assert.equal(f.send('admin.features.get', { adminToken: ADMIN }).data.features.advancedAnalytics, true, 'configured setting is preserved');
   assert.deepEqual(f.db.rows, before);
   assert.equal(f.send('admin.features.set', { ...payload, enabled: false, expectedFeatureVersion: 1 }).data.featureVersion, 2);
   assert.equal(f.send('student.get', { accessCode: STUDENT_A }).data.record.features.advancedAnalytics, false);
@@ -1020,7 +1024,8 @@ test('Apps Script adapter stores instructor flags and revision in one property w
   assert.deepEqual(f.cells, before);
   assert.equal(f.post('admin.features.set', payload, id).data.replayed, true);
   assert.equal(JSON.parse(f.scriptProperties.RECRUITING_FEATURES_JSON).receipts.length, 1);
-  assert.equal(f.post('student.get', { accessCode: STUDENT_A }).data.record.features.gameLog, true);
+  assert.equal(f.post('student.get', { accessCode: STUDENT_A }).data.record.features.gameLog, false);
+  assert.equal(f.post('admin.features.get', { adminToken: ADMIN }).data.features.gameLog, true);
   assert.equal(f.post('admin.features.set', { ...payload, enabled: false, expectedFeatureVersion: 1 }).data.features.gameLog, false);
   assert.deepEqual(f.cells, before);
 });
@@ -1200,9 +1205,15 @@ test('team creation and basic roster remain available while recruiting is backen
 });
 
 test('lineup saves survive lost confirmations, logout and login; week locks hide rates and preserve decisions', () => {
-  const f = createdLeagueFixture(); initializeLeague(f);
+  const f = createdLeagueFixture();
+  let record = initializeLeague(f);
+  while (!record.league.complete) {
+    const candidate = record.league.candidates.find(player => player.recruitable);
+    const result = f.send('student.league.sign', { accessCode: STUDENT_A, expectedVersion: record.version, playerId: candidate.id });
+    assert.equal(result.ok, true); record = result.data.record;
+  }
   f.db.featureState = { featureVersion: 0, features: { traditionalScouting: true, recruiting: true }, weeks: { week1: true, week2: true }, receipts: [] };
-  let record = f.send('student.get', { accessCode: STUDENT_A }).data.record;
+  record = f.send('student.get', { accessCode: STUDENT_A }).data.record;
   const decisions = [];
   for (const slot of record.league.lineupConfig.slots) {
     const eligible = record.league.roster.filter(player => slot.positions.includes(player.position));
@@ -1256,7 +1267,8 @@ test('recruiting closes after completed Week 1 with Week 2 open, preserves repla
   assert.equal(record.league.candidates.length, 15, 'unfinished recruiting remains available after Week 2 opens');
   assert.equal(record.league.recruitingHistory.length, 15);
   const initialPlayer = record.league.roster[0];
-  const initialReport = clone(initialPlayer.report), initialStats = clone(initialPlayer.stats);
+  const originalPlayer = context.LeagueCore.project(f.db.rows[0].state.league, f.db.rows[0].state.organization).roster.find(player => player.id === initialPlayer.id);
+  const initialReport = clone(originalPlayer.report), initialStats = clone(originalPlayer.stats);
   let finalFields, finalId;
   while (!record.league.complete) {
     const candidate = record.league.candidates.find(player => player.recruitable);
@@ -1323,4 +1335,67 @@ test('recruiting closure follows effective Week 2 access without altering comple
   assert.deepEqual(reopened.league.recruitingHistory, record.league.recruitingHistory);
   assert.deepEqual(reopened.features, originalFlags);
   assert.deepEqual(f.db.rows, saved); assert.equal(f.db.writes, writes);
+});
+
+test('sequential progression compact completion agrees with full rosters for all nine sport variants', () => {
+  const sports = ['mens-basketball', 'womens-basketball', 'mens-soccer', 'womens-soccer', 'mens-volleyball', 'womens-volleyball', 'football', 'baseball', 'softball'];
+  for (const sport of sports) {
+    const f = createdLeagueFixture(sport);
+    let record = initializeLeague(f);
+    while (true) {
+      const row = f.db.rows[0], before = clone(row.state.league);
+      const completion = clone(context.LeagueCore.completion(row.state.league));
+      assert.equal(completion.week1, record.league.complete, sport);
+      assert.equal(completion.week2, false);
+      assert.deepEqual(row.state.league, before, 'completion never changes saved decisions');
+      if (record.league.complete) break;
+      const candidate = record.league.candidates.find(player => player.recruitable);
+      const result = f.send('student.league.sign', { accessCode: STUDENT_A, expectedVersion: record.version, playerId: candidate.id });
+      assert.equal(result.ok, true, JSON.stringify(result)); record = result.data.record;
+    }
+  }
+});
+
+test('sequential progression enforces every earlier completion in a sixteen-week chain and keeps future mechanics closed', () => {
+  const keys = Array.from({ length: 16 }, (_, i) => 'week' + (i + 1));
+  const unlocked = Object.fromEntries(keys.map(key => [key, true]));
+  const facts = { week1: true, week2: false };
+  const futureRules = keys.map((key, i) => ({ key, implemented: i < 3 }));
+  let progress = clone(Storage.resolveWeekAccess(unlocked, facts, futureRules));
+  assert.equal(progress.availableWeeks.week1, true); assert.equal(progress.availableWeeks.week2, true);
+  assert.equal(progress.availableWeeks.week3, false, 'unfinished Week 2 blocks a future implemented Week 3');
+  assert.equal(progress.currentWeek, 'week2'); assert.equal(progress.behind, true);
+  facts.week2 = true;
+  progress = clone(Storage.resolveWeekAccess(unlocked, facts, futureRules));
+  assert.equal(progress.availableWeeks.week3, true); assert.equal(progress.currentWeek, 'week3');
+  progress = clone(Storage.resolveWeekAccess(unlocked, facts));
+  for (const key of keys.slice(2)) assert.equal(progress.availableWeeks[key], false, 'unimplemented mechanics remain unavailable');
+  assert.equal(progress.currentWeek, null);
+  facts.week1 = false;
+  progress = clone(Storage.resolveWeekAccess(unlocked, facts, futureRules));
+  assert.equal(progress.completedWeeks.week2, true, 'recorded legacy completion is preserved');
+  assert.equal(progress.availableWeeks.week2, false); assert.equal(progress.availableWeeks.week3, false);
+});
+
+test('sequential progression withholds Week 2 rates, formulas and lineup saves until recruiting is complete without rewriting settings', () => {
+  const f = createdLeagueFixture('baseball'); initializeLeague(f);
+  f.db.featureState = { featureVersion: 0, features: { traditionalScouting: true, recruiting: true, teamStats: true, advancedAnalytics: true, gameLog: true }, weeks: { week1: true, week2: true }, receipts: [] };
+  const rows = clone(f.db.rows), settings = clone(f.db.featureState), writes = f.db.writes;
+  const record = f.send('student.get', { accessCode: STUDENT_A }).data.record;
+  assert.equal(record.weeks.week2, true); assert.equal(record.progression.unlockedWeeks.week2, true);
+  assert.equal(record.progression.availableWeeks.week2, false); assert.equal(record.progression.completedWeeks.week1, false);
+  assert.equal(record.progression.currentWeek, 'week1'); assert.equal(record.progression.behind, true);
+  for (const key of ['statisticalRates', 'playerComparisons', 'startingLineup', 'teamStats', 'advancedAnalytics', 'gameLog']) assert.equal(record.features[key], false);
+  assert.equal(record.features.recruiting, true); assert.equal(record.league.candidates.length, 15);
+  assert.deepEqual(record.league.rates, []); assert.equal(record.league.lineupConfig, null); assert.equal(record.league.lineup, null);
+  for (const player of [...record.league.roster, ...record.league.candidates]) {
+    assert.equal(player.rateValues, undefined);
+    for (const key of ['avg', 'obp', 'slg', 'era']) assert.equal(player.stats[key], undefined);
+    assert.equal(JSON.stringify(player.report).includes(' ERA '), false);
+  }
+  const rejected = f.send('student.league.lineup', { accessCode: STUDENT_A, expectedVersion: record.version, decisions: [], confirmed: false });
+  assert.equal(rejected.error.code, 'FEATURE_LOCKED');
+  assert.deepEqual(f.db.rows, rows); assert.deepEqual(f.db.featureState, settings); assert.equal(f.db.writes, writes);
+  const compact = f.send('admin.list', { adminToken: ADMIN }).data.records[0];
+  assert.deepEqual(compact.progression, record.progression); assert.equal(compact.league, undefined);
 });

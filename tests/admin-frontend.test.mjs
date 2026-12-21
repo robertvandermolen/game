@@ -19,7 +19,7 @@ test("teacher dialogs send chosen creation and code replacement with exact revis
   const calls = [], dialogs = [], fields = new Map();
   const fakeDialog = { querySelector(selector) { if (!fields.has(selector)) fields.set(selector, { addEventListener() {} }); return fields.get(selector); } };
   const fixtureAccount = { gameId: "league-001", accountVersion: 8, recordVersion: 42 };
-  const context = vm.createContext({ SPORT_IDS, sportLabel, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, ADMIN_URL, accountTargets, chosenAccessCodes, fakeDialog, dialogs, calls, fixtureAccount });
+  const context = vm.createContext({ featuresForProgress, SPORT_IDS, sportLabel, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, ADMIN_URL, accountTargets, chosenAccessCodes, fakeDialog, dialogs, calls, fixtureAccount });
   vm.runInContext(source.slice(0, bootstrap) + '\ndialogForm=(...args)=>{dialogs.push(args);return fakeDialog;};session={call:async(action,fields)=>{calls.push({action,fields});return {};}};loadSection=async()=>{};accounts=[fixtureAccount];adminVersion=7;globalThis.createFixture=()=>createAccounts();globalThis.changeFixture=()=>changeAccessCode(fixtureAccount.gameId);', context);
   context.createFixture();
   const create = dialogs[0], chosen = new Map([["codeMode", "chosen"], ["accessCodes", "Fixture-Alpha2027\nFixture-Beta2027"], ["batchId", ""]]);
@@ -38,7 +38,7 @@ test("teacher dialogs send chosen creation and code replacement with exact revis
 import { SPORT_IDS, sportLabel } from "../site/assets/catalog.js";
 import { escapeText } from "../site/assets/athletic-type.js";
 import { createAssetLoader, renderLogo } from "../site/assets/branding.js";
-import { statValue, money, heightLabel, filterAndSortPlayers } from "../site/assets/management.js";
+import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "../site/assets/management.js";
 
 const failure = code => Object.assign(Error("Isolated fixture " + code), { code });
 const token = "S".repeat(43);
@@ -227,7 +227,7 @@ test("Google state mismatch, rejected redirects and canceled login never produce
 });
 
 test("student preview honors stage and locks, excludes instructor metadata and never mutates the actual league", async () => {
-  const leagueContext = vm.createContext({});
+  const leagueContext = vm.createContext({ featuresForProgress,});
   vm.runInContext(await readFile(new URL("../backend/apps_script/League.gs", import.meta.url), "utf8"), leagueContext);
   const org = { sport: "basketball", homeCity: "Fixture City", nickname: "Foxes", primaryColor: "#183D82", secondaryColor: "#78C5FC", logoId: "foxes" };
   const state = leagueContext.LeagueCore.create({ sport: "basketball", organization: org, seed: "isolated-readonly-fixture", leagueId: "isolated-readonly-league" });
@@ -238,7 +238,7 @@ test("student preview honors stage and locks, excludes instructor metadata and n
   const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
   const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
   assert.ok(bootstrap > 0);
-  const context = vm.createContext({ SPORT_IDS, sportLabel, document: { getElementById: () => root, activeElement: null, querySelectorAll: () => [] }, esc: escapeText, statValue, money, heightLabel, filterAndSortPlayers, localDate, accountTargets, filteredAccounts, ADMIN_URL, ADMIN_TIME_ZONE: "America/Indiana/Indianapolis", Date, Intl, URL, setTimeout: () => 1, clearTimeout() {}, createPortraitObserver: () => () => {}, createAssetLoader, renderLogo: async () => "", fixtureRecord: record, fixtureAccount: account, calls });
+  const context = vm.createContext({ featuresForProgress, SPORT_IDS, sportLabel, document: { getElementById: () => root, activeElement: null, querySelectorAll: () => [] }, esc: escapeText, statValue, money, heightLabel, filterAndSortPlayers, localDate, accountTargets, filteredAccounts, ADMIN_URL, ADMIN_TIME_ZONE: "America/Indiana/Indianapolis", Date, Intl, URL, setTimeout: () => 1, clearTimeout() {}, createPortraitObserver: () => () => {}, createAssetLoader, renderLogo: async () => "", fixtureRecord: record, fixtureAccount: account, calls });
   vm.runInContext(source.slice(0, bootstrap) + '\nsession={authenticated:true,expiresAt:Date.now()+45000,hasPending:false,call:(...args)=>calls.push(args)};detail={account:fixtureAccount,record:fixtureRecord,activity:[{message:"PRIVATE-AUDIT-FIXTURE"}],decisionHistory:{signedPlayerIds:[],shortlistedPlayerIds:[]},instructorOnly:{available:false,note:"PRIVATE-TEACHING-FIXTURE"}};accounts=[fixtureAccount];section="account";preview=true;globalThis.showFixture=(tab,id=null,playerTab="overview")=>{detailTab=tab;playerId=id;previewPlayerTab=playerTab;render();};globalThis.replaceFixtureRecord=next=>{detail.record=next;};globalThis.inspectFixture=tab=>{preview=false;detailTab=tab;playerId=null;render();};', context);
   for (const tab of ["overview", "roster", "recruiting", "decisions", "instructor"]) {
     context.showFixture(tab);
@@ -287,7 +287,7 @@ test("dashboard distinguishes unknown legacy login history and account table ren
   };
   const trackedSince = "2027-01-02T15:00:00.000Z";
   const account = { gameId: "league-001", accountVersion: 0, recordVersion: 2, teamName: "Fixture City Mustangs", sport: "basketball", status: "active", stage: "team-home", createdAt: null, firstLoginAt: null, lastLoginAt: null, loginCount: 0, organization: { homeCity: "Fixture City", nickname: "Mustangs", logoId: "mustangs", primaryColor: "#123456", secondaryColor: "#ABCDEF" } };
-  const context = vm.createContext({ SPORT_IDS, sportLabel, document: { getElementById: () => root, activeElement: null, querySelectorAll: () => [] }, esc: escapeText, localDate, filteredAccounts, accountTargets, statValue, money, heightLabel, filterAndSortPlayers, ADMIN_URL, ADMIN_TIME_ZONE: "America/Indiana/Indianapolis", URL, Intl, Date, createAssetLoader, renderLogo, setTimeout: () => 1, clearTimeout() {}, createPortraitObserver: () => () => {},
+  const context = vm.createContext({ featuresForProgress, SPORT_IDS, sportLabel, document: { getElementById: () => root, activeElement: null, querySelectorAll: () => [] }, esc: escapeText, localDate, filteredAccounts, accountTargets, statValue, money, heightLabel, filterAndSortPlayers, ADMIN_URL, ADMIN_TIME_ZONE: "America/Indiana/Indianapolis", URL, Intl, Date, createAssetLoader, renderLogo, setTimeout: () => 1, clearTimeout() {}, createPortraitObserver: () => () => {},
     fetch: async (url, options) => { requests.push({ url: String(url), options }); return { ok: true, text: async () => approvedLogo }; }, fixtureAccount: account, trackedSince });
   vm.runInContext(source.slice(0, bootstrap) + '\nsession={authenticated:true,expiresAt:Date.now()+45000,hasPending:false};accounts=[fixtureAccount];overview={summary:{total:3,active:3,disabled:0,neverLoggedIn:0,unknownLoginHistory:3,teamsCreated:1,recruitingComplete:0},historyAvailableFrom:trackedSince};section="dashboard";render();globalThis.showAccountsFixture=()=>{section="accounts";render();};globalThis.showAccountFixture=()=>{section="account";detail={account:fixtureAccount,record:{organization:fixtureAccount.organization},activity:[]};detailTab="overview";render();};', context);
   assert.match(markup, /<dt>Never logged in<\/dt><dd>0<\/dd>/);
@@ -318,7 +318,7 @@ async function cachedDashboardFixture() {
   let clock = Date.parse("2027-01-01T12:00:00Z"), handler = async () => ({ accounts: [{ gameId: "league-001", accountVersion: 2, recordVersion: 3 }], adminVersion: 1 });
   class FixtureDate extends Date { static now() { return clock; } }
   const calls = [], renders = [];
-  const context = vm.createContext({ SPORT_IDS, sportLabel, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, ADMIN_URL, accountTargets, Date: FixtureDate, calls, renders,
+  const context = vm.createContext({ featuresForProgress, SPORT_IDS, sportLabel, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, ADMIN_URL, accountTargets, Date: FixtureDate, calls, renders,
     respond: async (action, fields) => { calls.push({ action, fields }); return handler(action, fields); } });
   vm.runInContext(source.slice(0, bootstrap) + '\nsession={authenticated:true,hasPending:false,call:respond};render=()=>renders.push({section,busy,ids:accounts.map(account=>account.gameId),loading:pendingReads.has(readKey())});globalThis.loadFixture=(next,force=false)=>loadSection(next,{force});globalThis.writeFixture=()=>adminCall("admin.accounts.rename",{target:{gameId:"league-001",expectedVersion:2,expectedRecordVersion:3},homeCity:"Fixture City",nickname:"Foxes"});globalThis.cacheSize=()=>readCache.size;', context);
   return { context, calls, renders, advance(ms) { clock += ms; }, respondWith(fn) { handler = fn; } };
@@ -388,7 +388,7 @@ test("team-name dialog sends both revisions and never offers renaming before tea
   const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
   const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
   const dialogs = [], calls = [], fixtureAccount = { gameId: "league-001", accountVersion: 8, recordVersion: 42, organization: { homeCity: "Fixture City", nickname: "Foxes" } };
-  const context = vm.createContext({ SPORT_IDS, sportLabel, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, accountTargets, ADMIN_URL, calls, dialogs, fixtureAccount });
+  const context = vm.createContext({ featuresForProgress, SPORT_IDS, sportLabel, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, accountTargets, ADMIN_URL, calls, dialogs, fixtureAccount });
   vm.runInContext(source.slice(0, bootstrap) + '\nsession={hasPending:false,call:async(action,fields)=>{calls.push({action,fields});return {};}};accounts=[fixtureAccount];section="accounts";dialogForm=(...args)=>dialogs.push(args);loadSection=async()=>{};globalThis.renameFixture=()=>editTeamName("league-001");globalThis.uncreatedFixture=()=>{accounts=[{gameId:"league-001"}];editTeamName("league-001");};', context);
   context.renameFixture();
   assert.equal(dialogs.length, 1); assert.match(dialogs[0][1], /Home city/); assert.match(dialogs[0][1], /Team nickname/);
@@ -401,7 +401,7 @@ test("team-name dialog sends both revisions and never offers renaming before tea
 test("weekly controls show independent class defaults, descriptions and preserved league overrides", async () => {
   const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
   const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
-  const context = vm.createContext({ SPORT_IDS, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText });
+  const context = vm.createContext({ featuresForProgress, SPORT_IDS, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText });
   vm.runInContext(source.slice(0, bootstrap) + '\nsession={hasPending:false};controls={weeks:{week1:false,week2:true}};accounts=[{gameId:"league-001",effectiveWeeks:{week1:true,week2:false},weekOverrides:{week1:true}}];globalThis.controlsFixture=()=>controlsPage();', context);
   const markup = context.controlsFixture();
   assert.match(markup, /Weekly progression/);
@@ -416,7 +416,7 @@ test("weekly controls show independent class defaults, descriptions and preserve
 test("instructor lineup progress shows both decision snapshots and automatic assignments without writes", async () => {
   const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
   const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
-  const context = vm.createContext({ SPORT_IDS, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, localDate, Date, Intl });
+  const context = vm.createContext({ featuresForProgress, SPORT_IDS, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, localDate, Date, Intl });
   vm.runInContext(source.slice(0, bootstrap) + '\nglobalThis.lineupFixture=()=>lineupProgress({roster:[{id:"a",name:"Starter Alpha"},{id:"b",name:"Automatic Beta"}],lineupConfig:{slots:[{id:"PG",label:"Point guard"}]}},{confirmed:true,updatedAt:"2027-01-01T15:00:00Z",decisions:[{slotId:"PG",rateLabel:"Points / game",starter:{name:"Starter Alpha",formula:"60 / 10 = 6",statistics:{points:60,gp:10}},alternative:{name:"Alternative Gamma",formula:"50 / 5 = 10",statistics:{points:50,gp:5}},recordedAt:"2027-01-01T15:00:00Z"}],assignments:[{slotId:"PG",playerId:"a",source:"student"},{slotId:"SG",playerId:"b",source:"automatic"}]});', context);
   const markup = context.lineupFixture();
   for (const expected of ['Starter Alpha', 'Alternative Gamma', 'Points / game', '60 / 10 = 6', '50 / 5 = 10', 'Automatic Beta', 'Automatically assigned', 'Lineup confirmed']) assert.ok(markup.includes(expected), expected);
@@ -426,7 +426,7 @@ test("instructor lineup progress shows both decision snapshots and automatic ass
 test("team home preview shows only the unfinished weekly assignment and preserves read-only progress", async () => {
   const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
   const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
-  const context = vm.createContext({ SPORT_IDS, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, money });
+  const context = vm.createContext({ featuresForProgress, SPORT_IDS, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, money });
   vm.runInContext(source.slice(0, bootstrap) + '\nsession={hasPending:false};detailTab="overview";globalThis.previewHomeFixture=record=>studentPreview(record);', context);
   const base = { gameId: "PRIVATE-LEAGUE-FIXTURE", stage: "team-home", sport: "basketball", organization: { homeCity: "Fixture City", nickname: "Foxes" },
     league: { sportLabel: "Basketball", complete: false, roster: [{ id: "a" }, { id: "b" }], totalSpots: 3, budget: 100000, payroll: 200000, config: { currency: "USD" }, lastSeasonRecord: { wins: 12, losses: 18 }, openings: [{ label: "Center", count: 1 }] },
@@ -469,7 +469,7 @@ test('recruiting closure preview hides retired routes while instructor inspectio
   const record = { stage: 'team-home', sport: 'basketball', organization: { homeCity: 'Fixture City', nickname: 'Foxes' }, weeks: { week2: true },
     features: { recruiting: true, recruitingHistory: true, startingLineup: true }, league: { complete: true, roster: [rosterPlayer], candidates: [], shortlistIds: [], totalSpots: 1, budget: 100000, payroll: 50000, openings: [], config: { currency: 'USD', rosterColumns: [], statColumns: [] }, lastSeasonRecord: { wins: 10, losses: 20 } } };
   const before = structuredClone(record);
-  const context = vm.createContext({ SPORT_IDS, document: { getElementById: () => root, activeElement: null }, createAssetLoader: () => () => {}, createPortraitObserver: () => () => {}, esc: escapeText, statValue, money, heightLabel, filterAndSortPlayers, localDate, ADMIN_URL, ADMIN_TIME_ZONE: 'America/Indiana/Indianapolis', Date, Intl, URL, setTimeout: () => 1, clearTimeout() {}, record, candidate, calls });
+  const context = vm.createContext({ featuresForProgress, SPORT_IDS, document: { getElementById: () => root, activeElement: null }, createAssetLoader: () => () => {}, createPortraitObserver: () => () => {}, esc: escapeText, statValue, money, heightLabel, filterAndSortPlayers, localDate, ADMIN_URL, ADMIN_TIME_ZONE: 'America/Indiana/Indianapolis', Date, Intl, URL, setTimeout: () => 1, clearTimeout() {}, record, candidate, calls });
   vm.runInContext(source.slice(0, bootstrap) + '\nsession={authenticated:true,expiresAt:Date.now()+45000,hasPending:false,call:(...args)=>calls.push(args)};detail={account:{gameId:"league-001",teamName:"Fixture City Foxes"},record,progress:{recruitingHistory:[{status:"available",player:candidate}]}};section="account";globalThis.previewFixture=tab=>{preview=true;detailTab=tab;playerId="c-1";render();};globalThis.inspectFixture=()=>{preview=false;detailTab="recruiting";playerId=null;render();};', context);
   for (const tab of ['overview', 'roster', 'recruiting', 'recruiting-history']) {
     context.previewFixture(tab);
@@ -480,4 +480,25 @@ test('recruiting closure preview hides retired routes while instructor inspectio
   assert.match(root.innerHTML, /RETAINED-PRIVATE-RECRUIT/);
   assert.deepEqual(record, before);
   assert.deepEqual(calls, []);
+});
+
+
+test('sequential work preview respects student readiness while retaining class catch-up information', async () => {
+  const source = (await readFile(new URL('../site/assets/admin.js', import.meta.url), 'utf8')).replace(/^import .+;\n/gm, '');
+  const bootstrap = source.lastIndexOf('\nif (!isAdminLocation(location.href))');
+  const context = vm.createContext({ featuresForProgress, SPORT_IDS, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, money });
+  vm.runInContext(source.slice(0, bootstrap) + '\nsession={hasPending:false};globalThis.previewReadyFixture=(record,tab)=>{detailTab=tab;return studentPreview(record);};', context);
+  const weeks = Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i < 2]));
+  const record = { stage: 'team-home', sport: 'basketball', organization: { homeCity: 'Fixture City', nickname: 'Foxes' }, weeks,
+    progression: { unlockedWeeks: weeks, availableWeeks: { ...weeks, week2: false }, completedWeeks: { ...weeks, week1: false, week2: true }, currentWeek: 'week1', behind: true },
+    features: { recruiting: true, startingLineup: false, statisticalRates: false, playerComparisons: false },
+    league: { complete: false, roster: [], candidates: [], shortlistIds: [], totalSpots: 3, budget: 100000, payroll: 0, config: { currency: 'USD' }, lastSeasonRecord: { wins: 10, losses: 20 }, openings: [], lineup: { confirmed: true, decisions: [{ starter: { name: 'PRIVATE-LEGACY-CHOICE' } }] } } };
+  const before = structuredClone(record), home = context.previewReadyFixture(record, 'overview');
+  assert.match(home, /YOU’RE BEHIND ON ASSIGNMENTS/);
+  assert.match(home, /data-week-assignment="week1"/);
+  assert.doesNotMatch(home, /data-detail-tab="lineup"|data-week-assignment="week2"|PRIVATE-LEGACY-CHOICE/);
+  const locked = context.previewReadyFixture(record, 'lineup');
+  assert.match(locked, /This section is currently locked/);
+  assert.doesNotMatch(locked, /PRIVATE-LEGACY-CHOICE/);
+  assert.deepEqual(record, before);
 });

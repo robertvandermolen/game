@@ -6,7 +6,7 @@ Development uses the existing source and nonplayable automated tests. See
 The [live-only cleanup manifest](docs/live-only-cleanup.md) lists the removed
 playable copies and the source, assets, live credentials and backups preserved.
 
-**Current milestone: Week 2 — “Overrated?”** Independent weekly permissions,
+**Current milestone: Week 2 — “Overrated?”** Instructor weekly unlocks with sequential student prerequisites,
 permanent recruiting history, position-aware statistical rates and three saved
 starting lineup decisions extend the existing game. Team creation, team home
 and basic roster access remain available regardless of weekly locks. The

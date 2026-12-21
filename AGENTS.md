@@ -98,8 +98,10 @@ explicit request to skip testing for the current change.
 
 Team creation and customization, sport selection, login, team home and the basic
 roster are always available. Week 1 governs recruiting, reports, interviews,
-shortlisting, signing and permanent recruiting history. Week 2 independently
-governs rates, enhanced comparisons and starting lineup decisions. Weeks 3–16
+shortlisting, signing and permanent recruiting history. Week 2
+governs rates, enhanced comparisons and starting lineup decisions. Instructor
+unlocks remain independently configurable; student availability requires all
+earlier weeks to be complete. Weeks 3–16
 remain locked until their mechanics are implemented. Class defaults and league
 overrides must preserve legacy permissions. Locking never removes progress or
 invalidates saved choices. Enforce access in backend projections and mutations,
@@ -136,12 +138,13 @@ Week 1 completes when recruiting is full; Week 2 completes only on saved lineup
 confirmation. A later unlocked week with earlier work unfinished shows a
 prominent catch-up notice. If earlier work is locked, explain instructor access
 is needed and keep the later card hidden. Locked, redacted progress gets neutral
-waiting copy. This home presentation does not change independent week access,
-completed-work review or saved progress; it never infers due dates or grades.
+waiting copy. Class unlock settings remain independent. Student tool availability follows
+completion prerequisites; home presentation never changes saved progress or
+infers due dates or grades.
 
 Roster stat headings provide full names and concise sport-aware definitions on
 hover, keyboard focus or the touch help control. Keep these popovers outside
-scrolling tables so descriptions remain visible. Once Week 2 is unlocked, the
+scrolling tables so descriptions remain visible. Once Week 2 is available to that student, the
 selected statistic uses adjacent total/opportunity and calculated-rate columns,
 both sortable; retain the formula and sample size. Week 1 still exposes totals
 only. Stat terminology is maintained in `site/assets/stat-help.js`.
@@ -153,3 +156,15 @@ URLs return to team home. The backend withholds the candidate/history projection
 and rejects new recruiting actions, while preserving all saved records, weekly
 settings, owned-player reports and instructor inspection. This lifecycle rule
 supersedes general student review access to completed recruiting work.
+
+Sequential access applies to all present and future course features. Register
+each implemented week’s feature membership and completion predicate in the
+backend week rules. Week 1 completes with a full recruited roster; Week 2
+completes with saved lineup confirmation. Later weeks require every earlier
+completion, even if the instructor opens several weeks ahead. Unimplemented
+weeks and unregistered future features fail closed. Enforce this in projections
+and saves, and hide unavailable student tools and navigation. Preserve class
+unlocks, league overrides and any legacy out-of-order decisions; do not reset
+or manufacture progress. `record.weeks` describes configured access,
+`record.progression` describes readiness, and `record.features` contains the
+student’s gated tools. Keep catch-up notices based on configured class access.

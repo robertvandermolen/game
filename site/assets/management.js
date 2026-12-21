@@ -24,11 +24,25 @@ export function parseManagementRoute(hash) {
   return { page, playerId, tab: tabs.has(requestedTab) ? requestedTab : (page === "recruiting" && playerId ? "scouting" : "overview") };
 }
 
+export function featuresForProgress(league, features = {}) {
+  const available = { ...features };
+  if (league?.complete !== true) {
+    available.statisticalRates = false;
+    available.playerComparisons = false;
+    available.startingLineup = false;
+    available.teamStats = false;
+    available.advancedAnalytics = false;
+    available.gameLog = false;
+  }
+  return available;
+}
+
 export function recruitingClosed(league, features) {
   return league?.complete === true && features?.startingLineup === true;
 }
 
-export function routeAllowed(route, features, league = null) {
+export function routeAllowed(route, features, league = undefined) {
+  if (league !== undefined) features = featuresForProgress(league, features);
   if (recruitingClosed(league, features) && ["recruiting", "recruiting-history"].includes(route.page)) return false;
   if (route.page === "recruiting" && features?.recruiting === false) return false;
   if (route.playerId && route.tab === "scouting" && features?.recruiting === false) return false;
@@ -167,7 +181,7 @@ export function createManagement({ root, session, onLogout }) {
 
   const record = () => session.record;
   const league = () => record()?.league;
-  const features = () => record()?.features || {};
+  const features = () => featuresForProgress(league(), record()?.features || {});
   const organization = () => record()?.organization;
   const formatMoney = (value) => money(value, league()?.config?.currency || "USD");
   const blocked = () => busy || session.busy || session.hasPendingSave || conflict;
@@ -178,7 +192,7 @@ export function createManagement({ root, session, onLogout }) {
 
   function navigation() {
     return '<header class="management-header"><div class="management-brand"><span>' + athleticText("SM 400", { stretch: true }) + '</span><strong>SPORTS ANALYTICS</strong></div><nav aria-label="Team navigation">' +
-      [["home", "Team home"], ["roster", "Roster"], ["recruiting", "Recruiting"], ["recruiting-history", "Recruiting history"], ["lineup", "Starting lineup"], ["team-stats", "Team stats"]].filter(([key]) => !recruitingClosed(league(), features()) || !["recruiting", "recruiting-history"].includes(key)).map(([key, label]) =>
+      [["home", "Team home"], ["roster", "Roster"], ["recruiting", "Recruiting"], ["recruiting-history", "Recruiting history"], ["lineup", "Starting lineup"], ["team-stats", "Team stats"]].filter(([key]) => routeAllowed({ page: key }, features(), league())).map(([key, label]) =>
         !routeAllowed({ page: key }, features(), league()) ? lockButton(label, key, "nav-lock") :
           '<button type="button" data-route="' + key + '" class="' + (route.page === key ? "is-current" : "") + '"' + (route.page === key ? ' aria-current="page"' : "") + '>' + label + '</button>'
       ).join("") + '</nav><button type="button" class="management-logout" data-logout' + (busy ? " disabled" : "") + '>Log out</button></header>';
@@ -212,8 +226,14 @@ export function createManagement({ root, session, onLogout }) {
     const state = league();
     const recruitingOpen = features().recruiting !== false;
     const lineupOpen = features().startingLineup === true;
-    const behind = !state.complete && lineupOpen;
-    const notice = behind ? '<section class="management-panel assignment-notice" role="status" aria-labelledby="assignment-notice-title"><p class="round-eyebrow">Catch up</p><h2 id="assignment-notice-title">YOU’RE BEHIND ON ASSIGNMENTS</h2><p>Week 2 is open, but Week 1 is unfinished. ' + (recruitingOpen ? 'Finish recruiting to move on to your starting lineup.' : 'Ask your instructor to reopen Week 1 so you can finish recruiting.') + '</p></section>' : '';
+    const unlockedWeeks = record()?.progression?.unlockedWeeks || record()?.weeks;
+    const lineupUnlocked = unlockedWeeks?.week2 ?? (record()?.features?.startingLineup === true);
+    const behind = record()?.progression?.behind ?? (!state.complete && lineupUnlocked);
+    const currentWeek = record()?.progression?.currentWeek || (state.complete ? 'week2' : 'week1');
+    const currentNumber = Number(currentWeek.replace('week', ''));
+    const laterNumber = Object.entries(unlockedWeeks || { week2: lineupUnlocked }).filter(([key, open]) => open && Number(key.replace('week', '')) > currentNumber).map(([key]) => Number(key.replace('week', ''))).sort((a, b) => a - b)[0] || currentNumber + 1;
+    const catchUp = currentNumber === 1 ? (recruitingOpen ? 'Finish recruiting to move on to your starting lineup.' : 'Ask your instructor to reopen Week 1 so you can finish recruiting.') : (unlockedWeeks?.[currentWeek] === false ? 'Ask your instructor to reopen Week ' + currentNumber + ' so you can finish it.' : currentNumber === 2 ? 'Confirm and save your starting lineup to finish Week 2.' : 'Finish your current assignment before moving on.');
+    const notice = behind ? '<section class="management-panel assignment-notice" role="status" aria-labelledby="assignment-notice-title"><p class="round-eyebrow">Catch up</p><h2 id="assignment-notice-title">YOU’RE BEHIND ON ASSIGNMENTS</h2><p>Week ' + laterNumber + ' is open for the class, but Week ' + currentNumber + ' is unfinished. ' + catchUp + '</p></section>' : '';
     if (!state.complete && recruitingOpen) {
       const vacancies = state.totalSpots - state.roster.length;
       return notice + '<section class="management-panel next-step" data-assignment-week="1"><p class="round-eyebrow">Week 1</p><h2>BUILD YOUR NEXT ROSTER</h2><p class="next-copy">Fill ' + vacancies + ' open ' + (vacancies === 1 ? 'spot' : 'spots') + '. Compare the reports before you sign.</p>' + openings() + '<button class="management-primary" type="button" data-route="recruiting">' + (behind ? 'Finish Week 1' : 'View recruiting board') + ARROW + '</button></section>';
@@ -295,7 +315,7 @@ export function createManagement({ root, session, onLogout }) {
     return '<main class="management-main roster-layout roster-workspace"><section class="player-list"><div class="section-heading"><div><h2>CURRENT ROSTER</h2><p>Last season</p></div><span class="roster-count">' + filtered.length + ' players</span></div><div class="roster-toolbar"><div class="recruit-filters roster-filters"><label>Position<select id="roster-position" data-position-board="roster" data-focus-key="roster-position-filter">' + positionOptions(state.roster, boardState.roster.position) + '</select></label></div>' +
       (features().statisticalRates ? rateControls("roster", state.roster) : "") + '</div>' + (filtered.length ? table(filtered, false) : '<div class="management-panel empty-state"><h3>No players in this view</h3><p>Choose another position or show all positions.</p></div>') +
       '<p class="payroll-caption">Existing annual payroll: <strong>' + formatMoney(state.payroll) + '</strong></p></section><div class="roster-details' + (features().playerComparisons ? ' has-comparison' : '') + '"><aside class="roster-sidebar">' +
-      (selected ? playerSummary(selected, false) : "") + '<section class="management-panel open-spots"><h2>OPEN ROSTER SPOTS</h2>' + openings() + (recruitingClosed(state, features()) ? '' : '<button class="management-primary" type="button" data-route="recruiting">View recruiting board ' + ARROW + '</button>') + '</section></aside>' +
+      (selected ? playerSummary(selected, false) : "") + '<section class="management-panel open-spots"><h2>OPEN ROSTER SPOTS</h2>' + openings() + (!routeAllowed({ page: 'recruiting' }, features(), state) ? '' : '<button class="management-primary" type="button" data-route="recruiting">View recruiting board ' + ARROW + '</button>') + '</section></aside>' +
       (features().playerComparisons ? comparisonPanel(state.roster, "roster") : "") + '</div></main>';
   }
 
@@ -325,7 +345,7 @@ export function createManagement({ root, session, onLogout }) {
     const state = league();
     const selectedTab = route.tab;
     const regularTabs = [["overview", "Overview"], ["statistics", "Statistics"], ["scouting", "Scouting report"], ["game-log", "Game log"], ["advanced", "Advanced analytics"]];
-    const tabMarkup = regularTabs.map(([key, label]) => (key === "scouting" && features().recruiting === false || FEATURE_ROUTES[key] && !features()[FEATURE_ROUTES[key]]) ? lockButton(label, key) : '<button type="button" role="tab" data-tab="' + key + '" data-focus-key="profile-tab-' + key + '" aria-selected="' + (selectedTab === key) + '" class="' + (selectedTab === key ? "is-current" : "") + '">' + label + '</button>').join("");
+    const tabMarkup = regularTabs.filter(([key]) => routeAllowed({ page: route.page, playerId: player.id, tab: key }, features(), state)).map(([key, label]) => (key === "scouting" && features().recruiting === false || FEATURE_ROUTES[key] && !features()[FEATURE_ROUTES[key]]) ? lockButton(label, key) : '<button type="button" role="tab" data-tab="' + key + '" data-focus-key="profile-tab-' + key + '" aria-selected="' + (selectedTab === key) + '" class="' + (selectedTab === key ? "is-current" : "") + '">' + label + '</button>').join("");
     const detail = selectedTab === "scouting" ? report(player, recruitingProfile) :
       selectedTab === "statistics" ? statistics(player, true) :
       selectedTab === "game-log" ? '<section class="management-panel"><h2>SEASON HISTORY</h2><p>Last season: ' + player.stats.gp + ' games played.</p><p class="muted">Detailed game-by-game logs have not been added to this milestone.</p></section>' :
@@ -489,7 +509,7 @@ export function createManagement({ root, session, onLogout }) {
     observer = null;
     const focusKey = (root.contains(document.activeElement) ? document.activeElement.dataset?.focusKey : null) || focusToRestore;
     const state = league();
-    if (recruitingClosed(state, features()) && ['recruiting', 'recruiting-history'].includes(route.page)) {
+    if (recruitingClosed(state, features()) && ['recruiting', 'recruiting-history'].includes(route.page) || state?.complete !== true && route.page === 'lineup') {
       route = { page: 'home', playerId: null, tab: 'overview' };
       history.replaceState(null, '', '#/home');
     }

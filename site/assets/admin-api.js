@@ -1,4 +1,4 @@
-import { createApi, ApiError } from "./api.js?v=20261221-week2";
+import { createApi, ApiError } from "./api.js?v=20261221-sequential-weeks";
 
 export const ADMIN_URL = "https://robertvandermolen.github.io/game/admin/";
 export const ADMIN_TIME_ZONE = "America/Indiana/Indianapolis";

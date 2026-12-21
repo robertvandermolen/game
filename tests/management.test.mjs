@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 const Week2Core = createRequire(import.meta.url)("../backend/apps_script/Week2.gs");
 import { statHelp } from "../site/assets/stat-help.js";
 import { athleticText, escapeText } from "../site/assets/athletic-type.js";
-import { parseManagementRoute, routeAllowed, recruitingClosed, statValue, money, heightLabel, rawPlayerValue, filterAndSortPlayers, previewLineup } from "../site/assets/management.js";
+import { parseManagementRoute, routeAllowed, recruitingClosed, featuresForProgress, statValue, money, heightLabel, rawPlayerValue, filterAndSortPlayers, previewLineup } from "../site/assets/management.js";
 
 test("management routes restore list and profile destinations, default recruit reports and allowlisted tabs", () => {
   for (const page of ["home", "roster", "recruiting", "team-stats"]) {
@@ -574,9 +574,10 @@ test('mobile sort selection, direction, table headers and original-order reset s
   } finally { env.controller.dispose(); }
 });
 
-function week2Record(sport = 'basketball') {
+function week2Record(sport = 'basketball', completed = true) {
   const record = controllerRecord('USD', sport);
   record.league = Week2Core.gateLeague(record.league, true);
+  if (completed) { record.league.complete = true; record.league.totalSpots = record.league.roster.length; record.league.openings = []; }
   record.features = { ...record.features, recruiting: true, recruitingHistory: true, statisticalRates: true, playerComparisons: true, startingLineup: true };
   return record;
 }
@@ -689,7 +690,7 @@ test('real lineup editor progresses through three choices, compares totals and s
 });
 
 test('recruiting history preserves signed and unsigned categories, comparison and honest missing interview records', () => {
-  const record = week2Record();
+  const record = week2Record('basketball', false);
   record.league.recruitingHistory[0].status = 'signed';
   record.league.recruitingHistory[1].status = 'shortlisted';
   record.league.recruitingHistory[0].interviewHistoryAvailable = false;
@@ -703,8 +704,8 @@ test('recruiting history preserves signed and unsigned categories, comparison an
     assert.match(env.root.textContent, /this does not mean you considered them/);
     assert.match(env.root.textContent, /Earlier interview activity unavailable/);
     assert.equal(env.root.querySelectorAll('.history-player').length, 2);
-    assert.ok(env.root.querySelector('th.rate-total'));
-    assert.ok(env.root.querySelector('th.calculated-rate'));
+    assert.equal(env.root.querySelector('th.rate-total'), null);
+    assert.equal(env.root.querySelector('th.calculated-rate'), null);
     const status = env.root.querySelector('[data-history-status]'); status.value = 'signed'; status.trigger('change');
     assert.equal(env.root.querySelector('.history-table').querySelectorAll('tbody')[0].querySelectorAll('tr').length, 1);
   } finally { env.controller.dispose(); }
@@ -847,7 +848,7 @@ test('recruiting closure: completed leagues hide every recruiting option and sen
 
 test('recruiting closure: unfinished Week 1 and completed Week 1 before Week 2 retain their recruiting links', () => {
   for (const [complete, startingLineup] of [[false, true], [true, false]]) {
-    const record = week2Record(); record.league.complete = complete; record.features.startingLineup = startingLineup;
+    const record = week2Record('basketball', complete); record.features.startingLineup = startingLineup;
     const env = controllerHarness(record);
     try {
       env.navigate('#/roster');
@@ -858,4 +859,52 @@ test('recruiting closure: unfinished Week 1 and completed Week 1 before Week 2 r
       assert.ok(env.root.querySelector('.recruiting-main'));
     } finally { env.controller.dispose(); }
   }
+});
+
+test('sequential work: unfinished recruiting hides every Week 2 tool and direct lineup links return to current work', () => {
+  const record = week2Record('basketball', false);
+  record.weeks = Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i < 2]));
+  record.progression = { unlockedWeeks: clone(record.weeks), availableWeeks: { ...record.weeks, week2: false }, completedWeeks: Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), false])), currentWeek: 'week1', behind: true };
+  record.features = featuresForProgress(record.league, record.features);
+  record.league = Week2Core.gateLeague(record.league, false);
+  const before = clone(record), env = controllerHarness(record, 375);
+  try {
+    env.navigate('#/roster');
+    for (const selector of ['[data-rate-statistic]', '[data-rate-denominator]', '.rate-total', '.calculated-rate', '.comparison-panel', '[data-route="lineup"]', '[data-lock="lineup"]']) assert.equal(env.root.querySelector(selector), null, selector);
+    assert.ok(env.root.querySelector('[data-route="recruiting"]'));
+    assert.ok(env.root.querySelector('[data-route="recruiting-history"]'));
+    env.navigate('#/lineup');
+    assert.equal(env.location.hash, '#/home');
+    assert.ok(env.root.querySelector('[data-assignment-week="1"]'));
+    assert.match(env.root.querySelector('.assignment-notice').textContent, /YOU’RE BEHIND ON ASSIGNMENTS/);
+    assert.equal(env.root.querySelector('[data-assignment-week="2"]'), null);
+    assert.deepEqual(env.session.record, before);
+  } finally { env.controller.dispose(); }
+});
+
+test('sequential work: frontend defensively blocks old-server future flags until recruiting is complete', () => {
+  const flags = { recruiting: true, recruitingHistory: true, statisticalRates: true, playerComparisons: true, startingLineup: true, teamStats: true, advancedAnalytics: true, gameLog: true };
+  const gated = featuresForProgress({ complete: false }, flags);
+  for (const key of ['statisticalRates', 'playerComparisons', 'startingLineup', 'teamStats', 'advancedAnalytics', 'gameLog']) assert.equal(gated[key], false, key);
+  assert.equal(gated.recruiting, true); assert.equal(gated.recruitingHistory, true);
+  assert.equal(routeAllowed(parseManagementRoute('#/lineup'), flags, { complete: false }), false);
+  assert.equal(routeAllowed(parseManagementRoute('#/lineup'), flags, { complete: true }), true);
+  assert.equal(flags.startingLineup, true, 'configured flags are not rewritten');
+});
+
+test('sequential work: refreshed completion releases Week 2 tools and retires Week 1 without another instructor change', async () => {
+  const record = week2Record('basketball', false), env = controllerHarness(record);
+  try {
+    env.navigate('#/roster');
+    assert.equal(env.root.querySelector('[data-rate-statistic="roster"]'), null);
+    const completed = week2Record();
+    Object.defineProperty(env.session, 'record', { get: () => clone(completed) });
+    await env.controller.testing.reload();
+    env.navigate('#/roster');
+    assert.ok(env.root.querySelector('[data-rate-statistic="roster"]'));
+    assert.ok(env.root.querySelector('.rate-total')); assert.ok(env.root.querySelector('.calculated-rate'));
+    assert.ok(env.root.querySelector('[data-route="lineup"]'));
+    assert.equal(env.root.querySelector('[data-route="recruiting"]'), null);
+    assert.equal(env.root.querySelector('[data-route="recruiting-history"]'), null);
+  } finally { env.controller.dispose(); }
 });

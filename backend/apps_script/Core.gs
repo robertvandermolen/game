@@ -9,6 +9,12 @@ var SportsStorage = (function () {
   var SAVE_SCHEMA_VERSION = 3;
   var FEATURE_NAMES = ['teamStats', 'advancedAnalytics', 'gameLog', 'recruiting'];
   var WEEK_KEYS = Array.from({ length: 16 }, function (_, index) { return 'week' + (index + 1); });
+  // New weekly mechanics must register their features and a recorded completion
+  // fact. Prerequisites always include every earlier week, not just open weeks.
+  var WEEK_RULES = WEEK_KEYS.map(function (key, index) {
+    return { key: key, implemented: index < 2,
+      features: index === 0 ? ['recruiting', 'recruitingHistory'] : index === 1 ? ['statisticalRates', 'playerComparisons', 'startingLineup'] : [] };
+  });
   // Legacy IDs remain valid so existing records retain their original sport.
   var SPORTS = ['basketball', 'soccer', 'baseball', 'softball', 'volleyball', 'football',
     'mens-basketball', 'womens-basketball', 'mens-soccer', 'womens-soccer', 'mens-volleyball', 'womens-volleyball'];
@@ -209,21 +215,51 @@ var SportsStorage = (function () {
     WEEK_KEYS.forEach(function (key, index) {
       var value = raw && raw.weeks ? raw.weeks[key] : undefined;
       if (value !== undefined && typeof value !== 'boolean') throw new Error('Stored week configuration is invalid.');
-      if (index > 1 && value === true) throw new Error('Unimplemented weeks cannot be unlocked.');
-      weeks[key] = value === undefined ? (index === 0 ? flags.recruiting : index === 1 ? flags.statisticalRates : false) : value;
+      var rule = WEEK_RULES[index];
+      if (!rule.implemented && value === true) throw new Error('Unimplemented weeks cannot be unlocked.');
+      weeks[key] = value === undefined ? !!(rule.implemented && rule.features.length && flags[rule.features[0]] === true) : value;
     });
-    flags.recruiting = weeks.week1;
-    flags.recruitingHistory = weeks.week1;
-    flags.statisticalRates = weeks.week2;
-    flags.playerComparisons = weeks.week2;
-    flags.startingLineup = weeks.week2;
+    WEEK_RULES.forEach(function (rule) { rule.features.forEach(function (feature) { flags[feature] = weeks[rule.key]; }); });
     return { features: flags, weeks: weeks };
   }
 
   function weeksForFeatures(features) {
     var result = {};
-    WEEK_KEYS.forEach(function (key, index) { result[key] = index === 0 ? features.recruiting === true : index === 1 ? features.statisticalRates === true : false; });
+    WEEK_RULES.forEach(function (rule) { result[rule.key] = !!(rule.implemented && rule.features.length && features[rule.features[0]] === true); });
     return result;
+  }
+
+  function resolveWeekAccess(unlockedWeeks, completionFacts, rules) {
+    var unlocked = {}, available = {}, completed = {}, previousComplete = true, currentWeek = null;
+    rules = rules || WEEK_RULES;
+    WEEK_KEYS.forEach(function (key) {
+      var rule = rules.filter(function (item) { return item.key === key; })[0];
+      var implemented = !!(rule && rule.implemented === true);
+      unlocked[key] = unlockedWeeks[key] === true;
+      completed[key] = implemented && completionFacts[key] === true;
+      available[key] = implemented && unlocked[key] && previousComplete;
+      if (implemented && !completed[key] && currentWeek === null) currentWeek = key;
+      previousComplete = previousComplete && completed[key];
+    });
+    var currentIndex = WEEK_KEYS.indexOf(currentWeek);
+    var behind = currentIndex !== -1 && WEEK_KEYS.some(function (key, index) { return index > currentIndex && unlocked[key]; });
+    return { unlockedWeeks: unlocked, availableWeeks: available, completedWeeks: completed, currentWeek: currentWeek, behind: behind };
+  }
+
+  function progressionForState(state, configuredFlags) {
+    var completion = state.league ? LeagueCore.completion(state.league) : {};
+    return resolveWeekAccess(weeksForFeatures(configuredFlags), completion);
+  }
+
+  function studentFeatures(configuredFlags, progression) {
+    var flags = { traditionalScouting: true };
+    // A feature has no student access until an implemented week explicitly
+    // registers it. Legacy future-preview toggles remain configured privately.
+    Object.keys(configuredFlags).forEach(function (feature) { if (feature !== 'traditionalScouting') flags[feature] = false; });
+    WEEK_RULES.forEach(function (rule) {
+      rule.features.forEach(function (feature) { flags[feature] = configuredFlags[feature] === true && progression.availableWeeks[rule.key] === true; });
+    });
+    return flags;
   }
 
   function publicRecord(row, features, includeLeague) {
@@ -241,7 +277,9 @@ var SportsStorage = (function () {
         createdAt: state.organization.createdAt
       });
     }
-    var flags = Object.assign(defaultFeatures(), features || {});
+    var configuredFlags = Object.assign(defaultFeatures(), features || {});
+    var progression = progressionForState(state, configuredFlags);
+    var flags = studentFeatures(configuredFlags, progression);
     var league = null;
     if (state.league && includeLeague !== false) {
       league = LeagueCore.project(state.league, state.organization);
@@ -282,7 +320,8 @@ var SportsStorage = (function () {
       organization: organization,
       league: league,
       features: flags,
-      weeks: weeksForFeatures(flags)
+      weeks: progression.unlockedWeeks,
+      progression: progression
     };
     if (includeLeague === false) delete result.league;
     return result;
@@ -745,6 +784,9 @@ var SportsStorage = (function () {
     createService: createService,
     normalizeFeatures: normalizeFeatures,
     weeksForFeatures: weeksForFeatures,
+    resolveWeekAccess: resolveWeekAccess,
+    weekRules: function () { return WEEK_RULES.map(function (rule) { return { key: rule.key, implemented: rule.implemented, features: rule.features.slice() }; }); },
+    progressionForState: progressionForState,
     sports: SPORTS.slice(),
     logos: LOGOS.slice(),
     normalizeState: normalizeState,
