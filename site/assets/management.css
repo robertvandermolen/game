@@ -400,3 +400,78 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
   .lineup-actions { flex-direction: column; align-items: stretch; }
   .lineup-actions button { justify-content: center; }
 }
+
+/* Give the roster's totals and rate analysis room without crowding player identity. */
+.roster-workspace { display: block; }
+.roster-workspace > .player-list { width: 100%; }
+.roster-workspace .section-heading { margin-bottom: 20px; align-items: center; }
+.roster-workspace .section-heading h2 { font-size: clamp(28px, 2vw, 40px); }
+.roster-workspace .section-heading p { margin-top: 4px; font-size: 13px; }
+.roster-count { color: var(--light); font-size: 14px; white-space: nowrap; }
+.roster-toolbar { display: flex; align-items: end; flex-wrap: wrap; gap: 16px 24px; padding: 16px 20px; margin-bottom: 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.roster-workspace .roster-filters { flex: 0 1 230px; margin: 0; font-size: 13px; }
+.roster-workspace .roster-filters label { flex: 1; display: flex; flex-direction: column; align-items: stretch; gap: 7px; width: 100%; max-width: 100%; }
+.roster-workspace .roster-filters select { width: 100%; font-size: 14px; }
+.roster-workspace .rate-controls { flex: 1 1 380px; margin: 0; gap: 20px; }
+.roster-workspace .rate-controls label { font-size: 13px; flex: 1 1 160px; }
+.roster-workspace .rate-controls select { font-size: 14px; min-height: 42px; padding: 9px 12px; }
+.roster-workspace .player-table { font-size: 14px; min-width: 1080px; }
+.roster-workspace .player-table th { padding: 10px; height: 68px; font-size: 11px; letter-spacing: .025em; vertical-align: middle; }
+.roster-workspace .player-table td { height: 66px; padding: 10px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.roster-workspace .player-table th, .roster-workspace .player-table td { display: table-cell; }
+.roster-workspace .player-table .number-cell { width: 42px; }
+.roster-workspace .player-table .player-cell { min-width: 230px; width: 240px; max-width: 300px; }
+.roster-workspace .player-select { gap: 12px; }
+.roster-workspace .player-name { flex: 1; min-width: 145px; }
+.roster-workspace .player-select strong { font-size: 14px; line-height: 1.4; }
+.roster-workspace .portrait-thumb { display: block; width: 36px; height: 36px; }
+.roster-workspace .column-sort { min-height: 32px; vertical-align: middle; }
+.roster-workspace .stat-info { width: 20px; height: 26px; margin-left: 0; border: 0; color: #a8c3dd; opacity: .35; }
+.roster-workspace .stat-heading:hover .stat-info, .roster-workspace .stat-heading:focus-within .stat-info { opacity: 1; }
+.roster-workspace .stat-info:focus-visible { opacity: 1; }
+.roster-workspace .player-table .rate-total, .roster-workspace .player-table .calculated-rate { min-width: 145px; max-width: 190px; }
+.roster-workspace .player-table .rate-total { border-left: 1px solid #4a7599; background: #15334f; }
+.roster-workspace .player-table .calculated-rate { border-right: 1px solid #4a7599; background: #193c5a; }
+.roster-workspace .player-table th.rate-cell .column-sort { white-space: normal; max-width: 145px; line-height: 1.35; text-wrap: balance; }
+.roster-workspace .player-table td.rate-cell { font-weight: 700; color: #e3f2ff; }
+.roster-workspace .rate-calculation { font-size: 11px; font-weight: 400; line-height: 1.35; margin: 5px auto 0; max-width: 165px; color: #b8cde1; }
+.roster-workspace .payroll-caption { font-size: 12px; margin: 14px 0 0; }
+.roster-details { display: grid; grid-template-columns: 1fr; align-items: start; gap: 24px; margin-top: 30px; }
+.roster-details.has-comparison { grid-template-columns: minmax(300px, .85fr) minmax(0, 1.5fr); }
+.roster-workspace .roster-sidebar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.roster-workspace .has-comparison .roster-sidebar { grid-template-columns: 1fr; }
+.roster-workspace .management-panel { padding: 24px; }
+.roster-workspace .management-panel h2 { font-size: 26px; }
+.roster-workspace .selection-identity { grid-template-columns: 100px minmax(0, 1fr); gap: 20px; }
+.roster-workspace .selection-identity h3 { font-size: 28px; margin: 8px 0; }
+.roster-workspace .selection-identity .player-role { font-size: 12px; padding-top: 0; }
+.roster-workspace .selection-identity p { font-size: 14px; }
+.roster-workspace .selection-identity .player-bio { margin-top: 12px; line-height: 1.55; }
+.roster-workspace .mini-stats { margin: 20px 0; padding-top: 18px; }
+.roster-workspace .mini-stats dt { font-size: 11px; }
+.roster-workspace .mini-stats dd { font-size: 20px; margin-top: 6px; }
+.roster-workspace .management-primary, .roster-workspace .management-secondary { font-size: 14px; min-height: 44px; padding: 12px 16px; }
+.roster-workspace .open-spots { font-size: 14px; }
+.roster-workspace .open-positions { margin: 18px 0; }
+.roster-workspace .comparison-panel { margin: 0; }
+.roster-workspace .comparison-pickers { margin: 20px 0; gap: 16px; }
+.roster-workspace .comparison-pickers label { font-size: 13px; }
+.roster-workspace .comparison-pickers select { font-size: 14px; }
+.roster-workspace .comparison-table { font-size: 13px; }
+.roster-workspace .comparison-table th, .roster-workspace .comparison-table td { padding: 11px 14px; }
+@media (max-width: 900px) {
+  .roster-details.has-comparison { grid-template-columns: 1fr; }
+  .roster-workspace .roster-sidebar, .roster-workspace .has-comparison .roster-sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .roster-toolbar { padding: 14px; gap: 14px; }
+  .roster-workspace .roster-filters { flex-basis: 100%; }
+  .roster-workspace .rate-controls { flex-basis: 100%; gap: 12px; }
+  .roster-workspace .rate-controls label { flex-basis: 130px; }
+  .roster-workspace .player-table { min-width: 1080px; }
+  .roster-workspace .stat-info { width: 28px; height: 32px; opacity: .75; }
+  .roster-workspace .mobile-sort-controls { margin-top: 0; }
+  .roster-workspace .roster-sidebar, .roster-workspace .has-comparison .roster-sidebar { grid-template-columns: 1fr; }
+  .roster-workspace .management-panel { padding: 20px; }
+}
+@media (hover: none) { .roster-workspace .stat-info { opacity: .8; } }
