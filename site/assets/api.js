@@ -1,4 +1,4 @@
-import { SPORT_IDS } from "./catalog.js?v=20261220-leagues";
+import { SPORT_IDS } from "./catalog.js?v=20261221-week2";
 
 export const SPORTS = Object.freeze([
   "basketball", "soccer", "volleyball", "baseball", "softball", "football",
@@ -33,7 +33,7 @@ export function validateApiUrl(value) {
 }
 
 export const DEFAULT_BRANDING = Object.freeze({ homeCity: "", nickname: "", primaryColor: "#0D2C6C", secondaryColor: "#61AEE1", logoId: "mustangs" });
-export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true });
+export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false });
 const logoIds = ["foxes", "comets", "summit", "tempest", "wings", "breakers", "royals", "pilots", "mustangs", "anchors", "guardians", "inferno"];
 
 export function validateBranding(value, final = false) {
@@ -68,13 +68,48 @@ function teamProjection(value) {
   return { name: text(value.name, 150), homeCity: text(value.homeCity, 48), nickname: text(value.nickname, 32),
     logoId: value.logoId, primaryColor: value.primaryColor, secondaryColor: value.secondaryColor };
 }
+function finiteOrNull(value) {
+  if (value === null) return null;
+  if (typeof value !== "number" || !Number.isFinite(value)) projectionError();
+  return value;
+}
+function rateObservation(value) {
+  object(value);
+  const statistics = {};
+  if (value.statistics !== undefined) {
+    object(value.statistics);
+    for (const [key, observation] of Object.entries(value.statistics)) {
+      if (statKeys.has(key)) statistics[key] = finiteOrNull(observation);
+    }
+  }
+  return { statistics, value: finiteOrNull(value.value), numerator: finiteOrNull(value.numerator), denominator: finiteOrNull(value.denominator),
+    multiplier: number(value.multiplier), display: text(value.display, 80), formula: text(value.formula, 400) };
+}
+function decisionObservation(value) {
+  object(value);
+  return { id: text(value.id, 100), name: text(value.name, 150), position: text(value.position, 20), ...rateObservation(value) };
+}
+function lineupProjection(value) {
+  object(value);
+  if (typeof value.confirmed !== "boolean") projectionError();
+  return { confirmed: value.confirmed, unfilledSlotIds: value.unfilledSlotIds === undefined ? [] : list(value.unfilledSlotIds, 40, item => text(item, 80)), updatedAt: value.updatedAt == null ? null : text(value.updatedAt, 80),
+    decisions: list(value.decisions, 3, item => {
+      object(item);
+      return { slotId: text(item.slotId, 80), starterId: text(item.starterId, 100), alternativeId: text(item.alternativeId, 100), rateId: text(item.rateId, 100), rateLabel: text(item.rateLabel, 150),
+        starter: decisionObservation(item.starter), alternative: decisionObservation(item.alternative), recordedAt: item.recordedAt == null ? null : text(item.recordedAt, 80) };
+    }),
+    assignments: list(value.assignments, 40, item => {
+      object(item); if (!["student", "automatic"].includes(item.source)) projectionError();
+      return { slotId: text(item.slotId, 80), playerId: item.playerId == null ? null : text(item.playerId, 100), source: item.source };
+    }) };
+}
 function playerProjection(value, candidate = false) {
   object(value); object(value.stats); object(value.report); object(value.report.availability);
   const stats = {};
   for (const key of statKeys) {
     if (value.stats[key] === undefined) continue;
     if (key === "ip") { if (!/^\d+\.[012]$/.test(value.stats[key])) projectionError(); stats[key] = value.stats[key]; }
-    else stats[key] = value.stats[key] === null ? null : number(value.stats[key]);
+    else stats[key] = value.stats[key] === null ? null : key === "hitPct" ? finiteOrNull(value.stats[key]) : number(value.stats[key]);
   }
   if (!Number.isSafeInteger(stats.gp)) projectionError();
   if (!(value.portraitId === null || (typeof value.portraitId === "string" && /^(?:mb|wb|ms|ws|mv|wv|fb)\d{2,3}$/.test(value.portraitId)))) projectionError();
@@ -88,6 +123,16 @@ function playerProjection(value, candidate = false) {
       observedGames: number(report.observedGames, true), interviews: list(report.interviews, 10, item => {
         object(item); return { id: text(item.id, 100), question: text(item.question), answer: text(item.answer) };
       }) } };
+  if (value.rateValues !== undefined) {
+    object(value.rateValues);
+    result.rateValues = {};
+    const entries = Object.entries(value.rateValues);
+    if (entries.length > 250) projectionError();
+    for (const [id, observation] of entries) {
+      if (!/^[a-zA-Z0-9_:-]{1,100}$/.test(id)) projectionError();
+      result.rateValues[id] = rateObservation(observation);
+    }
+  }
   if (candidate) {
     if (typeof value.recruitable !== "boolean" || !(value.signingBlockReason === null || typeof value.signingBlockReason === "string")) projectionError();
     result.recruitable = value.recruitable;
@@ -124,6 +169,28 @@ export function validateLeague(value) {
     history: list(value.history, 10, item => seasonRecord(item, true)),
     config: { currency: value.config.currency, currencyLabel, rosterColumns: columns(value.config.rosterColumns), statColumns: columns(value.config.statColumns),
       positions: list(value.config.positions, 20, item => { object(item); return { position: text(item.position, 20), label: text(item.label, 100), total: number(item.total, true) }; }) } };
+  if (value.rates !== undefined) result.rates = list(value.rates, 250, item => {
+    object(item);
+    if (!["decimal1", "decimal2", "decimal3", "percent1"].includes(item.format)) projectionError();
+    return { id: text(item.id, 100), label: text(item.label, 100), statistic: text(item.statistic, 100), denominatorLabel: text(item.denominatorLabel, 100),
+      multiplier: number(item.multiplier), format: item.format, positions: list(item.positions, 20, item => text(item, 20)) };
+  });
+  if (value.lineupConfig !== undefined && value.lineupConfig !== null) {
+    object(value.lineupConfig);
+    result.lineupConfig = { label: text(value.lineupConfig.label, 150), slots: list(value.lineupConfig.slots, 40, item => {
+      object(item); return { id: text(item.id, 80), label: text(item.label, 100), positions: list(item.positions, 20, item => text(item, 20)) };
+    }) };
+  }
+  if (value.lineup !== undefined && value.lineup !== null) result.lineup = lineupProjection(value.lineup);
+  if (value.recruitingHistory !== undefined) result.recruitingHistory = list(value.recruitingHistory, 30, item => {
+    object(item); if (!["signed", "shortlisted", "available"].includes(item.status) || typeof item.interviewHistoryAvailable !== "boolean") projectionError();
+    const entry = { player: playerProjection(item.player), status: item.status, cost: item.cost == null ? null : number(item.cost),
+      signedAt: item.signedAt == null ? null : text(item.signedAt, 80), interviewHistoryAvailable: item.interviewHistoryAvailable,
+      considered: item.considered === true, historyCoverage: item.historyCoverage === undefined ? "Historical activity unavailable" : text(item.historyCoverage, 200),
+      interviews: item.interviews === undefined ? [] : list(item.interviews, 50, interview => { object(interview); return { questionId: text(interview.questionId, 100), recordedAt: text(interview.recordedAt, 80) }; }) };
+    if (item.interviewIds !== undefined) entry.interviewIds = list(item.interviewIds, 10, item => text(item, 100));
+    return entry;
+  });
   if (result.roster.length > result.totalSpots || result.budget > result.startingBudget || result.complete !== (result.roster.length === result.totalSpots) ||
       result.shortlistIds.some(id => !result.candidates.some(p => p.id === id))) projectionError();
   return result;
@@ -153,13 +220,13 @@ export function validateRecord(record) {
   if (!["sport-selection", "team-creation", "team-home"].includes(stage) || (stage === "team-home") !== !!organization) {
     throw new ApiError("TRANSPORT", "The server returned an invalid onboarding stage.", { uncertain: true });
   }
-  if (record.saveSchemaVersion !== undefined && ![1, 2, 3].includes(record.saveSchemaVersion)) {
+  if (record.saveSchemaVersion !== undefined && ![1, 2, 3, 4].includes(record.saveSchemaVersion)) {
     throw new ApiError("TRANSPORT", "The server returned an unsupported save schema.", { uncertain: true });
   }
   const features = { ...DEFAULT_FEATURES };
   if (record.features != null) {
     for (const key of Object.keys(features)) {
-      if (key === "recruiting" && record.features[key] === undefined) continue;
+      if (["recruiting", "recruitingHistory", "statisticalRates", "playerComparisons", "startingLineup"].includes(key) && record.features[key] === undefined) continue;
       if (typeof record.features[key] !== "boolean" || (key === "traditionalScouting" && record.features[key] !== true)) {
         throw new ApiError("TRANSPORT", "The server returned invalid feature settings.", { uncertain: true });
       }
@@ -170,7 +237,16 @@ export function validateRecord(record) {
   const league = record.league == null ? null : validateLeague(record.league);
   const expectedSportKeys = { basketball: ["womens-basketball", "mens-basketball"], soccer: ["womens-soccer", "mens-soccer"], volleyball: ["womens-volleyball", "mens-volleyball"] }[record.sport] || [record.sport];
   if (league && !expectedSportKeys.includes(league.sportKey)) projectionError();
+  const weeks = {};
+  if (record.weeks !== undefined) {
+    object(record.weeks);
+    for (let week = 1; week <= 16; week++) {
+      if (typeof record.weeks["week" + week] !== "boolean") projectionError();
+      weeks["week" + week] = record.weeks["week" + week];
+    }
+  }
   return {
+    ...(record.weeks === undefined ? {} : { weeks }),
     gameId: record.gameId,
     sport: record.sport,
     version: record.version,
@@ -344,6 +420,25 @@ export function createSession(api) {
         if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
         if (typeof playerId !== "string") throw new ApiError("VALIDATION", "Choose a player.");
         pending = api.makeRequest("student.league.sign", { accessCode, playerId, expectedVersion: record.version });
+        return confirmSave();
+      });
+    },
+    saveLineup(decisions, confirmed = false) {
+      return exclusive(async () => {
+        if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
+        if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
+        if (!Array.isArray(decisions) || decisions.length > 3 || typeof confirmed !== "boolean") throw new ApiError("VALIDATION", "Choose up to three starting decisions.");
+        pending = api.makeRequest("student.league.lineup", { accessCode,
+          decisions: decisions.map(({ slotId, starterId, alternativeId, rateId }) => ({ slotId, starterId, alternativeId, rateId })),
+          confirmed, expectedVersion: record.version });
+        return confirmSave();
+      });
+    },
+    recordInterview(playerId, questionId) {
+      return exclusive(async () => {
+        if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
+        if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
+        pending = api.makeRequest("student.league.interview", { accessCode, playerId, questionId, expectedVersion: record.version });
         return confirmSave();
       });
     },

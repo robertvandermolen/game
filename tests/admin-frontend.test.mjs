@@ -397,3 +397,28 @@ test("team-name dialog sends both revisions and never offers renaming before tea
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), { action: "admin.accounts.rename", fields: { target: { gameId: "league-001", expectedVersion: 8, expectedRecordVersion: 42 }, homeCity: "New City", nickname: "New Foxes" } });
   context.uncreatedFixture(); assert.equal(dialogs.length, 1);
 });
+
+test("weekly controls show independent class defaults, descriptions and preserved league overrides", async () => {
+  const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
+  const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
+  const context = vm.createContext({ SPORT_IDS, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText });
+  vm.runInContext(source.slice(0, bootstrap) + '\nsession={hasPending:false};controls={weeks:{week1:false,week2:true}};accounts=[{gameId:"league-001",effectiveWeeks:{week1:true,week2:false},weekOverrides:{week1:true}}];globalThis.controlsFixture=()=>controlsPage();', context);
+  const markup = context.controlsFixture();
+  assert.match(markup, /Weekly progression/);
+  assert.match(markup, /Week 1 · Recruiting/); assert.match(markup, /Week 2 · Overrated/);
+  assert.match(markup, /recruiting history/); assert.match(markup, /three starting lineup decisions/);
+  assert.match(markup, /Always available:.*team creation/);
+  assert.match(markup, /data-global-week="week1"/); assert.match(markup, /data-global-week="week2"/);
+  assert.match(markup, /Individual override/); assert.match(markup, /Weeks 3–16 remain locked/);
+  assert.doesNotMatch(markup, /data-global-feature/);
+});
+
+test("instructor lineup progress shows both decision snapshots and automatic assignments without writes", async () => {
+  const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
+  const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
+  const context = vm.createContext({ SPORT_IDS, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, localDate, Date, Intl });
+  vm.runInContext(source.slice(0, bootstrap) + '\nglobalThis.lineupFixture=()=>lineupProgress({roster:[{id:"a",name:"Starter Alpha"},{id:"b",name:"Automatic Beta"}],lineupConfig:{slots:[{id:"PG",label:"Point guard"}]}},{confirmed:true,updatedAt:"2027-01-01T15:00:00Z",decisions:[{slotId:"PG",rateLabel:"Points / game",starter:{name:"Starter Alpha",formula:"60 / 10 = 6",statistics:{points:60,gp:10}},alternative:{name:"Alternative Gamma",formula:"50 / 5 = 10",statistics:{points:50,gp:5}},recordedAt:"2027-01-01T15:00:00Z"}],assignments:[{slotId:"PG",playerId:"a",source:"student"},{slotId:"SG",playerId:"b",source:"automatic"}]});', context);
+  const markup = context.lineupFixture();
+  for (const expected of ['Starter Alpha', 'Alternative Gamma', 'Points / game', '60 / 10 = 6', '50 / 5 = 10', 'Automatic Beta', 'Automatically assigned', 'Lineup confirmed']) assert.ok(markup.includes(expected), expected);
+  assert.doesNotMatch(markup, /data-sign|data-lineup-save|data-create-team|data-shortlist/);
+});

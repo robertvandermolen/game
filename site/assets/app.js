@@ -1,11 +1,11 @@
-import { createApi, createSession, DEFAULT_BRANDING } from "./api.js?v=20261220-leagues";
-import { SPORTS, LOGOS, sportFamily, sportLabel } from "./catalog.js?v=20261220-leagues";
-import { renderLogo, renderSportIcon } from "./branding.js?v=20261220-leagues";
-import { renderJersey } from "./jerseys.js?v=20261220-leagues";
-import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261220-leagues";
-import { stageForRecord, normalizeTeamName, validTeamName } from "./progression.js?v=20261220-leagues";
-import { createManagement } from "./management.js?v=20261220-leagues";
-import { LIVE_GAME_URL, isCanonicalGameLocation, bootstrapGame } from "./deployment.js?v=20261220-leagues";
+import { createApi, createSession, DEFAULT_BRANDING } from "./api.js?v=20261221-week2";
+import { SPORTS, LOGOS, sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
+import { renderLogo, renderSportIcon } from "./branding.js?v=20261221-week2";
+import { renderJersey } from "./jerseys.js?v=20261221-week2";
+import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
+import { stageForRecord, normalizeTeamName, validTeamName } from "./progression.js?v=20261221-week2";
+import { createManagement } from "./management.js?v=20261221-week2";
+import { LIVE_GAME_URL, isCanonicalGameLocation, bootstrapGame } from "./deployment.js?v=20261221-week2";
 
 const root = document.getElementById("app");
 const dialog = document.getElementById("team-confirmation");

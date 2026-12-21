@@ -128,7 +128,7 @@ test('all five teams have balanced historical wins, losses and paired draws in e
 test('compact state stores decisions and every permanent portrait ID, with no generated records or public seed', () => {
   for (const sport of variants) {
     const f = fixture(sport), league = f.project(f.state);
-    assert.deepEqual(Object.keys(f.state).sort(), ['schemaVersion', 'generatorVersion', 'seed', 'leagueId', 'sportKey', 'signedIds', 'shortlistIds', 'portraitAssignments'].sort());
+    assert.deepEqual(Object.keys(f.state).sort(), ['schemaVersion', 'generatorVersion', 'seed', 'leagueId', 'sportKey', 'signedIds', 'shortlistIds', 'portraitAssignments', 'recruitingEvents', 'recruitingHistoryComplete'].sort());
     assert.ok(JSON.stringify(f.state).length < 6000);
     const players = league.roster.concat(league.candidates, ...league.opponents.map(t => t.roster));
     assert.equal(new Set(players.map(p => p.name)).size, players.length, sport);
@@ -279,7 +279,7 @@ test('traditional totals and rates agree with their denominators for every gener
         assert.equal(s.hitPct, rounded((s.kills - s.attackErrors) / s.attacks, 3));
         assert.ok(s.kills + s.attackErrors <= s.attacks);
         assert.equal(s.blocks, s.soloBlocks + s.blockAssists);
-        assert.ok(s.sets >= 3 * s.gp && s.sets <= 5 * s.gp);
+        assert.ok(s.sets >= s.gp && s.sets <= 5 * s.gp);
       } else if (sport === 'football') {
         assert.ok(s.passCompletions <= s.passAttempts);
         assert.ok(s.fgMade <= s.fgAttempts);
@@ -347,7 +347,7 @@ test('coach tradeoffs and two stable interview answers use role-specific observa
 test('validation rejects corrupt decisions, infeasible saved spending, incomplete portraits and mismatched sports', () => {
   const f = fixture();
   for (const mutate of [
-    s => { s.schemaVersion = 2; }, s => { s.generatorVersion = 2; }, s => { s.seed = 'public'; },
+    s => { s.schemaVersion = 2; }, s => { s.generatorVersion = 99; }, s => { s.seed = 'public'; },
     s => { s.signedIds = ['c-1', 'c-1']; }, s => { s.shortlistIds = ['no-player']; },
     s => { s.signedIds = ['c-2']; }, s => { s.signedIds = ['c-1']; s.shortlistIds = ['c-1']; },
     s => { delete s.portraitAssignments['c-1']; }, s => { s.portraitAssignments['c-1'] = 'unapproved'; },

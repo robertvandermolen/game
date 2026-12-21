@@ -8,6 +8,7 @@ var SportsStorage = (function () {
   var MAX_RECEIPTS = 16;
   var SAVE_SCHEMA_VERSION = 3;
   var FEATURE_NAMES = ['teamStats', 'advancedAnalytics', 'gameLog', 'recruiting'];
+  var WEEK_KEYS = Array.from({ length: 16 }, function (_, index) { return 'week' + (index + 1); });
   // Legacy IDs remain valid so existing records retain their original sport.
   var SPORTS = ['basketball', 'soccer', 'baseball', 'softball', 'volleyball', 'football',
     'mens-basketball', 'womens-basketball', 'mens-soccer', 'womens-soccer', 'mens-volleyball', 'womens-volleyball'];
@@ -187,7 +188,42 @@ var SportsStorage = (function () {
   }
 
   function defaultFeatures() {
-    return { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true };
+    return { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true,
+      recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false };
+  }
+
+  // Old permissions are interpreted without rewriting any league or code. Week 1
+  // inherits recruiting; a legacy analytics flag does not expose the new lesson.
+  function normalizeFeatures(raw) {
+    var source = raw && raw.features ? raw.features : (raw || {});
+    if (!plainObject(source)) throw new Error('Stored feature configuration is invalid.');
+    var flags = defaultFeatures();
+    Object.keys(flags).forEach(function (key) {
+      if (source[key] !== undefined) {
+        if (typeof source[key] !== 'boolean') throw new Error('Stored feature configuration is invalid.');
+        flags[key] = source[key];
+      }
+    });
+    if (flags.traditionalScouting !== true) throw new Error('Traditional scouting configuration is invalid.');
+    var weeks = {};
+    WEEK_KEYS.forEach(function (key, index) {
+      var value = raw && raw.weeks ? raw.weeks[key] : undefined;
+      if (value !== undefined && typeof value !== 'boolean') throw new Error('Stored week configuration is invalid.');
+      if (index > 1 && value === true) throw new Error('Unimplemented weeks cannot be unlocked.');
+      weeks[key] = value === undefined ? (index === 0 ? flags.recruiting : index === 1 ? flags.statisticalRates : false) : value;
+    });
+    flags.recruiting = weeks.week1;
+    flags.recruitingHistory = weeks.week1;
+    flags.statisticalRates = weeks.week2;
+    flags.playerComparisons = weeks.week2;
+    flags.startingLineup = weeks.week2;
+    return { features: flags, weeks: weeks };
+  }
+
+  function weeksForFeatures(features) {
+    var result = {};
+    WEEK_KEYS.forEach(function (key, index) { result[key] = index === 0 ? features.recruiting === true : index === 1 ? features.statisticalRates === true : false; });
+    return result;
   }
 
   function publicRecord(row, features, includeLeague) {
@@ -205,9 +241,23 @@ var SportsStorage = (function () {
         createdAt: state.organization.createdAt
       });
     }
+    var flags = Object.assign(defaultFeatures(), features || {});
     var league = null;
     if (state.league && includeLeague !== false) {
       league = LeagueCore.project(state.league, state.organization);
+      if (typeof Week2Core === 'undefined') throw new Error('Week 2 projection rules are unavailable.');
+      league = Week2Core.gateLeague(league, flags.statisticalRates === true);
+      if (flags.recruiting !== true) {
+        // A locked week remains saved privately, but its recruiting records and
+        // scouting/interview content are unavailable through student reads.
+        league.candidates = [];
+        league.shortlistIds = [];
+        delete league.recruitingHistory;
+        (league.roster || []).forEach(function (player) {
+          player.report = { observedGames: player.report.observedGames, strengths: [], concerns: [], coach: 'Scouting is locked by your instructor.',
+            interviews: [], availability: Object.assign({}, player.report.availability, { note: 'Scouting is locked by your instructor.' }) };
+        });
+      }
       // The full deterministic world stays on the server. This milestone uses
       // only opponent identity and last season's record, never hidden reports.
       league.opponents = league.opponents.map(function (opponent) {
@@ -227,7 +277,8 @@ var SportsStorage = (function () {
       teamDraft: brandingFrom(state.teamDraft),
       organization: organization,
       league: league,
-      features: Object.assign(defaultFeatures(), features || {})
+      features: flags,
+      weeks: weeksForFeatures(flags)
     };
     if (includeLeague === false) delete result.league;
     return result;
@@ -238,14 +289,11 @@ var SportsStorage = (function () {
 
     function featureState() {
       var raw = dependencies.readFeatureState ? dependencies.readFeatureState() : null;
-      if (raw == null) return { featureVersion: 0, features: defaultFeatures(), receipts: [] };
-      if (!plainObject(raw) || !validVersion(raw.featureVersion) || !plainObject(raw.features) ||
-          raw.features.traditionalScouting !== true || !Array.isArray(raw.receipts) || raw.receipts.length > MAX_RECEIPTS ||
-          FEATURE_NAMES.some(function (name) { return name === 'recruiting' && raw.features[name] === undefined ? false : typeof raw.features[name] !== 'boolean'; }) ||
-          Object.keys(raw.features).some(function (name) { return ['traditionalScouting'].concat(FEATURE_NAMES).indexOf(name) === -1; })) {
+      if (raw == null) return Object.assign({ featureVersion: 0, receipts: [] }, normalizeFeatures(null));
+      if (!plainObject(raw) || !validVersion(raw.featureVersion) || !Array.isArray(raw.receipts) || raw.receipts.length > MAX_RECEIPTS) {
         throw new Error('Stored feature configuration is invalid.');
       }
-      return { featureVersion: raw.featureVersion, features: Object.assign(defaultFeatures(), raw.features), receipts: raw.receipts.slice() };
+      return Object.assign({ featureVersion: raw.featureVersion, receipts: raw.receipts.slice() }, normalizeFeatures(raw));
     }
 
     function recordFor(row) {
@@ -267,8 +315,9 @@ var SportsStorage = (function () {
       if (request.expectedFeatureVersion !== state.featureVersion) fail('CONFLICT', 'Feature settings changed elsewhere. List features before changing them again.', false);
       if (state.featureVersion === Number.MAX_SAFE_INTEGER || !dependencies.writeFeatureState) throw new Error('Feature configuration cannot be updated.');
       var next = { features: Object.assign({}, state.features), featureVersion: state.featureVersion + 1,
-        receipts: state.receipts.concat([{ requestId: request.requestId, fingerprint: fingerprint }]).slice(-MAX_RECEIPTS) };
+        weeks: Object.assign({}, state.weeks), receipts: state.receipts.concat([{ requestId: request.requestId, fingerprint: fingerprint }]).slice(-MAX_RECEIPTS) };
       next.features[request.feature] = request.enabled;
+      if (request.feature === 'recruiting') { next.weeks.week1 = request.enabled; next.features.recruitingHistory = request.enabled; }
       dependencies.writeFeatureState(next);
       return { features: next.features, featureVersion: next.featureVersion, replayed: false };
     }
@@ -438,6 +487,8 @@ var SportsStorage = (function () {
       var canonical = { action: request.action, gameId: row.gameId, expectedVersion: request.expectedVersion };
       if (request.playerId !== undefined) canonical.playerId = request.playerId;
       if (request.selected !== undefined) canonical.selected = request.selected;
+      if (request.questionId !== undefined) canonical.questionId = request.questionId;
+      if (request.decisions !== undefined) { canonical.decisions = request.decisions; canonical.confirmed = request.confirmed; }
       var fingerprint = dependencies.hash(JSON.stringify(canonical));
       var receipt = state.receipts.filter(function (item) { return item.requestId === request.requestId; })[0];
       if (receipt) {
@@ -445,7 +496,8 @@ var SportsStorage = (function () {
         return { record: current, replayed: true };
       }
       if (!state.organization) fail('TEAM_REQUIRED', 'Create your team before opening recruiting.', false);
-      if (request.action !== 'student.league.initialize' && current.features.recruiting !== true) {
+      var isLineup = request.action === 'student.league.lineup';
+      if (request.action !== 'student.league.initialize' && (isLineup ? current.features.startingLineup !== true : current.features.recruiting !== true)) {
         fail('FEATURE_LOCKED', 'This activity is currently locked by your instructor.', false);
       }
       // Already initialized is a read-only idempotent success, including a second device.
@@ -460,13 +512,16 @@ var SportsStorage = (function () {
         if (!state.league) fail('LEAGUE_REQUIRED', 'Open your team home to initialize recruiting first.', false);
         try {
           var action = {
-            type: request.action === 'student.league.shortlist' ? 'shortlist' : 'sign',
+            type: request.action === 'student.league.lineup' ? 'lineup' : request.action === 'student.league.interview' ? 'interview' : request.action === 'student.league.shortlist' ? 'shortlist' : 'sign',
             playerId: request.playerId
           };
           if (action.type === 'shortlist') action.selected = request.selected;
+          action.recordedAt = timestamp();
+          if (action.type === 'interview') action.questionId = request.questionId;
+          if (action.type === 'lineup') { delete action.playerId; action.decisions = request.decisions; action.confirm = request.confirmed; }
           league = LeagueCore.apply(state.league, state.organization, action);
         } catch (error) {
-          if (error && ['VALIDATION', 'ALREADY_SIGNED', 'ROSTER_FULL', 'NO_OPENING', 'INSUFFICIENT_FUNDS', 'NO_VALID_COMPLETION'].indexOf(error.leagueCode) !== -1) {
+          if (error && ['VALIDATION', 'ALREADY_SIGNED', 'ROSTER_FULL', 'NO_OPENING', 'INSUFFICIENT_FUNDS', 'NO_VALID_COMPLETION', 'INVALID_LINEUP', 'INSUFFICIENT_COVERAGE'].indexOf(error.leagueCode) !== -1) {
             fail(error.leagueCode, error.message, false);
           }
           throw error;
@@ -561,6 +616,8 @@ var SportsStorage = (function () {
         'student.league.initialize': ['accessCode', 'expectedVersion'],
         'student.league.shortlist': ['accessCode', 'expectedVersion', 'playerId', 'selected'],
         'student.league.sign': ['accessCode', 'expectedVersion', 'playerId'],
+        'student.league.interview': ['accessCode', 'expectedVersion', 'playerId', 'questionId'],
+        'student.league.lineup': ['accessCode', 'expectedVersion', 'decisions', 'confirmed'],
         'admin.initialize': ['adminToken', 'records'],
         'admin.list': ['adminToken'],
         'admin.save': ['adminToken', 'gameId', 'sport', 'expectedVersion'],
@@ -593,10 +650,12 @@ var SportsStorage = (function () {
       }
       if (request.action.indexOf('student.league.') === 0 &&
           (!validVersion(request.expectedVersion) ||
-            (request.action !== 'student.league.initialize' && (typeof request.playerId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(request.playerId))) ||
+            (['student.league.sign', 'student.league.shortlist', 'student.league.interview'].indexOf(request.action) !== -1 && (typeof request.playerId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(request.playerId))) ||
             (request.action === 'student.league.shortlist' && typeof request.selected !== 'boolean'))) {
         fail('VALIDATION', 'Supply a valid player, selection, and current record version.', false);
       }
+      if (request.action === 'student.league.lineup' && (!Array.isArray(request.decisions) || request.decisions.length > 3 || typeof request.confirmed !== 'boolean')) fail('VALIDATION', 'Supply up to three lineup decisions and a confirmation flag.', false);
+      if (request.action === 'student.league.interview' && (typeof request.questionId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(request.questionId))) fail('VALIDATION', 'Choose a supported interview question.', false);
       if (request.action === 'admin.features.set' && (FEATURE_NAMES.indexOf(request.feature) === -1 ||
           typeof request.enabled !== 'boolean' || !validVersion(request.expectedFeatureVersion))) {
         fail('VALIDATION', 'Choose a supported feature, enabled flag, and current feature version.', false);
@@ -679,6 +738,8 @@ var SportsStorage = (function () {
 
   return {
     createService: createService,
+    normalizeFeatures: normalizeFeatures,
+    weeksForFeatures: weeksForFeatures,
     sports: SPORTS.slice(),
     logos: LOGOS.slice(),
     normalizeState: normalizeState,

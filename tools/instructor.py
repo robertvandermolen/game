@@ -259,7 +259,7 @@ def set_feature(client: ApiClient, config: dict[str, str], directory: Path, feat
 def game_id_for_code(directory: Path, code: str) -> str:
     """Resolve an instructor-supplied code using only the private local mapping."""
     validate_code(code)
-    matches = [row["gameId"] for row in access_code_rows(directory) if secrets.compare_digest(code, row["accessCode"])]
+    matches = [row["gameId"] for row in access_code_rows(directory) if secrets.compare_digest(code.encode("utf-8"), row["accessCode"].encode("utf-8"))]
     if len(matches) != 1:
         raise ConfigurationError("No unique fictional game matches that code in the private local file.")
     return matches[0]

@@ -10,7 +10,7 @@ const hash = value => crypto.createHash('sha256').update(value, 'utf8').digest('
 const MASTER = 'Z'.repeat(43), CODES = ['A'.repeat(43), 'B'.repeat(43), 'C'.repeat(43)];
 const CLIENT = '123456789012-adapter_fixture.apps.googleusercontent.com';
 const SECRET = 'GOCSPX-adapter-test-only-secret';
-const MODULES = ['League.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
+const MODULES = ['Week2.gs', 'League.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
 const SOURCES = MODULES.map(name => [name, fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8')]);
 
 function fixture({ google = true } = {}) {
@@ -448,4 +448,44 @@ test('two pre-lock setup snapshots cannot overwrite the Google owner or client a
   assert.equal(f.properties.GOOGLE_OAUTH_CLIENT_ID, CLIENT); assert.equal(f.properties.GOOGLE_OAUTH_CLIENT_SECRET, SECRET);
   assert.equal(f.properties.GOOGLE_ADMIN_EMAIL, fields.ownerEmail);
   assert.equal(f.events.filter(event => event.type === 'properties').length, 1);
+});
+
+test('weekly access gates backend student projections and saves while instructor progress remains read-only', () => {
+  const f = fixture(), token = f.login();
+  const oldGames = f.games();
+  let inspected = detail(f, token, 'league-003');
+  assert.equal(inspected.account.effectiveWeeks.week2, false);
+  assert.equal(inspected.record.league.lineup, null);
+  let changed = f.admin(token, 'admin.controls.set', { week: 'week2', enabled: true, targets: [target(inspected.account)] });
+  assert.equal(changed.ok, true); assert.deepEqual(f.games(), oldGames);
+  const record = f.post('student.get', { accessCode: CODES[2] }).data.record;
+  const decisions = [], used = new Set();
+  for (const slot of record.league.lineupConfig.slots) {
+    const eligible = record.league.roster.filter(p => slot.positions.includes(p.position));
+    const starter = eligible.find(p => !used.has(p.id));
+    const alternative = eligible.find(p => p.id !== starter?.id);
+    if (!starter || !alternative) continue;
+    const rate = record.league.rates.find(r => starter.rateValues[r.id]?.value != null && alternative.rateValues[r.id]?.value != null);
+    if (!rate) continue;
+    used.add(starter.id); decisions.push({ slotId: slot.id, starterId: starter.id, alternativeId: alternative.id, rateId: rate.id });
+    if (decisions.length === 3) break;
+  }
+  assert.equal(decisions.length, 3);
+  const fields = { accessCode: CODES[2], expectedVersion: record.version, decisions, confirmed: true };
+  const saved = f.post('student.league.lineup', fields);
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  inspected = detail(f, token, 'league-003');
+  assert.equal(inspected.account.lineupProgress, 3); assert.equal(inspected.account.lineupConfirmed, true);
+  assert.equal(inspected.progress.lineup.decisions.length, 3);
+  assert.equal(inspected.progress.lineup.confirmed, true);
+  assert.ok(inspected.progress.lineup.decisions.every(d => d.starter.numerator !== undefined && d.alternative.denominator !== undefined));
+  changed = f.admin(token, 'admin.controls.set', { week: 'week2', enabled: false, targets: [target(inspected.account)] });
+  assert.equal(changed.ok, true);
+  const beforeRead = f.games(), countBefore = detail(f, token, 'league-003').account.loginCount;
+  inspected = detail(f, token, 'league-003');
+  assert.equal(inspected.record.league.lineup, null); assert.equal(inspected.progress.lineup.decisions.length, 3);
+  assert.equal(inspected.account.loginCount, countBefore); assert.deepEqual(f.games(), beforeRead);
+  const blocked = f.post('student.league.lineup', { ...fields, expectedVersion: saved.data.record.version });
+  assert.equal(blocked.error.code, 'FEATURE_LOCKED');
+  assert.deepEqual(f.games(), beforeRead);
 });

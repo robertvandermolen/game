@@ -28,6 +28,7 @@ if not NODE and Path("/Applications/ChatGPT.app/Contents/Resources/node").is_fil
     NODE = "/Applications/ChatGPT.app/Contents/Resources/node"
 
 RUNNER = r"""
+global.Week2Core = require(require('node:path').join(require('node:path').dirname(process.argv[1]), 'Week2.gs'));
 global.LeagueCore = require(require('node:path').join(require('node:path').dirname(process.argv[1]), 'League.gs'));
 const core = require(process.argv[1]);
 const {createHash, randomUUID} = require('node:crypto');

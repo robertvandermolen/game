@@ -93,3 +93,39 @@ set of meaningful checks. Broaden testing only when the change affects shared
 behavior, authentication, storage, concurrency or unresolved failures. Preserve
 the existing tests; do not run broad regression suites by default. Honor an
 explicit request to skip testing for the current change.
+
+## Weekly course progression (Week 2: “Overrated?”)
+
+Team creation and customization, sport selection, login, team home and the basic
+roster are always available. Week 1 governs recruiting, reports, interviews,
+shortlisting, signing and permanent recruiting history. Week 2 independently
+governs rates, enhanced comparisons and starting lineup decisions. Weeks 3–16
+remain locked until their mechanics are implemented. Class defaults and league
+overrides must preserve legacy permissions. Locking never removes progress or
+invalidates saved choices. Enforce access in backend projections and mutations,
+not merely through navigation.
+
+Default player displays use raw totals. Derive rates only from appropriate raw
+numerators/opportunities, show sample size and the calculation, and handle zero
+or missing denominators as unavailable. Never divide an existing rate again.
+Keep rate definitions and position eligibility authoritative on the backend for
+all nine sport variants. New generation may vary opportunity counts; retain
+versioned generation so saved leagues never silently change statistics.
+
+Recruiting history retains every original candidate, distinguishing signed,
+shortlisted and other available recruits. Availability does not mean a student
+considered that player. Preserve original statistics, reports, costs and any
+recorded interview history; mark earlier unrecorded activity unavailable.
+
+Each Week 2 lineup requires exactly three student decisions, each with a unique
+eligible starter, an eligible alternative and a supporting rate. Snapshot both
+players' raw statistics, denominators and rates on the server. Automatically
+assign remaining roles without overriding student choices or duplicating a
+player. Explain insufficient coverage without requiring purchases or new
+recruiting. Keep drafts and confirmation persistent and editable. Record no
+written justifications, grades or judgments about which choice is correct.
+
+Keep discovery implicit: no recommended player, exposed teaching pattern,
+combined rating, LLM evaluation or answer key in student projections. Instructor
+inspection and lineup reporting remain strictly read-only. Extend meaningful
+nonplayable tests across every sport and preserve existing regression coverage.

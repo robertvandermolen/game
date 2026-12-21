@@ -333,3 +333,59 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
 
 .player-name { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .recruit-availability { font-size: .68em; line-height: 1.3; color: var(--light); white-space: normal; }
+
+/* Week progression tools share the existing management palette and type. */
+.management-header nav { flex-wrap: wrap; }
+.rate-controls, .comparison-pickers, .decision-controls { display: flex; flex-wrap: wrap; gap: 16px; margin: 20px 0; }
+.rate-controls label, .comparison-pickers label, .decision-controls label { display: flex; flex: 1 1 170px; min-width: 0; flex-direction: column; gap: 7px; color: var(--light); font-size: .85em; }
+.rate-controls select, .comparison-pickers select, .decision-controls select, [data-history-status] { width: 100%; min-height: 44px; padding: 10px; border: 1px solid #53708d; border-radius: 7px; background: #102c4b; color: #f6faff; font: inherit; }
+.rate-controls select:focus-visible, .comparison-pickers select:focus-visible, .decision-controls select:focus-visible { outline: 2px solid #81c5f5; outline-offset: 3px; }
+.rate-controls select:disabled, .decision-controls select:disabled { opacity: .6; }
+.rate-calculation { display: block; max-width: 28em; margin-top: 5px; color: var(--light); font-size: .72em; font-weight: 400; line-height: 1.45; white-space: normal; }
+.comparison-panel { margin: 24px 0; }
+.comparison-table { width: 100%; border-collapse: collapse; font-size: .88em; }
+.comparison-table th, .comparison-table td { padding: 13px 16px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.comparison-table thead { background: #173858; }
+.comparison-table th { color: var(--light); font-weight: 500; }
+.comparison-table td { min-width: 130px; }
+.history-table { min-width: 780px; }
+.history-table th, .history-table td { display: table-cell !important; }
+.history-note { font-size: .8em; line-height: 1.5; margin: 20px 0; }
+.history-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.history-player { min-width: 0; }
+.history-player h4 { margin: 26px 0 12px; color: var(--light); font-size: .78em; letter-spacing: .06em; }
+.history-player p, .history-player blockquote { font-size: .85em; line-height: 1.55; }
+.history-player blockquote { margin: 16px 0; padding-left: 16px; border-left: 2px solid #53708d; }
+.lineup-heading, .decision-editor { margin-bottom: 24px; }
+.lineup-heading p { font-size: .88em; line-height: 1.6; }
+.lineup-progress { color: #9bd2f9; font-weight: 700; }
+.decision-editor h3 { margin: 0; }
+.decision-evidence { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); padding-top: 18px; gap: 20px; }
+.decision-evidence > div { display: flex; flex-direction: column; gap: 8px; }
+.decision-evidence span { font-size: 1.4em; color: #a7d6f9; }
+.decision-evidence small { font-size: .75em; color: var(--light); line-height: 1.5; }
+.selection-badge { display: inline-block; padding: 5px 9px; border: 1px solid #53708d; border-radius: 5px; white-space: nowrap; font-size: .85em; }
+.selection-badge.student { color: #b8e2ff; border-color: #61aee1; }
+.selection-badge.automatic { color: #b0c1d2; }
+.lineup-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 16px; margin: 26px 0 12px; }
+.saved-decisions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; margin-top: 24px; }
+.saved-decisions h3 { font-size: .9em; }
+.saved-decisions p { font-size: .84em; line-height: 1.5; }
+@media (max-width: 1000px) {
+  .management-header nav { gap: 10px 16px; padding: 10px 0; }
+  .decision-controls label { flex-basis: 38%; }
+  .saved-decisions { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .management-header nav { gap: 10px 14px; }
+  .rate-controls { gap: 12px; }
+  .rate-controls label { flex-basis: 40%; }
+  .rate-controls label:last-child { flex-basis: 100%; }
+  .player-table .rate-cell { display: table-cell !important; min-width: 115px; }
+  .comparison-table th, .comparison-table td { padding: 12px 10px; }
+  .history-details { grid-template-columns: 1fr; }
+  .decision-controls label { flex-basis: 100%; }
+  .decision-evidence { gap: 12px; }
+  .lineup-actions { flex-direction: column; align-items: stretch; }
+  .lineup-actions button { justify-content: center; }
+}

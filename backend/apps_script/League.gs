@@ -155,12 +155,14 @@ var LeagueCore = (function () {
     });
     return histories;
   }
-  function statsFor(random, config, position) {
-    var gp = integer(random, Math.ceil(config.games * 0.63), config.games);
+  function statsFor(random, config, position, version) {
+    // Version 1 is immutable: existing leagues regenerate their original stats.
+    // New leagues broaden independent opportunities, without a hidden rating.
+    var gp = integer(random, Math.ceil(config.games * (version === 2 ? 0.4 : 0.63)), config.games);
     var s = { gp: gp };
     if (config.family === 'basketball') {
-      s.minutes = gp * integer(random, 16, 33);
-      s.fga = gp * integer(random, 5, 15); s.fgm = Math.round(s.fga * (integer(random, 35, 55) / 100));
+      s.minutes = gp * integer(random, version === 2 ? 8 : 16, 33);
+      s.fga = gp * integer(random, version === 2 ? 2 : 5, version === 2 ? Math.min(15, Math.max(4, Math.floor(s.minutes / gp * 0.55))) : 15); s.fgm = Math.round(s.fga * (integer(random, 35, 55) / 100));
       s.threePa = Math.round(s.fga * (position === 'C' ? 0.05 : integer(random, 15, 48) / 100));
       s.threePm = Math.min(s.fgm, Math.round(s.threePa * integer(random, 24, 40) / 100));
       s.fta = gp * integer(random, 1, 5); s.ftm = Math.round(s.fta * integer(random, 62, 90) / 100);
@@ -174,7 +176,7 @@ var LeagueCore = (function () {
       s.ppg = round(s.points / gp, 1); s.rpg = round(s.rebounds / gp, 1); s.apg = round(s.assists / gp, 1);
       s.fgPct = round(100 * s.fgm / s.fga, 1);
     } else if (config.family === 'soccer') {
-      s.minutes = gp * integer(random, 48, 90);
+      s.minutes = gp * integer(random, version === 2 ? 20 : 48, 90);
       s.goals = position === 'GK' ? 0 : integer(random, 0, position === 'FWD' ? 13 : position === 'MID' ? 7 : 3);
       s.assists = position === 'GK' ? 0 : integer(random, 0, position === 'MID' ? 9 : 5);
       s.shotsOnTarget = position === 'GK' ? 0 : s.goals + integer(random, 3, 22);
@@ -184,7 +186,7 @@ var LeagueCore = (function () {
       s.cleanSheets = position === 'GK' ? integer(random, 1, Math.floor(gp / 3)) : 0;
       s.savePct = position === 'GK' ? round(100 * s.saves / (s.saves + s.goalsAllowed), 1) : null;
     } else if (config.family === 'volleyball') {
-      s.sets = gp * integer(random, 3, 4);
+      s.sets = gp * integer(random, version === 2 ? 1 : 3, 4);
       s.attacks = s.sets * integer(random, position === 'L' || position === 'S' ? 1 : 4, position === 'L' || position === 'S' ? 2 : 9);
       s.kills = Math.round(s.attacks * integer(random, 29, 48) / 100);
       s.attackErrors = Math.round(s.attacks * integer(random, 9, 23) / 100);
@@ -390,7 +392,7 @@ var LeagueCore = (function () {
     var age = integer(random, 21, 33);
     var player = Object.assign({ id: id, name: firsts[offset % firsts.length] + ' ' + lasts[(offset * 17 + Math.floor(offset / firsts.length)) % lasts.length], position: position, positionLabel: positionLabel(config, position), number: number, age: age }, bodyFor(random, config, position), {
       experience: Math.max(0, age - integer(random, 20, 23)), salary: salary, contractYears: integer(random, 1, 3), team: team,
-      stats: statsFor(random, config, position), portraitId: Object.prototype.hasOwnProperty.call(state.portraitAssignments, id) ? state.portraitAssignments[id] : null
+      stats: statsFor(random, config, position, state.generatorVersion), portraitId: Object.prototype.hasOwnProperty.call(state.portraitAssignments, id) ? state.portraitAssignments[id] : null
     });
     player.report = reportFor(random, config, player);
     return player;
@@ -486,7 +488,7 @@ var LeagueCore = (function () {
     return players;
   }
   function validate(state, organization) {
-    if (!object(state) || state.schemaVersion !== 1 || state.generatorVersion !== 1 ||
+    if (!object(state) || state.schemaVersion !== 1 || (state.generatorVersion !== 1 && state.generatorVersion !== 2) ||
         typeof state.seed !== 'string' || state.seed.length < 16 || state.seed.length > 200 ||
         typeof state.leagueId !== 'string' || state.leagueId.length < 8 || state.leagueId.length > 100 ||
         !Object.prototype.hasOwnProperty.call(CONFIGS, state.sportKey) ||
@@ -512,11 +514,19 @@ var LeagueCore = (function () {
     });
     var current = decisions(state, generated), available = generated.candidates.filter(function (p) { return state.signedIds.indexOf(p.id) === -1; });
     if (state.signedIds.length > configFor(state).needs.length || current.budget < 0 || minimumCompletion(current.needs, available) > current.budget) fail('VALIDATION', 'The saved recruiting decisions cannot complete a legal roster.');
+    if (state.recruitingEvents !== undefined && (!Array.isArray(state.recruitingEvents) || state.recruitingEvents.length > 2000 || state.recruitingEvents.some(function (event) {
+      return !object(event) || ['sign', 'shortlist', 'interview'].indexOf(event.type) === -1 || ids.indexOf(event.playerId) === -1 || typeof event.recordedAt !== 'string' || !isFinite(Date.parse(event.recordedAt)) ||
+        (event.type === 'interview' && ['role', 'adjustment', 'availability'].indexOf(event.questionId) === -1) || (event.type === 'shortlist' && typeof event.selected !== 'boolean');
+    }))) fail('VALIDATION', 'Saved recruiting history is invalid.');
+    if (state.week2 !== undefined) {
+      var savedRoster = generated.roster.concat(state.signedIds.map(function (id) { return generated.candidates.filter(function (p) { return p.id === id; })[0]; }));
+      week2Rules().validateSaved({ sportKey: state.sportKey, roster: savedRoster }, state.week2);
+    }
     return copy(state);
   }
   function create(options) {
     if (!object(options)) fail('VALIDATION', 'League setup is incomplete.');
-    var state = { schemaVersion: 1, generatorVersion: 1, seed: options.seed, leagueId: options.leagueId, sportKey: sportKeyFor(options.sport), signedIds: [], shortlistIds: [], portraitAssignments: {} };
+    var state = { schemaVersion: 1, generatorVersion: 2, seed: options.seed, leagueId: options.leagueId, sportKey: sportKeyFor(options.sport), signedIds: [], shortlistIds: [], portraitAssignments: {}, recruitingEvents: [], recruitingHistoryComplete: true };
     checkOrganization(options.organization, state.sportKey);
     if (typeof state.seed !== 'string' || state.seed.length < 16 || state.seed.length > 200 || typeof state.leagueId !== 'string' || state.leagueId.length < 8 || state.leagueId.length > 100) fail('VALIDATION', 'A private league seed and league ID are required.');
     var generated = generate(state, options.organization), visible = generated.roster.concat(generated.candidates), pool = shuffle(PORTRAIT_POOLS[state.sportKey] || [], rng(state.seed + '|portraits|' + state.sportKey));
@@ -543,6 +553,18 @@ var LeagueCore = (function () {
     return {
       sportKey: state.sportKey, sportLabel: config.sportLabel, leagueId: state.leagueId, seasonLabel: '2026 recruiting round',
       lastSeasonRecord: lastRecord, roster: roster,
+      recruitingHistory: generated.candidates.map(function (player) {
+        var events = (state.recruitingEvents || []).filter(function (event) { return event.playerId === player.id; });
+        var signed = events.filter(function (event) { return event.type === 'sign'; })[0];
+        return { player: copy(player), status: state.signedIds.indexOf(player.id) !== -1 ? 'signed' : state.shortlistIds.indexOf(player.id) !== -1 ? 'shortlisted' : 'available',
+          cost: player.salary, signedAt: signed ? signed.recordedAt : null,
+          considered: state.signedIds.indexOf(player.id) !== -1 || state.shortlistIds.indexOf(player.id) !== -1 || events.some(function (event) { return event.type === 'shortlist' || event.type === 'interview'; }),
+          interviewHistoryAvailable: state.recruitingHistoryComplete === true,
+          historyCoverage: state.recruitingHistoryComplete === true ? 'Since team creation' : 'Earlier interview activity unavailable; subsequent recorded activity shown',
+          interviewIds: events.filter(function (event) { return event.type === 'interview'; }).map(function (event) { return event.questionId; }),
+          interviews: events.filter(function (event) { return event.type === 'interview'; }).map(function (event) { return { questionId: event.questionId, recordedAt: event.recordedAt }; }) };
+      }),
+      lineup: state.week2 ? copy(state.week2) : null,
       candidates: generated.candidates.filter(function (p) { return state.signedIds.indexOf(p.id) === -1; }).map(function (p) {
         var problem = signingProblem(state, generated, p.id);
         return Object.assign({}, p, { recruitable: problem === null, signingBlockReason: problem ? problem[1] : null });
@@ -556,10 +578,19 @@ var LeagueCore = (function () {
   }
   function apply(state, organization, action) {
     validate(state, organization);
-    if (!object(action) || ['shortlist', 'sign'].indexOf(action.type) === -1 || typeof action.playerId !== 'string' ||
-        Object.keys(action).some(function (key) { return (action.type === 'shortlist' ? ['type', 'playerId', 'selected'] : ['type', 'playerId']).indexOf(key) === -1; })) fail('VALIDATION', 'Choose a supported recruiting action.');
+    if (object(action) && action.type === 'lineup') {
+      if (Object.keys(action).some(function (key) { return ['type', 'decisions', 'confirm', 'recordedAt'].indexOf(key) === -1; })) fail('VALIDATION', 'Choose a supported lineup action.');
+      var rules = week2Rules(), updated = copy(state);
+      updated.week2 = rules.save(project(state, organization), state.week2 || null, action);
+      return validate(updated, organization);
+    }
+    if (!object(action) || ['shortlist', 'sign', 'interview'].indexOf(action.type) === -1 || typeof action.playerId !== 'string' ||
+        Object.keys(action).some(function (key) { return (action.type === 'shortlist' ? ['type', 'playerId', 'selected', 'recordedAt'] : action.type === 'interview' ? ['type', 'playerId', 'questionId', 'recordedAt'] : ['type', 'playerId', 'recordedAt']).indexOf(key) === -1; })) fail('VALIDATION', 'Choose a supported recruiting action.');
     var generated = generate(state, organization), next = copy(state);
-    if (action.type === 'shortlist') {
+    if (action.type === 'interview') {
+      var interviewed = generated.candidates.filter(function (p) { return p.id === action.playerId; })[0];
+      if (!interviewed || !interviewed.report.interviews.some(function (question) { return question.id === action.questionId; })) fail('VALIDATION', 'Choose an available interview question.');
+    } else if (action.type === 'shortlist') {
       if (typeof action.selected !== 'boolean' || !generated.candidates.some(function (p) { return p.id === action.playerId; }) || state.signedIds.indexOf(action.playerId) !== -1) fail('VALIDATION', 'Choose an available candidate for the shortlist.');
       next.shortlistIds = next.shortlistIds.filter(function (id) { return id !== action.playerId; });
       if (action.selected) next.shortlistIds.push(action.playerId);
@@ -569,7 +600,27 @@ var LeagueCore = (function () {
       next.signedIds.push(action.playerId);
       next.shortlistIds = next.shortlistIds.filter(function (id) { return id !== action.playerId; });
     }
+    // Older saves lack observation timestamps: never infer or fabricate them.
+    if (action.recordedAt !== undefined) {
+      if (typeof action.recordedAt !== 'string' || !isFinite(Date.parse(action.recordedAt))) fail('VALIDATION', 'A valid operation time is required.');
+      next.recruitingEvents = next.recruitingEvents || [];
+      var event = { type: action.type, playerId: action.playerId, recordedAt: action.recordedAt };
+      if (action.type === 'interview') event.questionId = action.questionId;
+      if (action.type === 'shortlist') event.selected = action.selected;
+      // Preserve first recorded selections. Repeated toggles/views do not grow
+      // the compact save; the private activity log separately tracks actions.
+      var alreadyRecorded = next.recruitingEvents.some(function (prior) {
+        return prior.type === event.type && prior.playerId === event.playerId &&
+          (event.type === 'interview' ? prior.questionId === event.questionId : event.type === 'shortlist' ? prior.selected === event.selected : true);
+      });
+      if (!alreadyRecorded) next.recruitingEvents.push(event);
+    }
     return validate(next, organization);
+  }
+  function week2Rules() {
+    if (typeof Week2Core !== 'undefined') return Week2Core;
+    if (typeof require === 'function') return require('./Week2.gs');
+    fail('VALIDATION', 'Week 2 rules are unavailable.');
   }
 
   return { create: create, validate: validate, project: project, apply: apply, sportKeyFor: sportKeyFor };

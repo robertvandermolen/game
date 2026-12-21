@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { ApiError, createSession, DEFAULT_BRANDING } from "../site/assets/api.js";
-import { SPORTS, LOGOS } from "../site/assets/catalog.js";
+import { SPORTS, LOGOS, sportFamily, sportLabel } from "../site/assets/catalog.js";
 import { colorsHaveLowContrast } from "../site/assets/branding.js";
 import { renderJersey } from "../site/assets/jerseys.js";
 import { athleticText, escapeText } from "../site/assets/athletic-type.js";
@@ -194,13 +194,13 @@ function harness(session) {
     },
     setTimeout(callback) { timers.set(++timerId, callback); return timerId; },
     clearTimeout(id) { timers.delete(id); },
-    ApiError, DEFAULT_BRANDING, SPORTS, LOGOS, colorsHaveLowContrast, renderJersey,
+    ApiError, DEFAULT_BRANDING, SPORTS, LOGOS, sportFamily, sportLabel, colorsHaveLowContrast, renderJersey,
     athleticText, esc: escapeText, stageForRecord, normalizeTeamName, validTeamName,
     renderLogo: (...args) => logoRenderer(...args),
     renderSportIcon: async (id) => logoSvg(id),
   });
   vm.runInContext(uiSource, context, { filename: "site/assets/app.js" });
-  const ui = vm.runInContext("({showTeam, showHome, showWelcome, logout, openConfirmation, flushDraft, paintBranding, setColor})", context);
+  const ui = vm.runInContext("({showTeam, showHome, showWelcome, logout, openConfirmation, retrySave, reloadRecord, paintBranding, setColor})", context);
   const adopt = (next) => {
     context.fixtureSession = next;
     vm.runInContext("session = fixtureSession; api = {}; adoptRecord();", context);
@@ -219,52 +219,45 @@ function harness(session) {
   };
 }
 
-test("Enter during a logout save cannot open confirmation, duplicate the save, or retain the session", async () => {
-  const gate = deferred();
-  const fixture = await sessionFixture(record(), (request) => gate.promise.then(() => ({
-    record: record({ version: 4, teamDraft: request.branding }),
-  })));
+test("logout discards preview edits without saving and an old form cannot open confirmation", async () => {
+  const fixture = await sessionFixture();
   const h = harness(fixture.session);
   h.ui.showTeam();
   await tick();
   await h.edit("nickname", "Comets");
   const form = h.element("team-form");
-  const leaving = h.ui.logout();
-  assert.equal(form.inert, true);
-  assert.equal(fixture.draftRequests().length, 1);
+  await h.ui.logout();
   await form.trigger("submit");
-  const overlappingFlush = h.ui.flushDraft();
-  gate.resolve();
-  await Promise.all([leaving, overlappingFlush]);
   await tick();
-  assert.equal(fixture.draftRequests().length, 1);
+  assert.equal(fixture.draftRequests().length, 0);
   assert.equal(fixture.session.record, null);
   assert.equal(h.document.body.dataset.screen, "welcome");
   assert.equal(h.element("team-confirmation").open, false);
+  assert.match(h.element("login-feedback").textContent, /Create Team was not confirmed/);
 });
 
-test("overlapping draft flushes save each latest edit once with increasing server versions", async () => {
-  const gates = [deferred(), deferred()];
-  let count = 0;
-  const fixture = await sessionFixture(record(), (request) => gates[count++].promise.then(() => ({
-    record: record({ version: request.expectedVersion + 1, teamDraft: request.branding }),
-  })));
+test("preview edits remain in memory until the confirmation sends one final creation payload", async () => {
+  let mutation;
+  const fixture = await sessionFixture(record(), async request => {
+    mutation = clone(request);
+    return { record: finalRecord("league-001", request.branding.nickname, request.branding.logoId) };
+  });
   const h = harness(fixture.session);
   h.ui.showTeam();
   await tick();
   await h.edit("nickname", "First Draft");
-  const first = h.ui.flushDraft();
   await h.edit("nickname", "Latest Draft");
-  const second = h.ui.flushDraft();
-  gates[0].resolve();
-  await tick();
-  assert.equal(fixture.draftRequests().length, 2);
-  gates[1].resolve();
-  assert.deepEqual(await Promise.all([first, second]), [true, true]);
-  assert.equal(fixture.session.record.teamDraft.nickname, "Latest Draft");
-  assert.deepEqual(fixture.draftRequests().map(({ expectedVersion }) => expectedVersion), [3, 4]);
-  assert.equal(await h.ui.flushDraft(), true);
-  assert.equal(fixture.draftRequests().length, 2, "confirmed draft metadata must be shared by all flush callers");
+  assert.equal(fixture.draftRequests().length, 0);
+  assert.equal(fixture.session.record.teamDraft.nickname, "Mustangs");
+  await h.ui.openConfirmation();
+  assert.equal(h.element("team-confirmation").open, true);
+  await h.element("confirm-create").trigger("click");
+  assert.equal(mutation.action, "student.createTeam");
+  assert.equal(mutation.branding.nickname, "Latest Draft");
+  assert.equal(mutation.expectedVersion, 3);
+  assert.equal(fixture.draftRequests().length, 0);
+  assert.equal(fixture.session.record.organization.nickname, "Latest Draft");
+  assert.equal(h.managementMounts.length, 1);
 });
 
 test("an invalid local draft does not prevent secure logout", async () => {
@@ -277,10 +270,10 @@ test("an invalid local draft does not prevent secure logout", async () => {
   assert.equal(fixture.session.record, null);
   assert.equal(fixture.draftRequests().length, 0);
   assert.equal(h.document.body.dataset.screen, "welcome");
-  assert.match(h.element("login-feedback").textContent, /Unsaved changes were not confirmed/);
+  assert.match(h.element("login-feedback").textContent, /Create Team was not confirmed/);
 });
 
-test("an unreadable save response still permits logout and reports the uncertain progress", async () => {
+test("an unreadable creation response retains its exact pending save until logout clears the memory session", async () => {
   const fixture = await sessionFixture(record(), async () => {
     throw new ApiError("TRANSPORT", "Fixture response lost", { uncertain: true });
   });
@@ -288,10 +281,15 @@ test("an unreadable save response still permits logout and reports the uncertain
   h.ui.showTeam();
   await tick();
   await h.edit("nickname", "Unsure Comets");
+  await h.ui.openConfirmation();
+  await h.element("confirm-create").trigger("click");
+  assert.equal(fixture.session.hasPendingSave, true);
   await h.ui.logout();
   assert.equal(fixture.session.record, null);
-  assert.equal(fixture.draftRequests().length, 1);
-  assert.match(h.element("login-feedback").textContent, /Unsaved changes were not confirmed/);
+  assert.equal(fixture.session.hasPendingSave, false);
+  assert.equal(fixture.draftRequests().length, 0);
+  assert.equal(fixture.requests.filter(request => request.action === "student.createTeam").length, 1);
+  assert.match(h.element("login-feedback").textContent, /save was not confirmed/);
 });
 
 test("a failed confirmation artwork request can be retried without submitting creation", async () => {

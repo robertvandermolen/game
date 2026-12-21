@@ -11,7 +11,9 @@ const root = path.resolve(__dirname, '..');
 const coreSource = fs.readFileSync(path.join(root, 'backend/apps_script/Core.gs'), 'utf8');
 const adapterSource = fs.readFileSync(path.join(root, 'backend/apps_script/Code.gs'), 'utf8');
 const context = vm.createContext({});
+const week2Source = fs.readFileSync(path.join(root, 'backend/apps_script/Week2.gs'), 'utf8');
 const leagueSource = fs.readFileSync(path.join(root, 'backend/apps_script/League.gs'), 'utf8');
+vm.runInContext(week2Source, context, { filename: 'Week2.gs' });
 vm.runInContext(leagueSource, context, { filename: 'League.gs' });
 vm.runInContext(coreSource, context, { filename: 'Core.gs' });
 const Storage = context.SportsStorage;
@@ -133,7 +135,8 @@ test('student access resolves exactly one own record and does not expose storage
   assert.deepEqual(result.data.record, {
     gameId: 'league-001', sport: null, version: 0, updatedAt: '2026-12-19T18:00:00.000Z',
     saveSchemaVersion: 3, stage: 'sport-selection', teamDraft: DEFAULT_DRAFT, organization: null, league: null,
-    features: { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true }
+    features: { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false },
+    weeks: Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i === 0]))
   });
   const serialized = JSON.stringify(result);
   for (const forbidden of ['league-002', 'codeHash', 'receipts', hash(STUDENT_A), 'serverOnly']) {
@@ -175,7 +178,7 @@ test('admin list and updates use separate permission and compact public identity
   f.initialize();
   const list = f.send('admin.list', { adminToken: ADMIN });
   assert.equal(list.data.records.length, 2);
-  assert.deepEqual(Object.keys(list.data.records[0]), ['gameId', 'sport', 'version', 'updatedAt', 'saveSchemaVersion', 'stage', 'teamDraft', 'organization', 'features']);
+  assert.deepEqual(Object.keys(list.data.records[0]), ['gameId', 'sport', 'version', 'updatedAt', 'saveSchemaVersion', 'stage', 'teamDraft', 'organization', 'features', 'weeks']);
   const update = f.send('admin.save', {
     adminToken: ADMIN, gameId: 'league-001', sport: 'volleyball', expectedVersion: 0
   });
@@ -370,6 +373,7 @@ test('adapter hashes match Python-compatible SHA-256 encoding including signed d
       }
     }
   });
+  vm.runInContext(week2Source, gas);
   vm.runInContext(leagueSource, gas);
   vm.runInContext(coreSource, gas);
   vm.runInContext(adapterSource, gas);
@@ -386,6 +390,7 @@ test('adapter GET and query-bearing POST never execute credential-bearing operat
       createTextOutput(text) { return { text, setMimeType(type) { this.type = type; return this; } }; }
     }
   });
+  vm.runInContext(week2Source, gas);
   vm.runInContext(leagueSource, gas);
   vm.runInContext(coreSource, gas);
   vm.runInContext(adapterSource, gas);
@@ -490,6 +495,7 @@ function gasFixture() {
       createTextOutput(text) { return { text, setMimeType(type) { this.type = type; return this; } }; }
     }
   });
+  vm.runInContext(week2Source, gas);
   vm.runInContext(leagueSource, gas);
   vm.runInContext(coreSource, gas);
   vm.runInContext(adapterSource, gas);
@@ -543,6 +549,7 @@ test('Apps Script adapter refuses missing bodies and non-JSON media types withou
       createTextOutput(text) { return { text, setMimeType() { return this; } }; }
     }
   });
+  vm.runInContext(week2Source, gas);
   vm.runInContext(leagueSource, gas);
   vm.runInContext(coreSource, gas);
   vm.runInContext(adapterSource, gas);
@@ -1089,7 +1096,8 @@ function cachedExecutionFixture() {
         computeDigest: (_, value) => Array.from(crypto.createHash('sha256').update(value, 'utf8').digest())
       }
     });
-    vm.runInContext(leagueSource, gas);
+    vm.runInContext(week2Source, gas);
+  vm.runInContext(leagueSource, gas);
     vm.runInContext(coreSource, gas);
     vm.runInContext(adapterSource, gas);
     const service = gas.storageService_();
@@ -1169,4 +1177,73 @@ test('health checks acquire the same lock before readiness reads; busy requests 
   assert.equal(waiting.handle(request('health')).error.code, 'BUSY');
   assert.equal(waiting.handle(request('student.get', { accessCode: STUDENT_A })).error.code, 'BUSY');
   assert.equal(waiting.opened, false);
+});
+
+test('team creation and basic roster remain available while recruiting is backend locked', () => {
+  const f = fixture(); f.initialize();
+  f.db.featureState = { featureVersion: 0, features: { traditionalScouting: true, recruiting: false }, receipts: [] };
+  const created = f.send('student.createTeam', { accessCode: STUDENT_A, sport: 'basketball', expectedVersion: 0,
+    branding: { ...DEFAULT_DRAFT, homeCity: 'Fictional City', nickname: 'Comets' } });
+  assert.equal(created.ok, true); assert.equal(created.data.record.weeks.week1, false);
+  const record = initializeLeague(f);
+  assert.equal(record.league.roster.length, 9); assert.equal(record.league.candidates.length, 0);
+  assert.equal(record.league.recruitingHistory, undefined);
+  assert.equal(record.league.roster[0].stats.ppg, undefined);
+  assert.deepEqual(record.league.roster[0].report.interviews, []);
+  const original = context.LeagueCore.project(f.db.rows[0].state.league, f.db.rows[0].state.organization).candidates[0];
+  const before = clone(f.db.rows);
+  for (const [action, fields] of [['shortlist', { playerId: original.id, selected: true }], ['sign', { playerId: original.id }], ['interview', { playerId: original.id, questionId: original.report.interviews[0].id }], ['lineup', { decisions: [], confirmed: false }]]) {
+    const result = f.send('student.league.' + action, { accessCode: STUDENT_A, expectedVersion: record.version, ...fields });
+    assert.equal(result.error.code, 'FEATURE_LOCKED');
+  }
+  assert.deepEqual(f.db.rows, before);
+});
+
+test('lineup saves survive lost confirmations, logout and login; week locks hide rates and preserve decisions', () => {
+  const f = createdLeagueFixture(); initializeLeague(f);
+  f.db.featureState = { featureVersion: 0, features: { traditionalScouting: true, recruiting: true }, weeks: { week1: true, week2: true }, receipts: [] };
+  let record = f.send('student.get', { accessCode: STUDENT_A }).data.record;
+  const decisions = [];
+  for (const slot of record.league.lineupConfig.slots) {
+    const eligible = record.league.roster.filter(player => slot.positions.includes(player.position));
+    if (eligible.length < 2) continue;
+    const rate = record.league.rates.find(rate => eligible[0].rateValues[rate.id]?.value != null && eligible[1].rateValues[rate.id]?.value != null);
+    decisions.push({ slotId: slot.id, starterId: eligible[0].id, alternativeId: eligible[1].id, rateId: rate.id });
+    if (decisions.length === 3) break;
+  }
+  assert.equal(decisions.length, 3);
+  const fields = { accessCode: STUDENT_A, expectedVersion: record.version, decisions, confirmed: true }, id = crypto.randomUUID();
+  f.db.failNextFlush = true;
+  assert.equal(f.send('student.league.lineup', fields, id).error.code, 'UNAVAILABLE');
+  const writes = f.db.writes;
+  const replay = f.send('student.league.lineup', fields, id);
+  assert.equal(replay.ok, true); assert.equal(replay.data.replayed, true); assert.equal(f.db.writes, writes);
+  record = replay.data.record;
+  assert.equal(record.league.lineup.confirmed, true); assert.equal(record.league.lineup.decisions.length, 3);
+  const saved = clone(f.db.rows), lineup = clone(record.league.lineup);
+  assert.equal(f.send('student.logout', { accessCode: STUDENT_A }).ok, true);
+  assert.deepEqual(f.send('student.login', { accessCode: STUDENT_A }).data.record.league.lineup, lineup);
+  f.db.featureState.weeks.week2 = false;
+  const locked = f.send('student.get', { accessCode: STUDENT_A }).data.record;
+  assert.equal(locked.league.lineup, null); assert.deepEqual(locked.league.rates, []);
+  assert.equal(locked.league.roster[0].stats.ppg, undefined);
+  assert.deepEqual(f.db.rows, saved);
+  assert.equal(f.send('student.league.lineup', { ...fields, expectedVersion: record.version }).error.code, 'FEATURE_LOCKED');
+  f.db.featureState.weeks.week2 = true;
+  assert.deepEqual(f.send('student.get', { accessCode: STUDENT_A }).data.record.league.lineup, lineup);
+});
+
+
+test('locking Week 1 hides saved shortlist references without changing private recruiting history', () => {
+  const f = createdLeagueFixture();
+  let record = initializeLeague(f);
+  const candidate = record.league.candidates[0];
+  record = f.send('student.league.shortlist', { accessCode: STUDENT_A, expectedVersion: record.version, playerId: candidate.id, selected: true }).data.record;
+  const before = clone(f.db.rows);
+  f.db.featureState = { featureVersion: 0, features: { traditionalScouting: true, recruiting: false }, receipts: [] };
+  const locked = f.send('student.get', { accessCode: STUDENT_A }).data.record;
+  assert.deepEqual(locked.league.shortlistIds, []); assert.deepEqual(locked.league.candidates, []);
+  assert.deepEqual(f.db.rows, before);
+  f.db.featureState.features.recruiting = true;
+  assert.deepEqual(f.send('student.get', { accessCode: STUDENT_A }).data.record.league.shortlistIds, [candidate.id]);
 });

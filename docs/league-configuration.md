@@ -142,3 +142,11 @@ duplicate player protection, stable interviews, unique persistent photographs,
 goalkeeper restrictions, fictional-name uniqueness, sport-specific totals/rates,
 and corrupt-state rejection. Storage/API suites cover version conflicts,
 duplicate request receipts, failed saves and second-session retrieval.
+
+## Week 2 additions
+
+New leagues use generator version 2; stored version 1 continues its exact
+original deterministic generation. Compact league state adds recruiting events,
+history completeness metadata and optional Week 2 decisions/assignments. No read
+rewrites a saved league. Rate definitions, role eligibility, raw-total projections
+and lineup snapshots are described in [Week 2 architecture](week2-architecture.md).

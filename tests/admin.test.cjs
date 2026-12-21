@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
 const context = vm.createContext({});
-for (const name of ['League.gs', 'Core.gs', 'Admin.gs']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8'), context);
+for (const name of ['Week2.gs', 'League.gs', 'Core.gs', 'Admin.gs']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8'), context);
 const Admin = context.AdminCore, Storage = context.SportsStorage, League = context.LeagueCore;
 const clone = value => JSON.parse(JSON.stringify(value));
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -457,4 +457,43 @@ test('new dashboard issuance resamples numeric/hyphen prefixes for lossless CSV 
   assert.equal(exhausted.db.commits.length, 0);
   assert.equal(exhausted.db.backups.length, 0);
   assert.equal(exhausted.db.rows.length, 3);
+});
+
+test('weekly controls migrate legacy access, remain independent, and preserve every saved league', () => {
+  const f = fixture(); finalize(f);
+  f.db.features.features.recruiting = false;
+  f.db.features.features.teamStats = true;
+  const before = clone(f.db.rows);
+  let controls = f.send('admin.controls.get');
+  assert.equal(controls.weeks.week1, false); assert.equal(controls.weeks.week2, false);
+  assert.equal(controls.features.teamStats, true);
+  assert.equal(controls.weekCatalog.length, 16); assert.equal(controls.weekCatalog[2].implemented, false);
+  const id = crypto.randomUUID();
+  const fields = { week: 'week2', enabled: true, expectedFeatureVersion: controls.featureVersion };
+  const changed = f.send('admin.controls.set', fields, id);
+  assert.equal(changed.weeks.week1, false); assert.equal(changed.weeks.week2, true);
+  assert.equal(f.send('admin.controls.set', fields, id).replayed, true);
+  assert.deepEqual(f.db.rows, before, 'Class locks must never rewrite student leagues');
+  rejects('CONFLICT', () => f.send('admin.controls.set', { ...fields, enabled: false }));
+  rejects('VALIDATION', () => f.send('admin.controls.set', { week: 'week3', enabled: true, expectedFeatureVersion: changed.featureVersion }));
+  const individual = f.send('admin.controls.set', { week: 'week2', enabled: false, targets: f.targets(['league-001']) });
+  assert.equal(individual.accounts[0].effectiveWeeks.week2, false);
+  assert.equal(individual.accounts[0].weekOverrides.week2, false);
+  assert.equal(Admin.effectiveFeatures(f.db.meta, 'league-002', f.db.features).statisticalRates, true);
+  f.send('admin.controls.set', { week: 'week2', enabled: null, targets: f.targets(['league-001']) });
+  assert.equal(Admin.effectiveFeatures(f.db.meta, 'league-001', f.db.features).statisticalRates, true);
+  assert.deepEqual(f.db.rows, before);
+});
+
+test('legacy league recruiting override survives weekly migration and explicit weekly override supersedes it', () => {
+  const f = fixture();
+  f.send('admin.controls.set', { feature: 'recruiting', enabled: false, targets: f.targets(['league-001']) });
+  f.send('admin.controls.set', { week: 'week2', enabled: true, expectedFeatureVersion: 0 });
+  let league = f.send('admin.accounts.detail', { gameId: 'league-001' }).account;
+  assert.equal(league.effectiveWeeks.week1, false); assert.equal(league.effectiveWeeks.week2, true);
+  f.send('admin.controls.set', { week: 'week1', enabled: true, targets: f.targets(['league-001']) });
+  league = f.send('admin.accounts.detail', { gameId: 'league-001' }).account;
+  assert.equal(league.effectiveWeeks.week1, true); assert.equal(league.featureOverrides.recruiting, undefined);
+  f.send('admin.controls.set', { week: 'week1', enabled: null, targets: f.targets(['league-001']) });
+  assert.equal(Admin.effectiveFeatures(f.db.meta, 'league-001', f.db.features).recruiting, true);
 });

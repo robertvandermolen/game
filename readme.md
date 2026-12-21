@@ -6,22 +6,26 @@ Development uses the existing source and nonplayable automated tests. See
 The [live-only cleanup manifest](docs/live-only-cleanup.md) lists the removed
 playable copies and the source, assets, live credentials and backups preserved.
 
-**Current milestone: Instructor Dashboard.** The [instructor dashboard](https://robertvandermolen.github.io/game/admin/) manages anonymous accounts, instructor-chosen access codes, team-name editing, read-only league inspection, activity, feature controls and private backups. Google-only sign-in and expiring server-authorized sessions separate instructor access from student codes. Private instructor documentation is maintained under ignored `.local/docs/`.
+**Current milestone: Week 2 — “Overrated?”** Independent weekly permissions,
+permanent recruiting history, position-aware statistical rates and three saved
+starting lineup decisions extend the existing game. Team creation, team home
+and basic roster access remain available regardless of weekly locks. The
+[instructor dashboard](https://robertvandermolen.github.io/game/admin/) retains
+Google-only authorization, anonymous account management and read-only progress
+inspection. Private instructor documentation is maintained under ignored
+`.local/docs/`.
 
-**Existing game functionality is retained.** Persistent fictional
-leagues, team home, last-season roster statistics, player and recruit reports,
-preset interviews, shortlists, affordable role-aware signings, approved
-portraits, and instructor feature locks are implemented. Roster and recruiting
-filters combine with reversible numeric/alphabetical column sorting, including
-mobile controls. Board settings survive profile/report navigation. The existing
-Apps Script deployment retains its existing URL, API version 1 and save schema 3.
-Instructor metadata, audit history and recovery journals stay in the restricted
-Sheet; existing game rows, access-code hashes and progress are preserved.
+Existing leagues keep their teams, rosters, statistics, portraits, budgets,
+recruiting decisions and access codes. Generator versions preserve historical
+data; only newly created leagues use the revised opportunity distribution.
+Backend projections withhold derived statistics until Week 2 and prevent locked
+mutations. Default tables use totals; rates retain their underlying opportunities
+and calculations. No grades, personal student information or automatic player
+judgments are stored. The API remains version 1 and save schema 3.
 
-Review the [backend upgrade, backup and rollback procedure](docs/recruiting-upgrade.md)
-before future backend updates. See the [release verification](docs/recruiting-release.md)
-for deployment status and live acceptance. Future
-simulation, advanced analytics, and all grading remain outside this milestone.
+See [Week 2 architecture](docs/week2-architecture.md) for data contracts and
+[verification](docs/week2-verification.md) for performed checks and deployment
+status. Instructor procedures and release records remain private.
 
 **Previously verified live onboarding:** Earlier onboarding used Apps Script
 deployment version 2 at the existing API URL. The complete Games tab was backed up before schema migration;
@@ -67,7 +71,7 @@ constraints.
 | `site/assets/styles.css`, `athletic-type.js` | Shared visual styling and athletic headings |
 | `site/assets/images/`, `site/assets/sports/`, `site/assets/logos/` | Authorized public photo, sport icons, and team logos |
 | `site/assets/portraits/` | Approved v3 portrait runtime, masks, font and license |
-| `backend/apps_script/` | Server validation, authorization, storage, migration, and private backup actions |
+| `backend/apps_script/` | Versioned sport generation, rates, lineup rules, server validation, authorization, storage, migration, and private backup actions |
 | `tools/` | Python instructor management of the existing live Google backend |
 | `tests/` | Offline backend, frontend, and Python checks with fictional fixtures |
 | `mockups/`, `SM400-Assets/` | Design references and supplied asset originals/manifest |

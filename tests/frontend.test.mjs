@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import vm from "node:vm";
 const League = createRequire(import.meta.url)("../backend/apps_script/League.gs");
 
-const source = await readFile(new URL("../site/assets/api.js", import.meta.url), "utf8");
+const source = (await readFile(new URL("../site/assets/api.js", import.meta.url), "utf8")).replace(/from "(\.\/[^"]+)"/g, (_match, path) => `from "${new URL("../site/assets/" + path.slice(2), import.meta.url).href}"`);
 const { ApiError, createApi, createSession, validateRecord } = await import(
   `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`
 );
@@ -308,7 +308,7 @@ test('all sport recruiting projections validate and discard nested private data'
 });
 
 test('legacy records default to traditional scouting and invalid recruiting payloads remain unconfirmed', () => {
-  assert.deepEqual(validateRecord(fixture()).features, { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true });
+  assert.deepEqual(validateRecord(fixture()).features, { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false });
   const record = recruitingRecord();
   for (const change of [
     input => { input.league.budget = -1; },
@@ -413,4 +413,106 @@ test('private currency configuration and public currency metadata reject malform
     Object.assign(invalid.league.config, money);
     assert.throws(() => validateRecord(invalid), { code: 'TRANSPORT', uncertain: true });
   }
+});
+
+const Week2 = createRequire(import.meta.url)('../backend/apps_script/Week2.gs');
+function weeklyRecord(sport = 'basketball', unlocked = true) {
+  const value = recruitingRecord(sport);
+  value.league = Week2.gateLeague(value.league, unlocked);
+  value.features = { traditionalScouting: true, recruiting: true, recruitingHistory: true, statisticalRates: unlocked, playerComparisons: unlocked, startingLineup: unlocked, teamStats: false, advancedAnalytics: false, gameLog: false };
+  value.weeks = Object.fromEntries(Array.from({ length: 16 }, (_, index) => ['week' + (index + 1), index === 0 || index === 1 && unlocked]));
+  return value;
+}
+function weeklyChoices(league) {
+  const result = [], used = new Set();
+  for (const slot of league.lineupConfig.slots) {
+    const players = league.roster.filter(player => slot.positions.includes(player.position));
+    const starter = players.find(player => !used.has(player.id)), alternative = players.find(player => player.id !== starter?.id);
+    const rate = league.rates.find(rate => Number.isFinite(starter?.rateValues[rate.id]?.value) && Number.isFinite(alternative?.rateValues[rate.id]?.value));
+    if (!starter || !alternative || !rate) continue;
+    result.push({ slotId: slot.id, starterId: starter.id, alternativeId: alternative.id, rateId: rate.id }); used.add(starter.id);
+    if (result.length === 3) return result;
+  }
+  throw new Error('Fictional fixture needs three valid decisions');
+}
+
+test('all sport weekly projections retain exact calculations and supporting snapshots while dropping unapproved fields', () => {
+  for (const sport of ['mens-basketball', 'womens-basketball', 'mens-soccer', 'womens-soccer', 'mens-volleyball', 'womens-volleyball', 'football', 'baseball', 'softball']) {
+    const incoming = weeklyRecord(sport);
+    const choices = weeklyChoices(incoming.league);
+    incoming.league.lineup = Week2.save(incoming.league, null, { decisions: choices, confirm: true, recordedAt: '2026-12-21T15:00:00Z' });
+    incoming.league.lineup.decisions[0].starter.privateFlag = 'private';
+    incoming.league.roster[0].rateValues[Object.keys(incoming.league.roster[0].rateValues)[0]].privateFlag = 'private';
+    const projected = validateRecord(incoming);
+    assert.equal(projected.weeks.week1, true); assert.equal(projected.weeks.week2, true); assert.equal(projected.weeks.week16, false);
+    assert.equal(projected.league.lineup.confirmed, true);
+    assert.equal(projected.league.lineup.decisions.length, 3);
+    assert.deepEqual(projected.league.lineup.decisions[0].starter.statistics, incoming.league.lineup.decisions[0].starter.statistics);
+    assert.equal(projected.league.lineup.decisions[0].starter.position, incoming.league.lineup.decisions[0].starter.position);
+    assert.equal(JSON.stringify(projected).includes('private'), false);
+    assert.equal(validateRecord(weeklyRecord(sport, false)).league.lineup, undefined);
+  }
+});
+
+test('weekly projection rejects malformed rate data and future-week flags rather than confirming the save', () => {
+  const baseline = weeklyRecord();
+  for (const change of [
+    value => { value.weeks.week2 = 'true'; },
+    value => { value.features.startingLineup = 'true'; },
+    value => { value.league.roster[0].rateValues[Object.keys(value.league.roster[0].rateValues)[0]].denominator = NaN; },
+    value => { value.league.rates[0].format = 'html'; },
+  ]) {
+    const input = structuredClone(baseline); change(input);
+    assert.throws(() => validateRecord(input), { code: 'TRANSPORT' });
+  }
+});
+
+test('lineup saves retry the same request, survive logout/login and expose the saved three-decision summary', async () => {
+  let saved = weeklyRecord(), loseResponse = true, counter = 0;
+  const choices = weeklyChoices(saved.league), requests = [];
+  const transport = {
+    makeRequest: (action, fields) => ({ action, requestId: 'weekly-fixture-' + ++counter, ...fields }),
+    send: async request => {
+      requests.push(structuredClone(request));
+      if (['student.login', 'student.get'].includes(request.action)) return { record: saved };
+      if (request.action === 'student.logout') return { loggedOut: true };
+      if (request.action === 'student.league.lineup') {
+        saved = { ...saved, version: 3, league: { ...saved.league, lineup: Week2.save(saved.league, null, { decisions: request.decisions, confirm: request.confirmed, recordedAt: '2026-12-21T15:00:00Z' }) } };
+        if (loseResponse) { loseResponse = false; throw new ApiError('TRANSPORT', 'Fixture reply lost', { uncertain: true }); }
+        return { record: saved };
+      }
+      throw new Error('Unexpected fixture action');
+    },
+  };
+  const first = createSession(transport); await first.login(code);
+  await assert.rejects(first.saveLineup(choices.map(choice => ({ ...choice, fabricatedRate: 999 })), true), { code: 'TRANSPORT' });
+  assert.equal(first.hasPendingSave, true); assert.equal(first.record.league.lineup.confirmed, false);
+  await first.retry();
+  const writes = requests.filter(request => request.action === 'student.league.lineup');
+  assert.deepEqual(writes[0], writes[1]);
+  assert.deepEqual(writes[0].decisions, choices);
+  assert.equal(first.record.league.lineup.decisions.length, 3);
+  const summary = first.record.league.lineup;
+  first.logout(); await Promise.resolve();
+  assert.equal(first.record, null);
+  const next = createSession(transport); await next.login(code);
+  assert.deepEqual(next.record.league.lineup, summary);
+  assert.equal(next.record.league.lineup.confirmed, true);
+});
+
+test('interview selections send a versioned mutation and a locked week clears the rejected pending request', async () => {
+  const saved = weeklyRecord(), requests = [];
+  const session = createSession({
+    makeRequest: (action, fields) => ({ action, requestId: 'fixture-interview', ...fields }),
+    send: async request => {
+      requests.push(request);
+      if (request.action === 'student.login') return { record: saved };
+      throw new ApiError('FEATURE_LOCKED', 'Week 1 is locked');
+    },
+  });
+  await session.login(code);
+  await assert.rejects(session.recordInterview(saved.league.candidates[0].id, 'role'), { code: 'FEATURE_LOCKED' });
+  assert.equal(session.hasPendingSave, false);
+  assert.equal(requests.at(-1).action, 'student.league.interview');
+  assert.equal(requests.at(-1).expectedVersion, saved.version);
 });

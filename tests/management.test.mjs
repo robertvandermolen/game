@@ -2,8 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
+import { createRequire } from "node:module";
+const Week2Core = createRequire(import.meta.url)("../backend/apps_script/Week2.gs");
 import { athleticText, escapeText } from "../site/assets/athletic-type.js";
-import { parseManagementRoute, routeAllowed, statValue, money, heightLabel, rawPlayerValue, filterAndSortPlayers } from "../site/assets/management.js";
+import { parseManagementRoute, routeAllowed, statValue, money, heightLabel, rawPlayerValue, filterAndSortPlayers, previewLineup } from "../site/assets/management.js";
 
 test("management routes restore list and profile destinations, default recruit reports and allowlisted tabs", () => {
   for (const page of ["home", "roster", "recruiting", "team-stats"]) {
@@ -155,7 +157,7 @@ const fixtureOrganization = { organizationId: "org-controller-fixture", sport: "
 function controllerRecord(currency = "USD", sport = "basketball") {
   const organization = { ...fixtureOrganization, sport: sport.replace(/^(mens|womens)-/, "") };
   const state = LeagueCore.create({ sport, organization, seed: "isolated-controller-seed-01", leagueId: "isolated-controller-league-01" });
-  const league = clone(LeagueCore.project(state, organization));
+  const league = Week2Core.gateLeague(clone(LeagueCore.project(state, organization)), false);
   league.config.currency = currency;
   league.config.currencyLabel = currency;
   return { gameId: "league-001", version: 2, sport: organization.sport, organization, league, features: { traditionalScouting: true, teamStats: false, gameLog: false, advancedAnalytics: false } };
@@ -566,5 +568,139 @@ test('mobile sort selection, direction, table headers and original-order reset s
       assert.equal(env.root.querySelector('[data-sort-direction="' + board + '"]').disabled, true);
       assert.ok(env.root.querySelectorAll('th').every(header => header.getAttribute('aria-sort') === 'none'));
     }
+  } finally { env.controller.dispose(); }
+});
+
+function week2Record(sport = 'basketball') {
+  const record = controllerRecord('USD', sport);
+  record.league = Week2Core.gateLeague(record.league, true);
+  record.features = { ...record.features, recruiting: true, recruitingHistory: true, statisticalRates: true, playerComparisons: true, startingLineup: true };
+  return record;
+}
+function chooseThree(league) {
+  const decisions = [], used = new Set();
+  for (const slot of league.lineupConfig.slots) {
+    const eligible = league.roster.filter(player => slot.positions.includes(player.position));
+    const starter = eligible.find(player => !used.has(player.id));
+    const alternative = eligible.find(player => player.id !== starter?.id);
+    const rate = league.rates.find(rate => Number.isFinite(starter?.rateValues[rate.id]?.value) && Number.isFinite(alternative?.rateValues[rate.id]?.value));
+    if (!starter || !alternative || !rate) continue;
+    decisions.push({ slotId: slot.id, starterId: starter.id, alternativeId: alternative.id, rateId: rate.id }); used.add(starter.id);
+    if (decisions.length === 3) break;
+  }
+  return decisions;
+}
+
+test('weekly routes require explicit history and starting lineup permissions without restricting the basic roster', () => {
+  for (const [page, feature] of [['recruiting-history', 'recruitingHistory'], ['lineup', 'startingLineup']]) {
+    const route = parseManagementRoute('#/' + page);
+    assert.equal(route.page, page);
+    assert.equal(routeAllowed(route, {}), false);
+    assert.equal(routeAllowed(route, { [feature]: true }), true);
+    assert.equal(routeAllowed(route, { [feature]: false }), false);
+  }
+  assert.equal(routeAllowed(parseManagementRoute('#/roster'), { recruiting: false, startingLineup: false }), true);
+  assert.equal(routeAllowed(parseManagementRoute('#/roster/player/synthetic?tab=scouting'), { recruiting: false }), false);
+});
+
+test('all nine sports use the server rate values for stable numeric sorting, formulas and total display', () => {
+  for (const sport of sportVariants) {
+    const league = week2Record(sport).league;
+    for (const rate of league.rates) {
+      const players = league.roster.filter(player => Object.hasOwn(player.rateValues, rate.id));
+      const sorted = filterAndSortPlayers(players, { sortKey: 'rate:' + rate.id, direction: 'desc' });
+      let previous = Infinity, missing = false;
+      for (const player of sorted) {
+        const observation = player.rateValues[rate.id];
+        assert.equal(statValue(player, { rateId: rate.id, mode: 'rates' }), observation.display);
+        assert.equal(statValue(player, { rateId: rate.id, mode: 'totals' }), observation.numerator == null ? '—' : String(observation.numerator));
+        assert.equal(typeof observation.formula, 'string');
+        if (observation.value == null) { missing = true; continue; }
+        assert.equal(missing, false, sport + ' missing rate stays last');
+        assert.ok(observation.value <= previous); previous = observation.value;
+      }
+    }
+    const decisions = chooseThree(league);
+    assert.equal(decisions.length, 3, sport + ' supports three choices before additional recruiting');
+    const preview = previewLineup(league.roster, league.lineupConfig.slots, decisions);
+    assert.deepEqual(preview, Week2Core.fill(league.roster, league.lineupConfig, decisions), sport + ' preview equals authoritative assignments');
+    const ids = preview.map(item => item.playerId).filter(Boolean);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const decision of decisions) assert.equal(preview.find(item => item.slotId === decision.slotId).playerId, decision.starterId);
+  }
+});
+
+test('rate sorting handles zero, absent and unavailable observations without displaying a fabricated rate', () => {
+  const players = [{ id: 'absent' }, { id: 'zero', rateValues: { 'made:attempt': { value: 0, numerator: 0, denominator: 2, display: '0.0%', formula: '0 / 2 = 0.0%' } } }, { id: 'undefined', rateValues: { 'made:attempt': { value: null, numerator: 0, denominator: 0, display: 'Unavailable' } } }];
+  assert.deepEqual(filterAndSortPlayers(players, { sortKey: 'rate:made:attempt', direction: 'desc' }).map(player => player.id), ['zero', 'absent', 'undefined']);
+  assert.equal(statValue(players[0], { rateId: 'made:attempt', mode: 'rates' }), '—');
+  assert.equal(statValue(players[1], { rateId: 'made:attempt', mode: 'rates' }), '0.0%');
+  assert.equal(statValue(players[2], { rateId: 'made:attempt', mode: 'rates' }), 'Unavailable');
+});
+
+for (const sport of sportVariants) test(`${sport}: Week 2 roster and lineup controls render accessible totals, appropriate rates and three decisions`, () => {
+  const record = week2Record(sport), env = controllerHarness(record, 375);
+  try {
+    env.navigate('#/roster');
+    assert.equal(env.root.querySelector('[data-rate-mode="roster"]').value, 'totals');
+    const position = record.league.roster[0].position;
+    filterPosition(env, 'roster', position);
+    const statistic = env.root.querySelector('[data-rate-statistic="roster"]');
+    assert.ok(statistic);
+    const allowed = record.league.rates.filter(rate => rate.positions.includes(position));
+    for (const option of statistic.querySelectorAll('option')) assert.ok(allowed.some(rate => rate.statistic === option.value), sport + ' position-specific statistic');
+    const mode = env.root.querySelector('[data-rate-mode="roster"]'); mode.value = 'rates'; mode.trigger('change');
+    // The fixture selector implements exact attributes, so inspect native control data.
+    const buttons = env.root.querySelectorAll('[data-sort-key]');
+    const rateButton = buttons.find(button => button.dataset.sortKey.startsWith('rate:'));
+    assert.ok(rateButton); click(env, rateButton);
+    assert.ok(env.root.querySelector('.rate-calculation'), 'Calculated cells keep formulas and opportunities visible');
+    env.navigate('#/lineup');
+    assert.equal(env.root.querySelectorAll('.decision-editor').length, 3);
+    assert.match(env.root.textContent, /0 of 3 starting decisions completed/);
+    assert.equal(env.root.querySelector('[data-save-lineup="confirm"]').disabled, true);
+    assert.ok(env.root.textContent.includes(record.league.lineupConfig.label));
+  } finally { env.controller.dispose(); }
+});
+
+test('real lineup editor progresses through three choices, compares totals and sends only explicit decisions for saving', async () => {
+  const record = week2Record(), decisions = chooseThree(record.league), env = controllerHarness(record);
+  let sent;
+  env.session.saveLineup = async (choices, confirmed) => { sent = { choices: clone(choices), confirmed }; };
+  try {
+    env.navigate('#/lineup');
+    for (const [index, decision] of decisions.entries()) {
+      for (const field of ['slotId', 'starterId', 'alternativeId', 'rateId']) {
+        const select = env.root.querySelector('[data-decision-index="' + index + '"][data-decision-field="' + field + '"]');
+        select.value = decision[field]; select.trigger('change');
+      }
+      assert.match(env.root.textContent, new RegExp((index + 1) + ' of 3 starting decisions completed'));
+      assert.ok(env.root.querySelector('[aria-label="Eligible player totals"]'));
+    }
+    assert.equal(env.root.querySelector('[data-save-lineup="confirm"]').disabled, false);
+    click(env, env.root.querySelector('[data-save-lineup="confirm"]'));
+    await Promise.resolve(); await Promise.resolve();
+    assert.deepEqual(JSON.parse(JSON.stringify(sent)), { choices: decisions, confirmed: true });
+  } finally { env.controller.dispose(); }
+});
+
+test('recruiting history preserves signed and unsigned categories, comparison and honest missing interview records', () => {
+  const record = week2Record();
+  record.league.recruitingHistory[0].status = 'signed';
+  record.league.recruitingHistory[1].status = 'shortlisted';
+  record.league.recruitingHistory[0].interviewHistoryAvailable = false;
+  record.league.recruitingHistory[0].interviews = [{ questionId: 'role', recordedAt: '2026-12-21T00:00:00Z' }];
+  const env = controllerHarness(record);
+  try {
+    env.navigate('#/recruiting-history');
+    assert.match(env.root.textContent, /Signed/);
+    assert.match(env.root.textContent, /Shortlisted/);
+    assert.match(env.root.textContent, /Other available/);
+    assert.match(env.root.textContent, /this does not mean you considered them/);
+    assert.match(env.root.textContent, /Earlier interview activity unavailable/);
+    assert.equal(env.root.querySelectorAll('.history-player').length, 2);
+    assert.equal(env.root.querySelector('[data-rate-mode="history"]').value, 'totals');
+    const status = env.root.querySelector('[data-history-status]'); status.value = 'signed'; status.trigger('change');
+    assert.equal(env.root.querySelector('.history-table').querySelectorAll('tbody')[0].querySelectorAll('tr').length, 1);
   } finally { env.controller.dispose(); }
 });
