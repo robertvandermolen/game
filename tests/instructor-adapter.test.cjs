@@ -489,3 +489,38 @@ test('weekly access gates backend student projections and saves while instructor
   assert.equal(blocked.error.code, 'FEATURE_LOCKED');
   assert.deepEqual(f.games(), beforeRead);
 });
+
+test('completed recruiting closes only the student projection while instructor history remains complete and read-only', () => {
+  const f = fixture(), token = f.login();
+  let record = f.post('student.get', { accessCode: CODES[2] }).data.record;
+  while (!record.league.complete) {
+    const candidate = record.league.candidates.find(player => player.recruitable);
+    assert.ok(candidate);
+    const result = f.post('student.league.sign', { accessCode: CODES[2], expectedVersion: record.version, playerId: candidate.id });
+    assert.equal(result.ok, true, JSON.stringify(result)); record = result.data.record;
+  }
+  const priorDetail = detail(f, token, 'league-003'), games = f.games();
+  const signedIds = priorDetail.progress.signedRecruits.map(player => player.id);
+  const historical = clone(priorDetail.progress.recruitingHistory), logins = priorDetail.account.loginCount;
+  assert.equal(historical.length, 15); assert.ok(signedIds.length > 0);
+  assert.ok(priorDetail.record.league.candidates.length > 0);
+  const changed = f.admin(token, 'admin.controls.set', { week: 'week2', enabled: true, targets: [target(priorDetail.account)] });
+  assert.equal(changed.ok, true, JSON.stringify(changed));
+  assert.deepEqual(f.games(), games, 'unlocking a week does not rewrite any game');
+  const beforeReadWrites = f.events.filter(event => event.type === 'write').length;
+  const student = f.post('student.get', { accessCode: CODES[2] });
+  assert.equal(student.ok, true);
+  assertStudentProjection(student.data.record);
+  assert.deepEqual(student.data.record.league.candidates, []);
+  assert.deepEqual(student.data.record.league.shortlistIds, []);
+  assert.equal(student.data.record.league.recruitingHistory, undefined);
+  const inspected = detail(f, token, 'league-003');
+  assert.equal(inspected.account.effectiveWeeks.week1, true); assert.equal(inspected.account.effectiveWeeks.week2, true);
+  assert.deepEqual(inspected.record.league.candidates, [], 'read-only student preview follows the same closure');
+  assert.deepEqual(inspected.progress.recruitingHistory, historical, 'authorized instructor inspection keeps original recruiting history');
+  assert.deepEqual(inspected.progress.signedRecruits.map(player => player.id), signedIds);
+  assert.ok(inspected.record.league.roster.every(player => player.report.strengths.length > 0), 'owned-player scouting remains available');
+  assert.equal(inspected.account.loginCount, logins);
+  assert.equal(f.events.filter(event => event.type === 'write').length, beforeReadWrites);
+  assert.deepEqual(f.games(), games);
+});

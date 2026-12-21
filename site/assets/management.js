@@ -24,7 +24,12 @@ export function parseManagementRoute(hash) {
   return { page, playerId, tab: tabs.has(requestedTab) ? requestedTab : (page === "recruiting" && playerId ? "scouting" : "overview") };
 }
 
-export function routeAllowed(route, features) {
+export function recruitingClosed(league, features) {
+  return league?.complete === true && features?.startingLineup === true;
+}
+
+export function routeAllowed(route, features, league = null) {
+  if (recruitingClosed(league, features) && ["recruiting", "recruiting-history"].includes(route.page)) return false;
   if (route.page === "recruiting" && features?.recruiting === false) return false;
   if (route.playerId && route.tab === "scouting" && features?.recruiting === false) return false;
   const feature = FEATURE_ROUTES[route.playerId ? route.tab : route.page];
@@ -173,8 +178,8 @@ export function createManagement({ root, session, onLogout }) {
 
   function navigation() {
     return '<header class="management-header"><div class="management-brand"><span>' + athleticText("SM 400", { stretch: true }) + '</span><strong>SPORTS ANALYTICS</strong></div><nav aria-label="Team navigation">' +
-      [["home", "Team home"], ["roster", "Roster"], ["recruiting", "Recruiting"], ["recruiting-history", "Recruiting history"], ["lineup", "Starting lineup"], ["team-stats", "Team stats"]].map(([key, label]) =>
-        !routeAllowed({ page: key }, features()) ? lockButton(label, key, "nav-lock") :
+      [["home", "Team home"], ["roster", "Roster"], ["recruiting", "Recruiting"], ["recruiting-history", "Recruiting history"], ["lineup", "Starting lineup"], ["team-stats", "Team stats"]].filter(([key]) => !recruitingClosed(league(), features()) || !["recruiting", "recruiting-history"].includes(key)).map(([key, label]) =>
+        !routeAllowed({ page: key }, features(), league()) ? lockButton(label, key, "nav-lock") :
           '<button type="button" data-route="' + key + '" class="' + (route.page === key ? "is-current" : "") + '"' + (route.page === key ? ' aria-current="page"' : "") + '>' + label + '</button>'
       ).join("") + '</nav><button type="button" class="management-logout" data-logout' + (busy ? " disabled" : "") + '>Log out</button></header>';
   }
@@ -290,7 +295,7 @@ export function createManagement({ root, session, onLogout }) {
     return '<main class="management-main roster-layout roster-workspace"><section class="player-list"><div class="section-heading"><div><h2>CURRENT ROSTER</h2><p>Last season</p></div><span class="roster-count">' + filtered.length + ' players</span></div><div class="roster-toolbar"><div class="recruit-filters roster-filters"><label>Position<select id="roster-position" data-position-board="roster" data-focus-key="roster-position-filter">' + positionOptions(state.roster, boardState.roster.position) + '</select></label></div>' +
       (features().statisticalRates ? rateControls("roster", state.roster) : "") + '</div>' + (filtered.length ? table(filtered, false) : '<div class="management-panel empty-state"><h3>No players in this view</h3><p>Choose another position or show all positions.</p></div>') +
       '<p class="payroll-caption">Existing annual payroll: <strong>' + formatMoney(state.payroll) + '</strong></p></section><div class="roster-details' + (features().playerComparisons ? ' has-comparison' : '') + '"><aside class="roster-sidebar">' +
-      (selected ? playerSummary(selected, false) : "") + '<section class="management-panel open-spots"><h2>OPEN ROSTER SPOTS</h2>' + openings() + '<button class="management-primary" type="button" data-route="recruiting">View recruiting board ' + ARROW + '</button></section></aside>' +
+      (selected ? playerSummary(selected, false) : "") + '<section class="management-panel open-spots"><h2>OPEN ROSTER SPOTS</h2>' + openings() + (recruitingClosed(state, features()) ? '' : '<button class="management-primary" type="button" data-route="recruiting">View recruiting board ' + ARROW + '</button>') + '</section></aside>' +
       (features().playerComparisons ? comparisonPanel(state.roster, "roster") : "") + '</div></main>';
   }
 
@@ -484,11 +489,15 @@ export function createManagement({ root, session, onLogout }) {
     observer = null;
     const focusKey = (root.contains(document.activeElement) ? document.activeElement.dataset?.focusKey : null) || focusToRestore;
     const state = league();
+    if (recruitingClosed(state, features()) && ['recruiting', 'recruiting-history'].includes(route.page)) {
+      route = { page: 'home', playerId: null, tab: 'overview' };
+      history.replaceState(null, '', '#/home');
+    }
     document.body.dataset.screen = "management";
     const ownedProfile = route.page === "roster" && route.playerId && state;
     let content;
     if (!state) content = '<main class="management-main"><section class="management-panel loading-league"><h2>YOUR TEAM</h2><p>' + (busy ? "Loading your league…" : "Your league is waiting to be initialized.") + '</p>' + (!busy ? '<button type="button" class="management-primary" data-initialize' + (blocked() ? " disabled" : "") + '>Load league ' + ARROW + '</button>' : "") + '</section></main>';
-    else if (!routeAllowed(route, features())) content = '<main class="management-main"><section class="management-panel locked-section"><div class="large-lock">' + LOCK + '</div><h2>' + LOCK_COPY + '</h2><button type="button" class="management-secondary" data-route="home">Back to team home</button></section></main>';
+    else if (!routeAllowed(route, features(), state)) content = '<main class="management-main"><section class="management-panel locked-section"><div class="large-lock">' + LOCK + '</div><h2>' + LOCK_COPY + '</h2><button type="button" class="management-secondary" data-route="home">Back to team home</button></section></main>';
     else if (route.playerId) {
       const source = route.page === "roster" ? state.roster : state.candidates;
       const player = source.find((item) => item.id === route.playerId);

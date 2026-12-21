@@ -30,6 +30,15 @@ the instructor. Locked/redacted completion uses neutral waiting copy. The
 read-only instructor preview follows the same home presentation. Weekly access
 and navigation continue to use the independent backend permissions.
 
+A completed recruiting roster combined with effective Week 2 access closes
+student Recruiting and Recruiting History. Their menu entries and roster
+shortcuts disappear, and direct routes return to team home. Student projections
+omit unsigned candidates and recruiting history; new shortlist, interview and
+signing mutations are refused. Weekly settings and saved history are unchanged.
+Owned-roster reports and Week 2 lineup activity remain available. Authorized
+instructor inspection uses the retained recruiting history; View as Student
+applies the same closure as the student interface.
+
 ## Domain and persistence
 
 `League.gs` retains compact deterministic league storage and stable portrait

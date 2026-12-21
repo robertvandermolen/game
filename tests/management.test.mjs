@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 const Week2Core = createRequire(import.meta.url)("../backend/apps_script/Week2.gs");
 import { statHelp } from "../site/assets/stat-help.js";
 import { athleticText, escapeText } from "../site/assets/athletic-type.js";
-import { parseManagementRoute, routeAllowed, statValue, money, heightLabel, rawPlayerValue, filterAndSortPlayers, previewLineup } from "../site/assets/management.js";
+import { parseManagementRoute, routeAllowed, recruitingClosed, statValue, money, heightLabel, rawPlayerValue, filterAndSortPlayers, previewLineup } from "../site/assets/management.js";
 
 test("management routes restore list and profile destinations, default recruit reports and allowlisted tabs", () => {
   for (const page of ["home", "roster", "recruiting", "team-stats"]) {
@@ -812,4 +812,50 @@ test('stat details: selected total and calculated rate stay adjacent and sort se
     assert.ok(env.root.querySelector('[data-sort-select="roster"]').querySelectorAll('option').some(option => option.value === 'total:points:minutes'));
     assert.ok(env.root.querySelector('[data-sort-select="roster"]').querySelectorAll('option').some(option => option.value === 'rate:points:minutes'));
   } finally { env.controller.dispose(); }
+});
+
+
+test('recruiting closure: both completion and Week 2 access are required, while owned roster reports remain accessible', () => {
+  for (const complete of [false, true]) for (const unlocked of [false, true]) {
+    const league = { complete }, features = { recruiting: true, recruitingHistory: true, startingLineup: unlocked };
+    assert.equal(recruitingClosed(league, features), complete && unlocked);
+    for (const path of ['#/recruiting', '#/recruiting-history', '#/recruiting/player/c-1']) assert.equal(routeAllowed(parseManagementRoute(path), features, league), !(complete && unlocked));
+    assert.equal(routeAllowed(parseManagementRoute('#/roster/player/p-1?tab=scouting'), features, league), true);
+  }
+});
+
+test('recruiting closure: completed leagues hide every recruiting option and send old links to team home without changing progress', () => {
+  const record = week2Record(); record.league.complete = true;
+  const before = clone(record), env = controllerHarness(record);
+  try {
+    for (const path of ['#/home', '#/roster', '#/recruiting', '#/recruiting-history', '#/recruiting/player/' + record.league.candidates[0].id]) {
+      env.navigate(path);
+      for (const target of ['recruiting', 'recruiting-history']) {
+        assert.equal(env.root.querySelector('[data-route="' + target + '"]'), null);
+        assert.equal(env.root.querySelector('[data-lock="' + target + '"]'), null, 'retired options have no lock placeholder');
+      }
+      assert.doesNotMatch(env.root.textContent, /View recruiting board|Recruiting history/);
+      if (path.includes('recruiting')) {
+        assert.equal(env.location.hash, '#/home');
+        assert.equal(env.root.querySelector('.recruiting-main'), null);
+        assert.doesNotMatch(env.root.textContent, new RegExp(record.league.candidates[0].name));
+      }
+    }
+    assert.deepEqual(env.session.record, before);
+  } finally { env.controller.dispose(); }
+});
+
+test('recruiting closure: unfinished Week 1 and completed Week 1 before Week 2 retain their recruiting links', () => {
+  for (const [complete, startingLineup] of [[false, true], [true, false]]) {
+    const record = week2Record(); record.league.complete = complete; record.features.startingLineup = startingLineup;
+    const env = controllerHarness(record);
+    try {
+      env.navigate('#/roster');
+      assert.ok(env.root.querySelector('[data-route="recruiting"]'));
+      assert.ok(env.root.querySelector('[data-route="recruiting-history"]'));
+      env.navigate('#/recruiting');
+      assert.equal(env.location.hash, '#/recruiting');
+      assert.ok(env.root.querySelector('.recruiting-main'));
+    } finally { env.controller.dispose(); }
+  }
 });

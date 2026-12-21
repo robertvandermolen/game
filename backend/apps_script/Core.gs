@@ -247,12 +247,16 @@ var SportsStorage = (function () {
       league = LeagueCore.project(state.league, state.organization);
       if (typeof Week2Core === 'undefined') throw new Error('Week 2 projection rules are unavailable.');
       league = Week2Core.gateLeague(league, flags.statisticalRates === true);
-      if (flags.recruiting !== true) {
-        // A locked week remains saved privately, but its recruiting records and
-        // scouting/interview content are unavailable through student reads.
+      if (flags.recruiting !== true || (league.complete === true && flags.startingLineup === true)) {
+        // Recruiting closes after Week 1 completion once Week 2 is available.
+        // Keep the saved records and independent week settings unchanged.
         league.candidates = [];
         league.shortlistIds = [];
         delete league.recruitingHistory;
+      }
+      if (flags.recruiting !== true) {
+        // Explicit Week 1 locks also withhold roster scouting/interview content.
+        // Lifecycle closure alone does not remove owned-player information.
         (league.roster || []).forEach(function (player) {
           player.report = { observedGames: player.report.observedGames, strengths: [], concerns: [], coach: 'Scouting is locked by your instructor.',
             interviews: [], availability: Object.assign({}, player.report.availability, { note: 'Scouting is locked by your instructor.' }) };
@@ -497,7 +501,8 @@ var SportsStorage = (function () {
       }
       if (!state.organization) fail('TEAM_REQUIRED', 'Create your team before opening recruiting.', false);
       var isLineup = request.action === 'student.league.lineup';
-      if (request.action !== 'student.league.initialize' && (isLineup ? current.features.startingLineup !== true : current.features.recruiting !== true)) {
+      var recruitingClosed = current.league && current.league.complete === true && current.features.startingLineup === true;
+      if (request.action !== 'student.league.initialize' && (isLineup ? current.features.startingLineup !== true : current.features.recruiting !== true || recruitingClosed)) {
         fail('FEATURE_LOCKED', 'This activity is currently locked by your instructor.', false);
       }
       // Already initialized is a read-only idempotent success, including a second device.

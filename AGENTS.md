@@ -145,3 +145,11 @@ scrolling tables so descriptions remain visible. Once Week 2 is unlocked, the
 selected statistic uses adjacent total/opportunity and calculated-rate columns,
 both sortable; retain the formula and sample size. Week 1 still exposes totals
 only. Stat terminology is maintained in `site/assets/stat-help.js`.
+
+Once a league has completed Week 1 recruiting and its effective Week 2 access
+is unlocked, student Recruiting and Recruiting History close automatically.
+Remove their navigation entries, lock placeholders and roster shortcuts; direct
+URLs return to team home. The backend withholds the candidate/history projection
+and rejects new recruiting actions, while preserving all saved records, weekly
+settings, owned-player reports and instructor inspection. This lifecycle rule
+supersedes general student review access to completed recruiting work.
