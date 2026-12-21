@@ -704,3 +704,42 @@ test('recruiting history preserves signed and unsigned categories, comparison an
     assert.equal(env.root.querySelector('.history-table').querySelectorAll('tbody')[0].querySelectorAll('tr').length, 1);
   } finally { env.controller.dispose(); }
 });
+
+const homeAssignmentCases = [
+  { label: 'only Week 1 open', recruiting: true, lineup: false, complete: false, confirmed: false, card: '1', behind: false },
+  { label: 'both weeks open and recruiting unfinished', recruiting: true, lineup: true, complete: false, confirmed: false, card: '1', behind: true },
+  { label: 'recruiting completed and lineup draft has three decisions', recruiting: true, lineup: true, complete: true, confirmed: false, card: '2', behind: false },
+  { label: 'both assignments complete', recruiting: true, lineup: true, complete: true, confirmed: true, card: null, behind: false },
+  { label: 'earlier unfinished week locked while later week is open', recruiting: false, lineup: true, complete: false, confirmed: false, card: null, behind: true },
+  { label: 'next week locked with its lineup redacted', recruiting: true, lineup: false, complete: true, confirmed: null, card: null, behind: false },
+  { label: 'lineup already confirmed but recruiting still unfinished', recruiting: true, lineup: true, complete: false, confirmed: true, card: '1', behind: true },
+  { label: 'both weeks locked', recruiting: false, lineup: false, complete: false, confirmed: null, card: null, behind: false },
+];
+const homeAssignmentFixture = controllerRecord();
+for (const scenario of homeAssignmentCases) test('team home assignment: ' + scenario.label, () => {
+  const record = clone(homeAssignmentFixture);
+  Object.assign(record.features, { recruiting: scenario.recruiting, startingLineup: scenario.lineup });
+  record.league.complete = scenario.complete;
+  record.league.lineup = scenario.confirmed === null ? null : { confirmed: scenario.confirmed, decisions: [{}, {}, {}] };
+  const before = clone(record), env = controllerHarness(record, 375);
+  try {
+    env.navigate('#/home');
+    const cards = env.root.querySelectorAll('[data-assignment-week]');
+    assert.deepEqual(cards.map(card => card.dataset.assignmentWeek), scenario.card ? [scenario.card] : []);
+    const notice = env.root.querySelector('.assignment-notice');
+    assert.equal(!!notice, scenario.behind);
+    if (notice) {
+      assert.match(notice.textContent, /YOU’RE BEHIND ON ASSIGNMENTS/);
+      assert.equal(notice.getAttribute('role'), 'status');
+    }
+    if (!scenario.recruiting && !scenario.complete) assert.match(env.root.textContent, /Week 1 recruiting is currently locked/);
+    if (scenario.behind && !scenario.recruiting) assert.match(notice.textContent, /Ask your instructor to reopen Week 1/);
+    if (!scenario.lineup && scenario.complete) {
+      assert.match(env.root.textContent, /Your next assignment will appear here when it opens/);
+      assert.doesNotMatch(env.root.textContent, /Week 2 is unfinished/);
+    }
+    if (scenario.card === '2') assert.match(cards[0].textContent, /3 of 3 starting decisions completed/);
+    assert.ok(env.root.querySelector('[data-route="roster"]'), 'basic roster remains available');
+    assert.deepEqual(env.session.record, before, 'home rendering preserves saved progress and permissions');
+  } finally { env.controller.dispose(); }
+});

@@ -21,6 +21,15 @@ Instructor detail reporting can inspect saved progress while View as Student
 uses the effective student projection. Neither view initializes a league,
 records a student login or writes student progress.
 
+Team home shows only the earliest unfinished week's assignment card once that
+week is unlocked. Recruiting completion advances from Week 1 to Week 2; Week 2
+requires saved lineup confirmation. Later unlocked work stays off home until
+earlier work is complete. A prominent catch-up notice appears when an unfinished
+earlier week trails a later unlock; locked earlier work directs the student to
+the instructor. Locked/redacted completion uses neutral waiting copy. The
+read-only instructor preview follows the same home presentation. Weekly access
+and navigation continue to use the independent backend permissions.
+
 ## Domain and persistence
 
 `League.gs` retains compact deterministic league storage and stable portrait

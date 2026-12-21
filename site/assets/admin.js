@@ -3,7 +3,7 @@ import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localD
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261221-week2";
 import { createPortraitObserver } from "./player-portraits.js?v=20261221-week2";
-import { statValue, money, heightLabel, filterAndSortPlayers } from "./management.js?v=20261221-week2";
+import { statValue, money, heightLabel, filterAndSortPlayers } from "./management.js?v=20261221-home-progress";
 
 const NAV = [["dashboard", "Dashboard", "▦"], ["accounts", "Accounts", "▤"], ["activity", "Activity History", "◷"], ["controls", "Game Controls", "⚑"], ["backups", "Backups", "▱"], ["settings", "Settings", "⚙"]];
 const FEATURES = [{ key: "recruiting", label: "Recruiting" }, { key: "teamStats", label: "Team statistics" }, { key: "advancedAnalytics", label: "Advanced analytics" }, { key: "gameLog", label: "Game log" }];
@@ -197,7 +197,16 @@ function studentPreview(record) {
     content = filters + inspectedPlayers(filtered, league) + (board === 'recruiting' ? '<p class="table-note">Signing and shortlist changes are unavailable in read-only preview. Current shortlist: ' + esc(league.candidates.filter(player => league.shortlistIds.includes(player.id)).map(player => player.name).join(', ') || 'None') + '</p>' : '');
   } else {
     const last = league.lastSeasonRecord;
-    content = '<section class="panel"><h2>' + (league.complete ? "Your roster is ready" : "Build your next roster") + '</h2><p>Week 1</p><dl class="detail-grid">' + [["Last season", last.wins + "–" + last.losses + (last.draws != null ? "–" + last.draws : "")], ["Roster", league.roster.length + " / " + league.totalSpots], ["Recruiting funds", money(league.budget, league.config.currency)], ["Existing annual payroll", money(league.payroll, league.config.currency)]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + esc(value) + '</dd></div>').join('') + '<h3>Open roster spots</h3><p>' + esc(league.openings.filter(item => item.count > 0).map(item => item.label + " × " + item.count).join(', ') || 'All roster spots are filled.') + '</p>' + button(league.complete ? 'View your roster' : 'View recruiting board', 'data-detail-tab="' + (league.complete ? 'roster' : 'recruiting') + '"') + '</section>';
+    const week1Open = record.features?.recruiting !== false;
+    const week2Open = record.features?.startingLineup === true;
+    const week1Done = league.complete === true, week2Done = league.lineup?.confirmed === true;
+    const behind = !week1Done && week2Open;
+    const notice = behind ? '<section class="panel assignment-notice" role="status"><p class="table-note">ASSIGNMENT PROGRESS</p><h2>YOU’RE BEHIND ON ASSIGNMENTS</h2><p>Week 2 is open, but Week 1 is unfinished. ' + (week1Open ? 'Complete Week 1 recruiting to catch up.' : 'Ask your instructor to reopen Week 1 so you can finish recruiting.') + '</p></section>' : '';
+    let assignment;
+    if (!week1Done && week1Open) assignment = '<section class="panel preview-assignment" data-week-assignment="week1"><p class="table-note">Week 1</p><h2>Build your next roster</h2><h3>Open roster spots</h3><p>' + esc(league.openings.filter(item => item.count > 0).map(item => item.label + " × " + item.count).join(', ')) + '</p>' + button('View recruiting board', 'data-detail-tab="recruiting"') + '</section>';
+    else if (week1Done && week2Open && !week2Done) assignment = '<section class="panel preview-assignment" data-week-assignment="week2"><p class="table-note">Week 2 · Overrated?</p><h2>Choose your starters</h2><p>' + (league.lineup?.decisions?.length || 0) + ' of 3 starting decisions completed. Confirm and save the lineup to finish Week 2.</p>' + button('Manage starting lineup', 'data-detail-tab="lineup"') + '</section>';
+    else assignment = '<section class="panel" role="status"><h2>' + (week1Done ? 'You’re up to date' : 'Your team is ready') + '</h2><p>' + (!week1Done && !week1Open && week2Open ? 'Ask your instructor to reopen Week 1 so you can finish recruiting.' : week1Done && week2Open && week2Done ? 'All currently available assignments are complete.' : 'Your next assignment will appear here when it opens.') + '</p></section>';
+    content = notice + assignment + '<section class="panel"><h2>Team overview</h2><dl class="detail-grid">' + [["Last season", last.wins + "–" + last.losses + (last.draws != null ? "–" + last.draws : "")], ["Roster", league.roster.length + " / " + league.totalSpots], ["Recruiting funds", money(league.budget, league.config.currency)], ["Existing annual payroll", money(league.payroll, league.config.currency)]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + esc(value) + '</dd></div>').join('') + '</dl>' + button('View your roster', 'data-detail-tab="roster"') + '</section>';
   }
   return intro + tabs + content + footer;
 }

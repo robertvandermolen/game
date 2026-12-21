@@ -200,15 +200,29 @@ export function createManagement({ root, session, onLogout }) {
     return '<footer class="management-footer">' + DISCLAIMER + '<span>Currency: ' + esc(league()?.config?.currencyLabel || "USD") + '. Existing annual payroll is separate from recruiting funds.</span></footer>';
   }
 
+  function homeAssignment() {
+    const state = league();
+    const recruitingOpen = features().recruiting !== false;
+    const lineupOpen = features().startingLineup === true;
+    const behind = !state.complete && lineupOpen;
+    const notice = behind ? '<section class="management-panel assignment-notice" role="status" aria-labelledby="assignment-notice-title"><p class="round-eyebrow">Catch up</p><h2 id="assignment-notice-title">YOU’RE BEHIND ON ASSIGNMENTS</h2><p>Week 2 is open, but Week 1 is unfinished. ' + (recruitingOpen ? 'Finish recruiting to move on to your starting lineup.' : 'Ask your instructor to reopen Week 1 so you can finish recruiting.') + '</p></section>' : '';
+    if (!state.complete && recruitingOpen) {
+      const vacancies = state.totalSpots - state.roster.length;
+      return notice + '<section class="management-panel next-step" data-assignment-week="1"><p class="round-eyebrow">Week 1</p><h2>BUILD YOUR NEXT ROSTER</h2><p class="next-copy">Fill ' + vacancies + ' open ' + (vacancies === 1 ? 'spot' : 'spots') + '. Compare the reports before you sign.</p>' + openings() + '<button class="management-primary" type="button" data-route="recruiting">' + (behind ? 'Finish Week 1' : 'View recruiting board') + ARROW + '</button></section>';
+    }
+    if (state.complete && lineupOpen && state.lineup?.confirmed !== true) {
+      return '<section class="management-panel next-step" data-assignment-week="2"><p class="round-eyebrow">Week 2 · Overrated?</p><h2>CHOOSE YOUR STARTERS</h2><p class="next-copy">' + (state.lineup?.decisions?.length || 0) + ' of 3 starting decisions completed.</p><button type="button" class="management-primary" data-route="lineup">Manage starting lineup ' + ARROW + '</button></section>';
+    }
+    const waitingForRecruiting = !state.complete;
+    return notice + '<section class="management-panel assignment-status"><h2>' + (waitingForRecruiting ? 'YOUR TEAM IS READY' : 'YOU’RE UP TO DATE') + '</h2><p class="next-copy">' + (waitingForRecruiting ? 'Week 1 recruiting is currently locked. ' + (behind ? 'Your instructor needs to reopen it before you can continue.' : 'Your assignment will appear here when it opens.') : lineupOpen ? 'You’ve completed all available game assignments.' : 'Your next assignment will appear here when it opens.') + '</p></section>';
+  }
+
   function home() {
     const state = league();
     const last = state.lastSeasonRecord;
-    const vacancies = state.totalSpots - state.roster.length;
-    return '<main class="management-main home-layout"><section class="management-panel next-step"><p class="round-eyebrow">Week 1</p><h2>' + (state.complete ? "YOUR ROSTER IS READY" : "BUILD YOUR NEXT ROSTER") + '</h2><p class="next-copy">' +
-      (features().recruiting === false ? 'Your team is ready. Recruiting opens when your instructor unlocks Week 1.' : state.complete ? 'Your recruiting round is complete. Review your signings and the roster.' : 'Fill ' + vacancies + ' open ' + (vacancies === 1 ? "spot" : "spots") + '. Compare the reports before you sign.') +
-      '</p>' + openings() + '<button class="management-primary" type="button" data-route="' + (state.complete || features().recruiting === false ? "roster" : "recruiting") + '">' + (state.complete || features().recruiting === false ? "View your roster" : "View recruiting board") + ARROW + '</button></section>' +
+    return '<main class="management-main home-layout">' + homeAssignment() +
       '<section class="management-panel season-summary"><h2>LAST SEASON</h2><p class="season-record">' + last.wins + '–' + last.losses + (last.draws ? '–' + last.draws : '') + '</p><p>' + esc(state.history?.[0]?.seasonLabel || "Last season") + '</p><dl class="home-totals"><div><dt>Existing annual payroll</dt><dd>' + formatMoney(state.payroll) + '</dd></div><div><dt>Recruiting funds remaining</dt><dd>' + formatMoney(state.budget) + '</dd></div></dl><button type="button" class="management-secondary" data-route="roster">Review current roster ' + ARROW + '</button></section>' +
-      (features().startingLineup ? '<section class="management-panel next-step"><p class="round-eyebrow">Week 2 · Overrated?</p><h2>CHOOSE YOUR STARTERS</h2><p>' + (state.lineup?.decisions?.length || 0) + ' of 3 starting decisions completed.</p><button type="button" class="management-primary" data-route="lineup">Manage starting lineup ' + ARROW + '</button></section>' : '') + '<section class="management-panel league-history"><h2>YOUR LEAGUE</h2><p class="muted">Last season’s opponents</p><div class="opponent-grid">' + (state.opponents || []).map((opponent) => {
+      '<section class="management-panel league-history"><h2>YOUR LEAGUE</h2><p class="muted">Last season’s opponents</p><div class="opponent-grid">' + (state.opponents || []).map((opponent) => {
         const team = opponent.team || opponent;
         const name = team.name || ((team.homeCity || "") + " " + (team.nickname || ""));
         const history = opponent.lastSeasonRecord || opponent.record;

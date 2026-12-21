@@ -129,3 +129,12 @@ Keep discovery implicit: no recommended player, exposed teaching pattern,
 combined rating, LLM evaluation or answer key in student projections. Instructor
 inspection and lineup reporting remain strictly read-only. Extend meaningful
 nonplayable tests across every sport and preserve existing regression coverage.
+
+Team home shows one assignment card: the earliest unfinished week, only when
+that week is unlocked. Completed and later weeks do not retain home cards.
+Week 1 completes when recruiting is full; Week 2 completes only on saved lineup
+confirmation. A later unlocked week with earlier work unfinished shows a
+prominent catch-up notice. If earlier work is locked, explain instructor access
+is needed and keep the later card hidden. Locked, redacted progress gets neutral
+waiting copy. This home presentation does not change independent week access,
+completed-work review or saved progress; it never infers due dates or grades.

@@ -174,6 +174,12 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
 .home-layout { display: grid; grid-template-columns: 1.1fr 1fr; gap: 30px; }
 .home-layout .round-eyebrow { color: #86c9f4; margin: 0 0 20px; font-weight: 700; }
 .next-step h2 { font-size: clamp(36px, 2.5vw, 64px); }
+.assignment-notice { grid-column: 1 / -1; border: 2px solid #edbb68; border-left-width: 8px; background: #243344; }
+.home-layout .assignment-notice .round-eyebrow { color: #ffd58c; margin-bottom: 12px; }
+.assignment-notice h2 { color: #ffe0a8; font-size: clamp(30px, 3vw, 56px); line-height: 1.1; }
+.assignment-notice > p:last-child { color: #f2e7d5; margin: 18px 0 0; max-width: 900px; line-height: 1.6; }
+.assignment-status h2 { font-size: clamp(30px, 2.5vw, 48px); }
+
 .next-copy { color: #c9d9e9; max-width: 600px; }
 .next-step .management-primary { max-width: 480px; margin-top: 28px; }
 .season-summary .season-record { font-family: SM400Condensed, sans-serif; font-size: clamp(60px, 5vw, 128px); color: #88d0fa; }

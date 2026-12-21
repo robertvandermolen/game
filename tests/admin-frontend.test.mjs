@@ -422,3 +422,40 @@ test("instructor lineup progress shows both decision snapshots and automatic ass
   for (const expected of ['Starter Alpha', 'Alternative Gamma', 'Points / game', '60 / 10 = 6', '50 / 5 = 10', 'Automatic Beta', 'Automatically assigned', 'Lineup confirmed']) assert.ok(markup.includes(expected), expected);
   assert.doesNotMatch(markup, /data-sign|data-lineup-save|data-create-team|data-shortlist/);
 });
+
+test("team home preview shows only the unfinished weekly assignment and preserves read-only progress", async () => {
+  const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
+  const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
+  const context = vm.createContext({ SPORT_IDS, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, money });
+  vm.runInContext(source.slice(0, bootstrap) + '\nsession={hasPending:false};detailTab="overview";globalThis.previewHomeFixture=record=>studentPreview(record);', context);
+  const base = { gameId: "PRIVATE-LEAGUE-FIXTURE", stage: "team-home", sport: "basketball", organization: { homeCity: "Fixture City", nickname: "Foxes" },
+    league: { sportLabel: "Basketball", complete: false, roster: [{ id: "a" }, { id: "b" }], totalSpots: 3, budget: 100000, payroll: 200000, config: { currency: "USD" }, lastSeasonRecord: { wins: 12, losses: 18 }, openings: [{ label: "Center", count: 1 }] },
+    features: { recruiting: true, startingLineup: false }, instructorOnly: "PRIVATE-TEACHING-FIXTURE" };
+  const cases = [
+    { recruiting: true, lineupOpen: false, complete: false, confirmed: false, card: "week1", behind: false },
+    { recruiting: true, lineupOpen: true, complete: false, confirmed: false, card: "week1", behind: true },
+    { recruiting: true, lineupOpen: true, complete: true, confirmed: false, card: "week2", behind: false },
+    { recruiting: true, lineupOpen: true, complete: true, confirmed: true, card: null, behind: false },
+    { recruiting: false, lineupOpen: true, complete: false, confirmed: false, card: null, behind: true, reopen: true },
+    { recruiting: true, lineupOpen: false, complete: true, confirmed: null, card: null, behind: false },
+    { recruiting: true, lineupOpen: true, complete: false, confirmed: true, card: "week1", behind: true },
+    { recruiting: false, lineupOpen: false, complete: false, confirmed: null, card: null, behind: false },
+    { recruiting: false, lineupOpen: true, complete: true, confirmed: false, card: "week2", behind: false },
+  ];
+  for (const scenario of cases) {
+    const record = structuredClone(base);
+    record.features.recruiting = scenario.recruiting; record.features.startingLineup = scenario.lineupOpen;
+    record.league.complete = scenario.complete;
+    record.league.lineup = scenario.confirmed == null ? null : { confirmed: scenario.confirmed, decisions: [{}, {}, {}] };
+    const before = structuredClone(record), markup = context.previewHomeFixture(record);
+    const weeklyCards = [...markup.matchAll(/data-week-assignment="([^"]+)"/g)].map(match => match[1]);
+    assert.deepEqual(weeklyCards, scenario.card ? [scenario.card] : [], JSON.stringify(scenario));
+    assert.equal(markup.includes("YOU’RE BEHIND ON ASSIGNMENTS"), scenario.behind, JSON.stringify(scenario));
+    assert.match(markup, /Instructor preview · Read only/);
+    assert.doesNotMatch(markup, /data-account-operation|data-confirm-sign|data-save-lineup|data-sign=|data-shortlist=|PRIVATE-LEAGUE-FIXTURE|PRIVATE-TEACHING-FIXTURE/);
+    if (scenario.reopen) assert.match(markup, /Ask your instructor to reopen Week 1/);
+    if (scenario.card === 'week2') assert.match(markup, /3 of 3 starting decisions completed.*Confirm and save/);
+    if (scenario.confirmed == null) assert.doesNotMatch(markup, /unfinished/);
+    assert.deepEqual(record, before, "preview rendering must never change progress");
+  }
+});
