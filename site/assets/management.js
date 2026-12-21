@@ -309,14 +309,22 @@ export function createManagement({ root, session, onLogout }) {
 
   function roster() {
     const state = league();
+    const available = features();
     const filtered = filterAndSortPlayers(state.roster, boardState.roster);
     const selected = filtered.find((player) => player.id === selectedRoster) || filtered[0];
     if (selected) selectedRoster = selected.id;
-    return '<main class="management-main roster-layout roster-workspace"><section class="player-list"><div class="section-heading"><div><h2>CURRENT ROSTER</h2><p>Last season</p></div><span class="roster-count">' + filtered.length + ' players</span></div><div class="roster-toolbar"><div class="recruit-filters roster-filters"><label>Position<select id="roster-position" data-position-board="roster" data-focus-key="roster-position-filter">' + positionOptions(state.roster, boardState.roster.position) + '</select></label></div>' +
-      (features().statisticalRates ? rateControls("roster", state.roster) : "") + '</div>' + (filtered.length ? table(filtered, false) : '<div class="management-panel empty-state"><h3>No players in this view</h3><p>Choose another position or show all positions.</p></div>') +
-      '<p class="payroll-caption">Existing annual payroll: <strong>' + formatMoney(state.payroll) + '</strong></p></section><div class="roster-details' + (features().playerComparisons ? ' has-comparison' : '') + '"><aside class="roster-sidebar">' +
-      (selected ? playerSummary(selected, false) : "") + '<section class="management-panel open-spots"><h2>OPEN ROSTER SPOTS</h2>' + openings() + (!routeAllowed({ page: 'recruiting' }, features(), state) ? '' : '<button class="management-primary" type="button" data-route="recruiting">View recruiting board ' + ARROW + '</button>') + '</section></aside>' +
-      (features().playerComparisons ? comparisonPanel(state.roster, "roster") : "") + '</div></main>';
+    const positionFilter = '<label>Position<select id="roster-position" data-position-board="roster" data-focus-key="roster-position-filter">' + positionOptions(state.roster, boardState.roster.position) + '</select></label>';
+    const playerTable = filtered.length ? table(filtered, false) : '<div class="management-panel empty-state"><h3>No players in this view</h3><p>Choose another position or show all positions.</p></div>';
+    const payroll = '<p class="payroll-caption">Existing annual payroll: <strong>' + formatMoney(state.payroll) + '</strong></p>';
+    const sidebar = '<aside class="roster-sidebar">' + (selected ? playerSummary(selected, false) : "") +
+      '<section class="management-panel open-spots"><h2>OPEN ROSTER SPOTS</h2>' + openings() + (!routeAllowed({ page: 'recruiting' }, available, state) ? '' : '<button class="management-primary" type="button" data-route="recruiting">View recruiting board ' + ARROW + '</button>') + '</section></aside>';
+    if (available.statisticalRates !== true) {
+      return '<main class="management-main roster-layout"><section class="player-list"><div class="section-heading"><h2>CURRENT ROSTER</h2><p>Last season</p></div><div class="recruit-filters roster-filters">' + positionFilter + '<span>' + filtered.length + ' players</span></div>' +
+        playerTable + payroll + '</section>' + sidebar + '</main>';
+    }
+    return '<main class="management-main roster-layout roster-workspace"><section class="player-list"><div class="section-heading"><div><h2>CURRENT ROSTER</h2><p>Last season</p></div><span class="roster-count">' + filtered.length + ' players</span></div><div class="roster-toolbar"><div class="recruit-filters roster-filters">' + positionFilter + '</div>' +
+      rateControls("roster", state.roster) + '</div>' + playerTable + payroll + '</section><div class="roster-details' + (available.playerComparisons ? ' has-comparison' : '') + '">' + sidebar +
+      (available.playerComparisons ? comparisonPanel(state.roster, "roster") : "") + '</div></main>';
   }
 
   function recruiting() {

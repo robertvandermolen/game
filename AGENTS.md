@@ -147,7 +147,9 @@ hover, keyboard focus or the touch help control. Keep these popovers outside
 scrolling tables so descriptions remain visible. Once Week 2 is available to that student, the
 selected statistic uses adjacent total/opportunity and calculated-rate columns,
 both sortable; retain the formula and sample size. Week 1 still exposes totals
-only. Stat terminology is maintained in `site/assets/stat-help.js`.
+only, using the original roster table and adjacent player sidebar. Switch to the
+full-width analysis layout only when Week 2 rates become available to that
+student. Stat terminology is maintained in `site/assets/stat-help.js`.
 
 Once a league has completed Week 1 recruiting and its effective Week 2 access
 is unlocked, student Recruiting and Recruiting History close automatically.
