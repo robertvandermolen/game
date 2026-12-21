@@ -40,8 +40,8 @@ Owned-roster reports and Week 2 lineup activity remain available. Authorized
 instructor inspection uses the retained recruiting history; View as Student
 applies the same closure as the student interface.
 
-The backend week registry defines implemented features and completion handlers
-for the 16-week chain. Week 1 completes when its roster is full; Week 2 requires
+The backend week registry defines implemented features for the 16-week chain;
+`LeagueCore.completion` supplies its authoritative completion facts. Week 1 completes when its roster is full; Week 2 requires
 saved lineup confirmation. Unimplemented weeks and unregistered future feature
 flags remain unavailable, including legacy preview toggles. Class settings and
 individual overrides are retained. Student reads/saves use gated feature flags;

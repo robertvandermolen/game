@@ -158,8 +158,8 @@ settings, owned-player reports and instructor inspection. This lifecycle rule
 supersedes general student review access to completed recruiting work.
 
 Sequential access applies to all present and future course features. Register
-each implemented week’s feature membership and completion predicate in the
-backend week rules. Week 1 completes with a full recruited roster; Week 2
+each implemented week’s feature membership in `SportsStorage.weekRules` and
+its authoritative completion fact in `LeagueCore.completion`. Week 1 completes with a full recruited roster; Week 2
 completes with saved lineup confirmation. Later weeks require every earlier
 completion, even if the instructor opens several weeks ahead. Unimplemented
 weeks and unregistered future features fail closed. Enforce this in projections
