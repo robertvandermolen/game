@@ -36,7 +36,18 @@ were exactly equivalent to the baseline, with their hashes, versions, timestamps
 and saved states unchanged. Compact projections include the new weekly fields.
 No existing student account was logged in to or changed during verification.
 
-Frontend publication and browser verification are recorded below once complete.
+## Frontend publication
+
+Implementation commit `be51cb5` was pushed to `main`. The existing
+[Pages workflow](https://github.com/robertvandermolen/game/actions/runs/50886025260)
+completed successfully. Both HTML entry pages and five changed JavaScript/CSS
+assets were fetched from the canonical live site and matched the committed
+source byte for byte. Cache versions use `20261221-week2`.
+
+Native Chrome completed Google instructor sign-in and loaded the weekly controls
+with four original leagues, Week 1 unlocked and Week 2 locked. No weekly setting
+or student record was changed during this inspection. Student gameplay and
+lineup screens were checked through the nonplayable all-sport controller tests.
 Private instructor procedures and release records remain under ignored
 `.local/docs/`.
 
