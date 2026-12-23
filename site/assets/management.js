@@ -238,26 +238,32 @@ export function createManagement({ root, session, onLogout }) {
     const state = league();
     const recruitingOpen = features().recruiting !== false;
     const lineupOpen = features().startingLineup === true;
-    const unlockedWeeks = record()?.progression?.unlockedWeeks || record()?.weeks;
-    const lineupUnlocked = unlockedWeeks?.week2 ?? (record()?.features?.startingLineup === true);
-    const behind = record()?.progression?.behind ?? (!state.complete && lineupUnlocked);
-    const currentWeek = record()?.progression?.currentWeek || (state.complete ? 'week2' : 'week1');
-    const currentNumber = Number(currentWeek.replace('week', ''));
-    const laterNumber = Object.entries(unlockedWeeks || { week2: lineupUnlocked }).filter(([key, open]) => open && Number(key.replace('week', '')) > currentNumber).map(([key]) => Number(key.replace('week', ''))).sort((a, b) => a - b)[0] || currentNumber + 1;
+    const unlockedWeeks = record()?.progression?.unlockedWeeks || record()?.weeks || {
+      week1: recruitingOpen, week2: record()?.features?.startingLineup === true, week3: record()?.features?.currentSeason === true,
+    };
+    const currentWeek = record()?.progression ? record().progression.currentWeek :
+      (!state.complete ? 'week1' : lineupOpen && state.lineup?.confirmed !== true ? 'week2' : features().playingTime && state.season?.decision?.confirmed !== true ? 'week3' : null);
+    const currentNumber = Number(currentWeek?.replace('week', ''));
+    const laterNumber = Object.entries(unlockedWeeks).filter(([key, open]) => open === true && /^week(?:[1-9]|1[0-6])$/.test(key) && Number(key.replace('week', '')) > currentNumber).map(([key]) => Number(key.replace('week', ''))).sort((a, b) => a - b)[0];
+    const behind = currentNumber > 0 && laterNumber !== undefined;
     const catchUp = currentNumber === 1 ? (recruitingOpen ? 'Finish recruiting to move on to your starting lineup.' : 'Ask your instructor to reopen Week 1 so you can finish recruiting.') : (unlockedWeeks?.[currentWeek] === false ? 'Ask your instructor to reopen Week ' + currentNumber + ' so you can finish it.' : currentNumber === 2 ? 'Confirm and save your starting lineup to finish Week 2.' : 'Finish your current assignment before moving on.');
     const notice = behind ? '<section class="management-panel assignment-notice" role="status" aria-labelledby="assignment-notice-title"><p class="round-eyebrow">Catch up</p><h2 id="assignment-notice-title">YOU’RE BEHIND ON ASSIGNMENTS</h2><p>Week ' + laterNumber + ' is open for the class, but Week ' + currentNumber + ' is unfinished. ' + catchUp + '</p></section>' : '';
-    if (!state.complete && recruitingOpen) {
-      const vacancies = state.totalSpots - state.roster.length;
-      return notice + '<section class="management-panel next-step" data-assignment-week="1"><p class="round-eyebrow">Week 1</p><h2>BUILD YOUR NEXT ROSTER</h2><p class="next-copy">Fill ' + vacancies + ' open ' + (vacancies === 1 ? 'spot' : 'spots') + '. Compare the reports before you sign.</p>' + openings() + '<button class="management-primary" type="button" data-route="recruiting">' + (behind ? 'Finish Week 1' : 'View recruiting board') + ARROW + '</button></section>';
+    // All current and future assignment cards share the same catch-up notice.
+    function currentAssignment() {
+      if (!state.complete && recruitingOpen) {
+        const vacancies = state.totalSpots - state.roster.length;
+        return '<section class="management-panel next-step" data-assignment-week="1"><p class="round-eyebrow">Week 1</p><h2>BUILD YOUR NEXT ROSTER</h2><p class="next-copy">Fill ' + vacancies + ' open ' + (vacancies === 1 ? 'spot' : 'spots') + '. Compare the reports before you sign.</p>' + openings() + '<button class="management-primary" type="button" data-route="recruiting">' + (behind ? 'Finish Week 1' : 'View recruiting board') + ARROW + '</button></section>';
+      }
+      if (state.complete && lineupOpen && state.lineup?.confirmed !== true) {
+        return '<section class="management-panel next-step" data-assignment-week="2"><p class="round-eyebrow">Week 2 · Overrated?</p><h2>CHOOSE YOUR STARTERS</h2><p class="next-copy">' + (state.lineup?.decisions?.length || 0) + ' of 3 starting decisions completed.</p><button type="button" class="management-primary" data-route="lineup">Manage starting lineup ' + ARROW + '</button></section>';
+      }
+      if (state.complete && features().playingTime && state.season?.decision?.confirmed !== true) {
+        return '<section class="management-panel next-step" data-assignment-week="3"><p class="round-eyebrow">Week 3 · Boom or Bust?</p><h2>WHO DESERVES MORE PLAYING TIME?</h2><p class="next-copy">Your opening five games are in. Compare a starter and a reserve, then save one playing-time decision.</p><button type="button" class="management-primary" data-route="playing-time">Review performances and decide ' + ARROW + '</button></section>';
+      }
+      const waitingForRecruiting = !state.complete;
+      return '<section class="management-panel assignment-status"><h2>' + (waitingForRecruiting ? 'YOUR TEAM IS READY' : behind ? 'ASSIGNMENT WAITING' : 'YOU’RE UP TO DATE') + '</h2><p class="next-copy">' + (waitingForRecruiting ? 'Week 1 recruiting is currently locked. ' + (behind ? 'Your instructor needs to reopen it before you can continue.' : 'Your assignment will appear here when it opens.') : lineupOpen ? 'You’ve completed all available game assignments.' : 'Your next assignment will appear here when it opens.') + '</p></section>';
     }
-    if (state.complete && lineupOpen && state.lineup?.confirmed !== true) {
-      return '<section class="management-panel next-step" data-assignment-week="2"><p class="round-eyebrow">Week 2 · Overrated?</p><h2>CHOOSE YOUR STARTERS</h2><p class="next-copy">' + (state.lineup?.decisions?.length || 0) + ' of 3 starting decisions completed.</p><button type="button" class="management-primary" data-route="lineup">Manage starting lineup ' + ARROW + '</button></section>';
-    }
-    if (state.complete && features().playingTime && state.season?.decision?.confirmed !== true) {
-      return notice + '<section class="management-panel next-step" data-assignment-week="3"><p class="round-eyebrow">Week 3 · Boom or Bust?</p><h2>WHO DESERVES MORE PLAYING TIME?</h2><p class="next-copy">Your opening five games are in. Compare a starter and a reserve, then save one playing-time decision.</p><button type="button" class="management-primary" data-route="playing-time">Review performances and decide ' + ARROW + '</button></section>';
-    }
-    const waitingForRecruiting = !state.complete;
-    return notice + '<section class="management-panel assignment-status"><h2>' + (waitingForRecruiting ? 'YOUR TEAM IS READY' : 'YOU’RE UP TO DATE') + '</h2><p class="next-copy">' + (waitingForRecruiting ? 'Week 1 recruiting is currently locked. ' + (behind ? 'Your instructor needs to reopen it before you can continue.' : 'Your assignment will appear here when it opens.') : lineupOpen ? 'You’ve completed all available game assignments.' : 'Your next assignment will appear here when it opens.') + '</p></section>';
+    return notice + currentAssignment();
   }
 
   function home() {

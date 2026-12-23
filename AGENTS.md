@@ -137,8 +137,10 @@ Team home shows one assignment card: the earliest unfinished week, only when
 that week is unlocked. Completed and later weeks do not retain home cards.
 Week 1 completes when recruiting is full; Week 2 completes only on saved lineup
 confirmation. A later unlocked week with earlier work unfinished shows a
-prominent catch-up notice. If earlier work is locked, explain instructor access
-is needed and keep the later card hidden. Locked, redacted progress gets neutral
+prominent catch-up notice for every implemented week, including Week 2 when
+Week 3 is unlocked and all future weeks. Render the notice independently of the
+assignment card so adding a new card cannot hide it. If earlier work is locked,
+explain instructor access is needed and keep the later card hidden. Locked, redacted progress gets neutral
 waiting copy. Class unlock settings remain independent. Student tool availability follows
 completion prerequisites; home presentation never changes saved progress or
 infers due dates or grades.

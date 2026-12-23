@@ -5,6 +5,7 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 const Week2Core = createRequire(import.meta.url)("../backend/apps_script/Week2.gs");
 const SeasonCore = createRequire(import.meta.url)("../backend/apps_script/Season.gs");
+const SportsStorage = createRequire(import.meta.url)("../backend/apps_script/Core.gs");
 import { renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "../site/assets/season.js";
 import { statHelp } from "../site/assets/stat-help.js";
 import { athleticText, escapeText } from "../site/assets/athletic-type.js";
@@ -983,5 +984,89 @@ test('Week 3 controller removes the home card after confirmation and never expos
       assert.equal(env.root.querySelector('[data-route="playing-time"]'), null);
       assert.ok(env.root.querySelector('[data-assignment-week="1"]'));
     }
+  } finally { env.controller.dispose(); }
+});
+
+test('catch-up notice: every course week detects a later configured unlock without bypassing prerequisites', () => {
+  const keys = Array.from({ length: 16 }, (_, i) => 'week' + (i + 1));
+  const futureRules = keys.map(key => ({ key, implemented: true, features: [] }));
+  for (let current = 1; current < 16; current++) {
+    const unlocked = Object.fromEntries(keys.map((key, index) => [key, index + 1 <= current || index === 15]));
+    const completed = Object.fromEntries(keys.map((key, index) => [key, index + 1 < current]));
+    const before = clone({ unlocked, completed });
+    let progress = SportsStorage.resolveWeekAccess(unlocked, completed, futureRules);
+    assert.equal(progress.currentWeek, 'week' + current);
+    assert.equal(progress.behind, true, 'Week ' + current + ' remains unfinished when Week 16 opens');
+    assert.equal(progress.availableWeeks.week16, false, 'a future unlock cannot bypass unfinished work');
+    assert.deepEqual({ unlocked, completed }, before);
+    unlocked.week16 = false;
+    progress = SportsStorage.resolveWeekAccess(unlocked, completed, futureRules);
+    assert.equal(progress.behind, false, 'the current unlock alone does not make a student behind');
+    unlocked['week' + current] = false; unlocked.week16 = true;
+    progress = SportsStorage.resolveWeekAccess(unlocked, completed, futureRules);
+    assert.equal(progress.behind, true, 'locking unfinished work does not remove the catch-up need');
+    assert.equal(progress.availableWeeks['week' + current], false);
+  }
+});
+
+test('catch-up notice: unfinished Week 2 keeps its assignment card and warning when Week 3 is unlocked', () => {
+  const record = week2Record();
+  record.league.lineup = { confirmed: false, decisions: [] };
+  const weeks = Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i < 3]));
+  record.weeks = weeks;
+  record.progression = { unlockedWeeks: clone(weeks), availableWeeks: { ...weeks, week3: false }, completedWeeks: { week1: true, week2: false, week3: false }, currentWeek: 'week2', behind: true };
+  const before = clone(record), env = controllerHarness(record, 375);
+  try {
+    env.navigate('#/home');
+    const notice = env.root.querySelector('.assignment-notice');
+    assert.ok(notice, 'Week 2 must retain the computed catch-up notice alongside its card');
+    assert.match(notice.textContent, /YOU’RE BEHIND ON ASSIGNMENTS/);
+    assert.match(notice.textContent, /Week 3 is open.*Week 2 is unfinished/);
+    assert.match(notice.textContent, /Confirm and save your starting lineup/);
+    assert.deepEqual(env.root.querySelectorAll('[data-assignment-week]').map(card => card.dataset.assignmentWeek), ['2']);
+    assert.equal(env.root.querySelector('[data-route="playing-time"]'), null);
+    assert.equal(env.root.querySelector('.season-news'), null);
+    assert.deepEqual(env.session.record, before, 'home presentation never advances or edits saved progress');
+  } finally { env.controller.dispose(); }
+});
+
+test('catch-up notice: a locked unfinished Week 2 asks for instructor access while Week 3 stays hidden', () => {
+  const record = week2Record();
+  record.league.lineup = null;
+  record.features.statisticalRates = record.features.playerComparisons = record.features.startingLineup = false;
+  const weeks = Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i === 0 || i === 2]));
+  record.weeks = weeks;
+  record.progression = { unlockedWeeks: clone(weeks), completedWeeks: { week1: true, week2: false, week3: false }, currentWeek: 'week2' };
+  const before = clone(record), env = controllerHarness(record, 375);
+  try {
+    env.navigate('#/home');
+    const notice = env.root.querySelector('.assignment-notice');
+    assert.ok(notice, 'configured unlocks also support an older projection without a behind field');
+    assert.match(notice.textContent, /Week 3 is open.*Week 2 is unfinished/);
+    assert.match(notice.textContent, /Ask your instructor to reopen Week 2/);
+    assert.match(env.root.querySelector('.assignment-status').textContent, /ASSIGNMENT WAITING/);
+    assert.doesNotMatch(env.root.querySelector('.assignment-status').textContent, /YOU’RE UP TO DATE/);
+    assert.equal(env.root.querySelector('[data-assignment-week]'), null);
+    assert.equal(env.root.querySelector('[data-route="lineup"]'), null);
+    assert.equal(env.root.querySelector('[data-route="playing-time"]'), null);
+    assert.deepEqual(env.session.record, before);
+  } finally { env.controller.dispose(); }
+});
+
+test('catch-up notice: future week numbers and nonadjacent unlocks use the same generic home warning', () => {
+  const record = week2Record();
+  record.league.lineup = { confirmed: true, decisions: [] };
+  const weeks = Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i < 8 || i === 11]));
+  record.weeks = weeks;
+  record.progression = { unlockedWeeks: clone(weeks), completedWeeks: Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i < 7])), currentWeek: 'week8' };
+  const before = clone(record), env = controllerHarness(record, 375);
+  try {
+    env.navigate('#/home');
+    const notice = env.root.querySelector('.assignment-notice');
+    assert.ok(notice);
+    assert.match(notice.textContent, /Week 12 is open.*Week 8 is unfinished/);
+    assert.match(notice.textContent, /Finish your current assignment/);
+    assert.equal(env.root.querySelector('[data-assignment-week]'), null, 'a hypothetical future unlock never invents a playable assignment');
+    assert.deepEqual(env.session.record, before);
   } finally { env.controller.dispose(); }
 });

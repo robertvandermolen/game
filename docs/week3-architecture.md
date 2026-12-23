@@ -15,7 +15,9 @@ locks do not erase earlier completion facts. Weeks 4–16 fail closed.
 
 `LeagueCore.completion()` reads Week 3 completion only from a confirmed saved
 season decision. Home retains one assignment card for the earliest unfinished
-unlocked week, and configured later access continues to drive catch-up notices.
+unlocked week, and any configured later unlock drives the same catch-up notice.
+The notice is rendered independently of the assignment card for every current
+and future week, including an unfinished Week 2 when Week 3 is open.
 An ineligible student payload contains no season, news, game logs or assignment
 snapshots, including when an instructor opens Week 3 ahead of the student.
 
