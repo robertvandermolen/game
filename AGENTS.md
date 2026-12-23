@@ -223,3 +223,32 @@ versioned bounded season segments/private storage before growing a record past
 that limit; do not discard historical games or silently rerun an older engine.
 Pure or mocked tests must cover all nine sports, news facts, statistical
 invariants, eligibility, persistence, idempotency and read-only inspection.
+
+
+## Instructor week resets
+
+The instructor may explicitly reset one account to the beginning of an
+implemented week. Clear the selected week and every later implemented week;
+preserve earlier work, team identity, sport, the access code, account status,
+private league seed, generator version, portraits, unlock settings and unrelated
+private fields. Week 1 restores recruiting choices and its original budget;
+Week 2 clears lineup decisions and dependent season records; Week 3 clears its
+season games, news and coaching decisions. A subsequent eligible student visit
+uses the retained seed and lineup, so an unchanged setup reproduces the same
+opening results. This explicit instructor action is an exception to permanent
+season retention, never an effect of reading, relocking or changing a lineup.
+
+Every reset needs an authenticated instructor, a read-only preview of affected
+work, exact typed confirmation, both current account and game revisions, and a
+verified private backup before the existing recoverable transaction. Clear
+student save receipts so a pre-reset pending request cannot restore erased
+choices. Preserve audit and backup history; record the selected and affected
+weeks. Inspection and View as Student never offer or invoke reset actions.
+
+Each new implemented week MUST register its progress detector and clear handler
+in `WeekResetCore` alongside `SportsStorage.weekRules` and
+`LeagueCore.completion`. Its handler must clear all of that week's dependent
+records without touching earlier work, and its tests must cover cascading resets.
+An implemented week missing reset rules blocks its own reset and every earlier
+reset that could leave unknown dependent progress behind. Unimplemented weeks
+remain unavailable. Instructor operating documentation stays in `.local/docs/`.

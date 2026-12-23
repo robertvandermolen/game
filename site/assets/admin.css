@@ -25,3 +25,5 @@
 @media(max-width:720px){.admin-season-view .management-panel{padding:18px}.admin-season-view .management-main{width:94%;margin:16px auto}}
 
 .admin-season-view summary:focus-visible{outline:3px solid #8bd3ff;outline-offset:4px}
+
+.week-reset-panel{border-left:4px solid #b27b36}.week-reset-panel .table-toolbar{margin-top:18px;margin-bottom:0}.week-reset-summary{display:grid;gap:10px}.week-reset-summary ul{margin:0;padding-left:22px;display:grid;gap:10px}.week-reset-summary li p{margin-top:4px;font-size:13px}.week-reset-summary h3{margin-top:6px}

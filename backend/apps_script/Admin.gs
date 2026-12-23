@@ -28,6 +28,8 @@ var AdminCore = (function () {
     'admin.accounts.create': ['quantity', 'batchId', 'expectedAdminVersion', 'accessCodes'],
     'admin.accounts.change': ['operation', 'targets', 'confirmation', 'accessCode'],
     'admin.accounts.rename': ['target', 'homeCity', 'nickname'],
+    'admin.accounts.resetWeekPreview': ['target', 'week'],
+    'admin.accounts.resetWeek': ['target', 'week', 'confirmation'],
     'admin.activity.list': ['gameId', 'eventType', 'sport', 'from', 'to', 'limit', 'cursor'],
     'admin.controls.get': [],
     'admin.controls.set': ['feature', 'week', 'enabled', 'targets', 'expectedFeatureVersion'],
@@ -258,6 +260,51 @@ var AdminCore = (function () {
       if (!deps.backup) fail('NOT_CONFIGURED', 'Private backups are not configured.');
       return backupProjection(deps.backup(reason, { gameIds: rows.map(function (row) { return row.gameId; }), rows: clone(rows), meta: clone(meta), featureState: clone(features) }));
     }
+    function weekResetRules() {
+      if (typeof WeekResetCore !== 'undefined') return WeekResetCore;
+      if (typeof require === 'function') return require('./WeekReset.gs');
+      return null;
+    }
+    function resetCatalog(row) {
+      var rules = weekResetRules();
+      var catalog = rules ? rules.catalog(SportsStorage.weekRules()).filter(function (week) { return week.implemented; }) : weekCatalog().filter(function (week) { return week.implemented; }).map(function (week) {
+        return { key: week.key, label: week.label, resettable: false, unavailableReason: 'Week reset is not available in this backend version.' };
+      });
+      return catalog.map(function (week) {
+        return { key: week.key, label: week.label, available: week.resettable === true && !!row.state.league,
+          reason: !row.state.league ? 'This account has no saved league to reset.' : week.unavailableReason || null };
+      });
+    }
+    function resetPlan(row, week) {
+      var rules = weekResetRules(), catalog = resetCatalog(row);
+      var selected = catalog.filter(function (item) { return item.key === week; })[0];
+      if (!selected) fail('VALIDATION', 'Choose an implemented week with registered reset rules.');
+      var number = Number(week.slice(4));
+      var preserved = ['The account, access code, enabled or archived status, and login history.', 'The team identity, sport, original players, statistics, portraits and private league seed.',
+        'All work before Week ' + number + '.', 'Class unlocks and individual week overrides. A locked week still needs instructor access.', 'Existing private backups and audit history. A verified private backup is created before this reset.'];
+      if (!selected.available || !rules) return { week: week, label: selected.label, confirmation: 'RESET WEEK ' + number, hasChanges: false, canReset: false, reason: selected.reason, affectedWeeks: [], preserved: preserved };
+      var state = deps.normalizeState(row.state), planned;
+      try { planned = rules.plan(state.league, state.organization, week, SportsStorage.weekRules()); }
+      catch (failure) { if (failure && failure.leagueCode) fail(failure.leagueCode, failure.message); throw failure; }
+      function summary(key) {
+        var league = state.league;
+        if (key === 'week1') return 'Clear ' + league.signedIds.length + ' recruited players, ' + league.shortlistIds.length + ' shortlisted players and ' + (league.recruitingEvents || []).length + ' recorded recruiting events. Restore the original recruiting roster and budget.';
+        if (key === 'week2') return league.week2 ? 'Clear ' + (league.week2.decisions || []).length + ' starting-lineup decisions, their supporting-statistic snapshots, automatic assignments and draft or confirmation.' : 'No starting-lineup decisions are currently saved.';
+        if (key === 'week3') {
+          if (!league.season) return 'No current-season games, news or playing-time decisions are currently saved.';
+          var games = league.season.games.filter(function (game) { return game[1] === 0 || game[2] === 0; }).length;
+          return 'Clear the ' + games + ' opening games, corresponding league results and standings, published news, and playing-time draft, confirmation and future usage adjustment. The opening games are recreated from the retained league seed and lineup when the student next becomes eligible.';
+        }
+        var item = planned.summary.filter(function (entry) { return entry.week === key; })[0];
+        return item ? item.description : 'Clear all saved progress and decisions for ' + key.replace('week', 'Week ') + '.';
+      }
+      return { week: week, label: selected.label, confirmation: 'RESET WEEK ' + number, hasChanges: planned.changed === true, canReset: planned.changed === true,
+        reason: planned.changed === true ? null : 'There is no saved progress in this week or a later week to clear.',
+        affectedWeeks: planned.affectedWeeks.map(function (key) {
+          var item = catalog.filter(function (entry) { return entry.key === key; })[0];
+          return { key: key, label: item ? item.label : key.replace('week', 'Week '), summary: summary(key) };
+        }), preserved: preserved };
+    }
     function backupProjection(value) {
       var id = value && (value.backupId || value.id), count = value && (value.count === undefined ? value.accountCount : value.count);
       if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(id) || !timestamp(value.createdAt) || !version(count)) fail('UNAVAILABLE', 'Private backup confirmation is invalid.');
@@ -361,9 +408,13 @@ var AdminCore = (function () {
         if (!own) fail('NOT_FOUND', 'The account no longer exists.');
         var record = projectedRecord(own, meta, features), decisions = own.state.league;
         return { account: accountProjection(own, meta, features), record: record, activity: eventList(meta, { gameId: own.gameId }).slice(0, 200),
-          progress: progressProjection(own, record),
+          progress: progressProjection(own, record), weekReset: { catalog: resetCatalog(own) },
           decisionHistory: { signedPlayerIds: decisions ? decisions.signedIds.slice() : [], shortlistedPlayerIds: decisions ? decisions.shortlistIds.slice() : [], historicalEventsBeforeTracking: 'Unavailable; events before activity tracking were not recorded.' },
           instructorOnly: { available: false, note: 'Private simulation attributes and future outcomes are not included in inspection.' }, readOnly: true, adminVersion: meta.version };
+      }
+      if (action === 'admin.accounts.resetWeekPreview') {
+        var previewRow = targets({ targets: [request.target] }, rows, meta)[0];
+        return { plan: resetPlan(previewRow, request.week) };
       }
       if (action === 'admin.activity.list') { var events = page(eventList(meta, request), request, 200); return { activity: events.items, nextCursor: events.nextCursor, total: events.total, historyAvailableFrom: meta.trackingSince, activityDroppedBefore: meta.activityDroppedBefore || null, activityRetentionLimit: MAX_AUDIT }; }
       if (action === 'admin.controls.get') return { features: features.features, weeks: weekFlags(features), weekCatalog: weekCatalog(), featureVersion: features.featureVersion, accounts: accountList(rows, meta, features).slice(0, 50), nextCursor: rows.length > 50 ? '50' : null, total: rows.length, catalog: clone(FEATURES), adminVersion: meta.version };
@@ -405,6 +456,23 @@ var AdminCore = (function () {
           meta.batches = meta.batches.filter(function (batch) { return batch.batchId !== request.batchId; });
           result.deletedBatchId = request.batchId;
         }
+      } else if (action === 'admin.accounts.resetWeek') {
+        var resetRow = targets({ targets: [request.target] }, rows, meta)[0];
+        var plan = resetPlan(resetRow, request.week);
+        if (!plan.canReset || !plan.hasChanges) fail('VALIDATION', plan.reason || 'This week cannot be reset.');
+        if (request.confirmation !== plan.confirmation) fail('CONFIRMATION_REQUIRED', 'Enter ' + plan.confirmation + ' to clear this week and all later progress.');
+        var resetState = deps.normalizeState(resetRow.state), resetAccount = meta.accounts[resetRow.gameId];
+        // Validate revisions and the new state before the verified backup.
+        bump(meta.version); bump(resetAccount.accountVersion);
+        var resetLeague;
+        try { resetLeague = weekResetRules().resetFrom(resetState.league, resetState.organization, request.week, SportsStorage.weekRules()).league; }
+        catch (failure) { if (failure && failure.leagueCode) fail(failure.leagueCode, failure.message); throw failure; }
+        var resetNext = deps.normalizeState(Object.assign({}, resetState, { league: resetLeague, version: bump(resetState.version), updatedAt: at, receipts: [] }));
+        result.backup = snapshotBackup('reset-' + request.week, [resetRow], meta, features);
+        resetRow.state = resetNext;
+        resetAccount.accountVersion = bump(resetAccount.accountVersion);
+        resetAccount.lastActivityAt = at;
+        result.affectedIds = [resetRow.gameId]; result.plan = plan;
       } else if (action === 'admin.accounts.rename') {
         var renamed = targets({ targets: [request.target] }, rows, meta)[0];
         var existingState = deps.normalizeState(renamed.state);
@@ -466,6 +534,11 @@ var AdminCore = (function () {
       var affectedSports = [];
       incomingRows.forEach(function (row) { if (result.affectedIds.indexOf(row.gameId) !== -1 && row.state.sport && affectedSports.indexOf(row.state.sport) === -1) affectedSports.push(row.state.sport); });
       var audit = { eventId: deps.newId(), requestId: request.requestId, at: at, type: action === 'admin.accounts.change' || action === 'admin.batches.change' ? 'account-' + request.operation : action.replace(/^admin\./, ''), gameId: result.affectedIds.length === 1 ? result.affectedIds[0] : null, sport: affectedSports.length === 1 ? affectedSports[0] : null, actor: 'instructor', subjectHash: actor.subjectHash, details: { count: result.affectedIds.length, gameIds: result.affectedIds.slice(), sports: affectedSports } };
+      if (action === 'admin.accounts.resetWeek') {
+        audit.details.week = request.week;
+        audit.details.affectedWeeks = result.plan.affectedWeeks.map(function (week) { return week.key; });
+        audit.details.backupId = result.backup.backupId;
+      }
       appendAudit(meta, audit);
       var safeResult = clone(result); delete safeResult.issued;
       meta.receipts.push({ requestId: request.requestId, fingerprint: fingerprint, at: at, issuedCodes: result.issued.length > 0, result: safeResult });

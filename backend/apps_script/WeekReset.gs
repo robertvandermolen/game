@@ -1,0 +1,89 @@
+/* Pure instructor week-reset rules. Authorization, revisions, verified backups
+ * and persistence remain in Admin/Core and the existing shared journal.
+ */
+var WeekResetCore = (function () {
+  'use strict';
+  var KEYS = Array.from({ length: 16 }, function (_, index) { return 'week' + (index + 1); });
+  function copy(value) { return JSON.parse(JSON.stringify(value)); }
+  function object(value) { return value !== null && Object.prototype.toString.call(value) === '[object Object]'; }
+  function fail(message) { var error = new Error(message); error.code = error.leagueCode = 'VALIDATION'; throw error; }
+  function leagueRules() {
+    if (typeof LeagueCore !== 'undefined') return LeagueCore;
+    if (typeof require === 'function') return require('./League.gs');
+    fail('League reset rules are unavailable.');
+  }
+  function weekRules() {
+    if (typeof SportsStorage !== 'undefined') return SportsStorage.weekRules();
+    if (typeof require === 'function') return require('./Core.gs').weekRules();
+    fail('Course week rules are unavailable.');
+  }
+  // Every new implemented week must register its own progress fact and clear
+  // function. Missing handlers block resets of that week and earlier weeks so
+  // unknown dependent progress cannot survive a rewind of its inputs.
+  var HANDLERS = {
+    week1: {
+      label: 'Week 1 · Recruiting',
+      description: 'Recruiting signings, shortlist and recorded interviews.',
+      hasProgress: function (league) { return league.signedIds.length > 0 || league.shortlistIds.length > 0 || (league.recruitingEvents || []).length > 0; },
+      clear: function (league) {
+        var hadActivity = HANDLERS.week1.hasProgress(league);
+        league.signedIds = []; league.shortlistIds = [];
+        if (league.recruitingEvents !== undefined) league.recruitingEvents = [];
+        if (hadActivity) league.recruitingHistoryComplete = false;
+      }
+    },
+    week2: {
+      label: 'Week 2 · Overrated?',
+      description: 'Starting lineup draft, confirmation and saved comparison snapshots.',
+      hasProgress: function (league) { return league.week2 !== undefined; },
+      clear: function (league) { delete league.week2; }
+    },
+    week3: {
+      label: 'Week 3 · Boom or Bust?',
+      description: 'Opening games, player performances, standings, published news and playing-time decisions.',
+      hasProgress: function (league) { return league.season !== undefined; },
+      clear: function (league) { delete league.season; }
+    }
+  };
+  function normalizedRules(rules) {
+    rules = rules === undefined ? weekRules() : rules;
+    if (!Array.isArray(rules)) fail('Supply the authoritative course week registry.');
+    var found = {};
+    rules.forEach(function (rule) {
+      if (!object(rule) || KEYS.indexOf(rule.key) === -1 || found[rule.key] || typeof rule.implemented !== 'boolean') fail('The course week registry is invalid.');
+      found[rule.key] = rule;
+    });
+    return KEYS.map(function (key) { return { key: key, implemented: !!(found[key] && found[key].implemented) }; });
+  }
+  function supported(handler) { return !!handler && typeof handler.hasProgress === 'function' && typeof handler.clear === 'function'; }
+  function catalog(rules) {
+    var entries = normalizedRules(rules);
+    return entries.map(function (rule, index) {
+      var missing = entries.slice(index).filter(function (later) { return later.implemented && !supported(HANDLERS[later.key]); })[0];
+      return { key: rule.key, label: HANDLERS[rule.key] ? HANDLERS[rule.key].label : 'Week ' + (index + 1),
+        implemented: rule.implemented, resettable: rule.implemented && !missing,
+        description: HANDLERS[rule.key] ? HANDLERS[rule.key].description : 'Reset behavior must be registered with this week.',
+        unavailableReason: !rule.implemented ? 'This week has not been implemented.' : missing ? 'Reset behavior is not registered for ' + missing.key.replace('week', 'Week ') + '.' : null };
+    });
+  }
+  function plan(league, organization, week, rules) {
+    var entries = catalog(rules), selected = entries.filter(function (entry) { return entry.key === week; })[0];
+    if (!selected || !selected.resettable) fail(selected ? selected.unavailableReason : 'Choose an implemented course week.');
+    var source = leagueRules().validate(league, organization), affected = entries.slice(KEYS.indexOf(week)).filter(function (entry) { return entry.implemented; });
+    var later = affected.slice(1).filter(function (entry) { return HANDLERS[entry.key].hasProgress(source); }).map(function (entry) { return entry.key; });
+    return { week: week, label: selected.label, affectedWeeks: affected.map(function (entry) { return entry.key; }),
+      laterProgressWeeks: later, changed: HANDLERS[week].hasProgress(source) || later.length > 0,
+      preservesOpeningGames: false,
+      summary: affected.map(function (entry) { return { week: entry.key, label: entry.label,
+        hasProgress: HANDLERS[entry.key].hasProgress(source), description: entry.description }; }) };
+  }
+  function resetFrom(league, organization, week, rules) {
+    var planned = plan(league, organization, week, rules), next = copy(league);
+    // Clear dependents first. Only the final result is validated: removing a
+    // recruited player before clearing a saved lineup would be inconsistent.
+    planned.affectedWeeks.slice().reverse().forEach(function (key) { HANDLERS[key].clear(next); });
+    return { league: leagueRules().validate(next, organization), plan: planned };
+  }
+  return { catalog: catalog, plan: plan, resetFrom: resetFrom };
+}());
+if (typeof module !== 'undefined' && module.exports) module.exports = WeekResetCore;

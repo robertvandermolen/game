@@ -100,7 +100,7 @@ maintained only in ignored `.local/docs/`.
 
 ## Maintenance
 
-The private deployment bundle includes League, Week2, News, Season, Core, Admin, Auth,
+The private deployment bundle includes League, Week2, News, Season, WeekReset, Core, Admin, Auth,
 InstructorAdapter and Code in that order. Preserve the existing manifest and
 Google project configuration. Publish only `site/` through the existing Pages
 workflow. Deploy the compatible backend before the frontend. Keep existing

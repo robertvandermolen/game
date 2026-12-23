@@ -1,5 +1,5 @@
 import { SPORT_IDS, sportLabel } from "./catalog.js?v=20261221-week2";
-import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261223-week3";
+import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261223-week-reset";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261221-week2";
 import { createPortraitObserver } from "./player-portraits.js?v=20261221-week2";
@@ -25,21 +25,21 @@ let selected = new Set(), issued = [], issuanceVisible = new Set();
 let authInfo = {}, accountCursor = null, activityCursor = null, activityMeta = {}, adminVersion = 0;
 let previewPlayerTab = "overview", previewQuestion = "", seasonGameId = null;
 const seasonView = {};
-let inspectedGameId = null, readEpoch = 0, requestQueue = Promise.resolve();
+let inspectedGameId = null, readEpoch = 0, requestQueue = Promise.resolve(), resetWeekDialog = null;
 let lastVerifiedAt = 0, pendingVerification = null;
 const READ_TTL = 60 * 1000, readCache = new Map(), pendingReads = new Map();
 const GOOGLE_AUTO_KEY = "sm400-instructor-google-auto";
 const previewBoards = { roster: { position: "", sortKey: null, direction: "asc" }, recruiting: { position: "", sortKey: null, direction: "asc" } };
 const accountFilter = { search: "", status: "", sport: "", sortKey: "gameId", direction: "asc" };
 const activityFilter = { gameId: "", eventType: "", sport: "", from: "", to: "" };
-const button = (text, data, style = "") => '<button type="button" class="button ' + style + '" ' + data + (busy || session?.hasPending && /data-(?:create-accounts|change-code|rename-team|bulk|account-operation|global-feature|override|create-backup)(?:[=\s]|$)/.test(data) ? " disabled" : "") + '>' + esc(text) + '</button>';
+const button = (text, data, style = "") => '<button type="button" class="button ' + style + '" ' + data + (busy || session?.hasPending && /data-(?:create-accounts|change-code|rename-team|reset-week|bulk|account-operation|global-feature|override|create-backup)(?:[=\s]|$)/.test(data) ? " disabled" : "") + '>' + esc(text) + '</button>';
 const badge = status => '<span class="badge ' + esc(status || "") + '">' + esc(status || "Unknown") + '</span>';
 const unavailable = text => '<div class="empty-state"><p>' + esc(text) + '</p></div>';
 const title = key => NAV.find(item => item[0] === key)?.[1] || "Account inspection";
 const selectOptions = (values, chosen, all = "All") => '<option value="">' + all + '</option>' + values.map(value => { const key = typeof value === "string" ? value : value.key ?? value.batchId; const label = typeof value === "string" ? value : value.label ?? value.name ?? key; return '<option value="' + esc(key) + '"' + (chosen === key ? " selected" : "") + '>' + esc(label) + '</option>'; }).join("");
 
 function clearPrivateState() {
-  observer?.(); observer = null; revision++; clearTimeout(expiresTimer);
+  observer?.(); observer = null; revision++; clearTimeout(expiresTimer); clearWeekResetReview();
   for (const dialog of document.querySelectorAll(".admin-dialog")) dialog.remove();
   overview = {}; accounts = []; activity = []; controls = {}; backups = []; detail = null; inspectedGameId = null; selected.clear(); issued = []; issuanceVisible.clear();
   invalidateReads();
@@ -162,7 +162,57 @@ function accountDetail() {
   else if (detailTab === "decisions") body = '<section class="panel"><h2>Recorded decisions</h2><h3>Signed recruits</h3><p>' + esc((detail.decisionHistory?.signedPlayerIds || []).map(id => league?.roster.find(player => player.id === id)?.name || id).join(", ") || "None") + '</p><h3>Current shortlist</h3><p>' + esc((detail.decisionHistory?.shortlistedPlayerIds || []).map(id => inspectCandidates.find(player => player.id === id)?.name || id).join(", ") || "None") + '</p><p class="table-note">' + esc(detail.decisionHistory?.historicalEventsBeforeTracking || "Earlier events were not recorded.") + '</p><h3>Account activity</h3>' + activityTable(detail.activity || []) + '</section>';
   else if (detailTab === "instructor") body = '<section class="panel"><h2>Instructor-only information</h2><p>' + esc(detail.instructorOnly?.note || "Underlying teaching mechanics are not implemented in this milestone.") + '</p></section>';
   else body = '<section class="panel"><h2>Organization overview</h2><dl class="detail-grid">' + [["Team", account.teamName || "Not created"], ["Sport", account.sport || "Not selected"], ["Progress", progress(account)], ["Created", localDate(account.createdAt)], ["First login", localDate(account.firstLoginAt)], ["Latest login", localDate(account.lastLoginAt)], ["Recorded logins", account.loginCount ?? 0], ["League", league?.leagueId || "Not initialized"], ["Last season", league ? league.lastSeasonRecord.wins + "–" + league.lastSeasonRecord.losses + (league.lastSeasonRecord.draws != null ? "–" + league.lastSeasonRecord.draws : "") : "Not available"], ["Recruiting funds", league ? money(league.budget, league.config.currency) : "Not initialized"], ["Annual payroll", league ? money(league.payroll, league.config.currency) : "Not initialized"], ["Roster", league ? league.roster.length + " / " + league.totalSpots : "Not initialized"]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' + (league ? '<h3>Open roster positions</h3><p>' + esc(league.openings.map(item => item.position + " × " + item.count).join(", ") || "Roster complete") + '</p><h3>Shortlisted recruits</h3><p>' + esc(league.candidates.filter(player => league.shortlistIds.includes(player.id)).map(player => player.name).join(", ") || "None") + '</p>' : "") + '<p class="table-note">Viewing this account does not count as a login or change student progress. Earlier activity and hidden attributes are not reconstructed.</p></section>';
-  return intro + '<nav class="detail-tabs" aria-label="Account inspection">' + tabs.map(([key, label]) => '<button type="button" data-detail-tab="' + key + '" class="' + (detailTab === key ? "is-current" : "") + '">' + label + '</button>').join("") + '</nav>' + body + '<section class="panel"><h2>Account actions</h2><div class="action-row">' + button("Change access code", 'data-change-code="' + esc(account.gameId) + '"') + ["disable", "reactivate", "archive", "restore", "reset", "regenerate", "delete"].map(operation => button(operation, 'data-account-operation="' + operation + '" data-game="' + esc(account.gameId) + '"', operation === "delete" ? "danger" : "")).join("") + '</div></section>';
+  return intro + '<nav class="detail-tabs" aria-label="Account inspection">' + tabs.map(([key, label]) => '<button type="button" data-detail-tab="' + key + '" class="' + (detailTab === key ? "is-current" : "") + '">' + label + '</button>').join("") + '</nav>' + body + weekResetPanel(detail) + '<section class="panel"><h2>Account actions</h2><div class="action-row">' + button("Change access code", 'data-change-code="' + esc(account.gameId) + '"') + ["disable", "reactivate", "archive", "restore", "reset", "regenerate", "delete"].map(operation => button(operation, 'data-account-operation="' + operation + '" data-game="' + esc(account.gameId) + '"', operation === "delete" ? "danger" : "")).join("") + '</div></section>';
+}
+function weekResetCatalog(value) {
+  return (Array.isArray(value?.weekReset?.catalog) ? value.weekReset.catalog : []).filter(week =>
+    week && /^week(?:[1-9]|1[0-6])$/.test(week.key) && typeof week.label === 'string' && typeof week.available === 'boolean');
+}
+function weekResetPanel(value) {
+  const catalog = weekResetCatalog(value);
+  if (!catalog.length) return '';
+  const enabled = catalog.some(week => week.available);
+  return '<section class="panel week-reset-panel"><div class="panel-heading"><h2>Reset a week</h2></div><p>Return this account to the beginning of an assignment. Review the affected work before confirming.</p>' +
+    (enabled ? '<div class="table-toolbar"><label class="field grow">Return to<select id="week-reset-choice"' + (busy || session?.hasPending ? ' disabled' : '') + '><option value="">Choose a week</option>' + catalog.map(week => '<option value="' + esc(week.key) + '"' + (!week.available ? ' disabled' : '') + '>' + esc(week.label + (!week.available && week.reason ? ' · ' + week.reason : '')) + '</option>').join('') + '</select></label>' + button('Review reset', 'data-reset-week="' + esc(value.account.gameId) + '" disabled', 'danger') + '</div>' : '<p class="table-note">' + esc(value.weekReset?.reason || 'No recorded assignment is currently available to reset.') + '</p>') +
+    '<p class="table-note">A verified private backup is required before a reset. The access code and team identity are preserved.</p></section>';
+}
+function resetWeekPlan(response, week) {
+  const plan = response?.plan;
+  if (!plan || plan.week !== week || typeof plan.label !== 'string' || typeof plan.canReset !== 'boolean' || typeof plan.hasChanges !== 'boolean' ||
+      !Array.isArray(plan.affectedWeeks) || !Array.isArray(plan.preserved) || plan.affectedWeeks.some(item => !item || typeof item.key !== 'string' || typeof item.label !== 'string' || typeof item.summary !== 'string') ||
+      plan.preserved.some(item => typeof item !== 'string') || plan.confirmation !== 'RESET WEEK ' + week.replace('week', '')) throw new Error('The reset preview could not be verified. Refresh this account before trying again.');
+  return structuredClone(plan);
+}
+function clearWeekResetReview() {
+  if (!resetWeekDialog) return;
+  resetWeekDialog.close?.(); resetWeekDialog.remove(); resetWeekDialog = null;
+}
+async function reviewWeekReset(gameId) {
+  if (busy || session.hasPending || preview || detail?.account?.gameId !== gameId) return;
+  const week = document.getElementById('week-reset-choice')?.value;
+  if (!weekResetCatalog(detail).some(item => item.key === week && item.available)) {
+    notice = 'Choose a recorded week to reset.'; noticeError = true; render(); return;
+  }
+  const account = structuredClone(detail.account), target = accountTargets([account])[0];
+  await perform(async () => {
+    const plan = resetWeekPlan(await adminCall('admin.accounts.resetWeekPreview', { target, week }), week);
+    if (!session.authenticated || preview || detail?.account?.gameId !== gameId) return;
+    if (!plan.canReset || !plan.hasChanges) { notice = plan.reason || 'There is no recorded work to reset for this week.'; return; }
+    clearWeekResetReview();
+    const name = account.teamName || account.gameId;
+    resetWeekDialog = dialogForm('Reset ' + plan.label, '<p>Account: <strong>' + esc(name) + '</strong><br>' + esc(account.gameId) + '</p><div class="week-reset-summary"><h3>Work affected by this reset</h3><ul>' +
+      plan.affectedWeeks.map(item => '<li><strong>' + esc(item.label) + '</strong><p>' + esc(item.summary) + '</p></li>').join('') + '</ul><h3>Preserved</h3><ul>' + plan.preserved.map(item => '<li>' + esc(item) + '</li>').join('') +
+      '</ul></div><p class="warning-note">The server must create and verify a private backup before changing this account. Confirm only after reviewing the affected work above.</p>', 'Reset ' + plan.label, async () => {
+        rememberResult(await adminCall('admin.accounts.resetWeek', { target, week, confirmation: plan.confirmation }));
+        preview = false; detailTab = 'overview'; playerId = null; seasonGameId = null;
+        for (const key of Object.keys(seasonView)) delete seasonView[key];
+        await loadSection('account', { force: true });
+        notice = plan.label + ' reset. The account can repeat its assignment when that week is unlocked.';
+      }, { expected: plan.confirmation, destructive: true, validate: () => {
+        if (!session.authenticated || preview || detail?.account?.gameId !== target.gameId || detail.account.accountVersion !== target.expectedVersion || detail.account.recordVersion !== target.expectedRecordVersion)
+          throw new Error('This account changed after the preview. Close this dialog, refresh and review the reset again.');
+      } });
+  });
 }
 function seasonInspection(league, savedSeason, performance = false) {
   const season = savedSeason || league?.season;
@@ -278,7 +328,7 @@ function queueRequest(operation) {
   requestQueue = request.catch(() => {});
   return request;
 }
-const WRITE_ACTIONS = new Set(["admin.accounts.create", "admin.accounts.change", "admin.accounts.rename", "admin.controls.set", "admin.backups.create"]);
+const WRITE_ACTIONS = new Set(["admin.accounts.resetWeek", "admin.accounts.create", "admin.accounts.change", "admin.accounts.rename", "admin.controls.set", "admin.backups.create"]);
 async function adminCall(action, fields = {}) {
   const write = WRITE_ACTIONS.has(action);
   if (write) invalidateReads();
@@ -304,7 +354,7 @@ function applySectionData(next, data) {
   else if (next === "activity") { activity = data.activity || []; activityCursor = data.nextCursor; activityMeta = data; }
   else if (next === "controls") { controls = data.controls; accounts = data.accounts; }
   else if (next === "backups") backups = data.backups;
-  else if (next === "account") { detail = data; rememberResult({ accounts: [data.account] }); }
+  else if (next === "account") { clearWeekResetReview(); detail = data; rememberResult({ accounts: [data.account] }); }
 }
 async function fetchAllAccounts() {
   const all = []; let cursor = null, version;
@@ -363,10 +413,12 @@ async function loadSection(next = section, { force = false } = {}) {
 }
 function navigate(next) {
   if (busy) return;
+  clearWeekResetReview();
   detail = null; inspectedGameId = null; preview = false; playerId = null; notice = ""; noticeError = false;
   void loadSection(next).catch(readFailure);
 }
 function readFailure(error) {
+  clearWeekResetReview();
   if (!session.authenticated) { loginScreen(error.message); return; }
   notice = error.message || "This view could not be refreshed. Try Refresh again."; noticeError = true; render();
 }
@@ -378,7 +430,7 @@ function readStatus() {
 async function perform(operation, success = "") {
   if (busy) return; busy = true; noticeError = false; notice = ""; render();
   try { await operation(); if (success && !notice) notice = success; }
-  catch (error) { notice = error.code === "CONFLICT" ? "This account changed since it was displayed. Refresh and review its current state before trying again." : error.message || "Operation could not be confirmed."; noticeError = true; }
+  catch (error) { clearWeekResetReview(); notice = error.code === "CONFLICT" ? "This account changed since it was displayed. Refresh and review its current state before trying again." : error.message || "Operation could not be confirmed."; noticeError = true; }
   finally { busy = false; if (!session.authenticated) loginScreen(notice); else render(); }
 }
 function rememberResult(data) {
@@ -469,14 +521,16 @@ function bind() {
   for (const element of root.querySelectorAll("[data-account-operation]")) element.addEventListener("click", () => changeAccounts(element.dataset.accountOperation, accounts.filter(account => account.gameId === element.dataset.game)));
   for (const element of root.querySelectorAll("[data-change-code]")) element.addEventListener("click", () => changeAccessCode(element.dataset.changeCode));
   for (const element of root.querySelectorAll("[data-rename-team]")) element.addEventListener("click", () => editTeamName(element.dataset.renameTeam));
+  root.querySelector('#week-reset-choice')?.addEventListener('change', event => { const review = root.querySelector('[data-reset-week]'); if (review) review.disabled = !event.target.value || busy || session.hasPending; });
+  for (const element of root.querySelectorAll('[data-reset-week]')) element.addEventListener('click', () => void reviewWeekReset(element.dataset.resetWeek));
   for (const element of root.querySelectorAll("[data-account]")) element.addEventListener("click", () => {
     if (busy) return;
-    seasonGameId = null; for (const key of Object.keys(seasonView)) delete seasonView[key];
+    clearWeekResetReview(); seasonGameId = null; for (const key of Object.keys(seasonView)) delete seasonView[key];
     inspectedGameId = element.dataset.account; detail = null; detailTab = "overview"; preview = false; playerId = null; notice = ""; noticeError = false;
     for (const board of Object.values(previewBoards)) Object.assign(board, { position: "", sortKey: null, direction: "asc" });
     void loadSection("account").catch(readFailure);
   });
-  root.querySelector("[data-preview]")?.addEventListener("click", () => { preview = !preview; detailTab = "overview"; playerId = null; render(); });
+  root.querySelector("[data-preview]")?.addEventListener("click", () => { clearWeekResetReview(); preview = !preview; detailTab = "overview"; playerId = null; render(); });
   for (const element of root.querySelectorAll("[data-detail-tab]")) element.addEventListener("click", () => { detailTab = element.dataset.detailTab; playerId = null; render(); });
   for (const element of root.querySelectorAll("[data-player]")) element.addEventListener("click", () => { playerId = element.dataset.player; previewPlayerTab = detailTab === "recruiting" ? "scouting" : "overview"; previewQuestion = ""; render(); });
   for (const element of root.querySelectorAll("[data-preview-player-tab]")) element.addEventListener("click", () => { previewPlayerTab = element.dataset.previewPlayerTab; render(); });
