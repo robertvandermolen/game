@@ -10,16 +10,21 @@ var AdminCore = (function () {
     { key: 'advancedAnalytics', label: 'Advanced analytics', defaultEnabled: false, available: true },
     { key: 'gameLog', label: 'Game log', defaultEnabled: false, available: true }
   ];
-  var WEEKS = Array.from({ length: 16 }, function (_, index) {
-    return { key: 'week' + (index + 1), label: 'Week ' + (index + 1) + (index === 1 ? ' · Overrated?' : index === 2 ? ' · Boom or Bust?' : ''),
-      description: index === 0 ? 'Recruiting, scouting, interviews, shortlists, signings and recruiting history.' : index === 1 ? 'Statistical rates, player comparisons and three starting lineup decisions.' : index === 2 ? 'Opening five games, sports news, performance variability and one playing-time decision.' : 'Reserved for a future course release.',
-      features: index === 0 ? ['recruiting', 'recruitingHistory'] : index === 1 ? ['statisticalRates', 'playerComparisons', 'startingLineup'] : index === 2 ? ['currentSeason', 'performanceAnalysis', 'playingTime'] : [], implemented: index < 3 };
-  });
+  var WEEK_INFO = {
+    week1: ['Recruiting', 'Recruiting, scouting, interviews, shortlists, signings and recruiting history.'],
+    week2: ['Overrated?', 'Statistical rates, player comparisons and three starting lineup decisions.'],
+    week3: ['Boom or Bust?', 'Opening five games, sports news, performance variability and one playing-time decision.'],
+    week4: ['The Board Meeting', 'Select evidence from Weeks 1–3 and confirm a two-page report for Board Meeting 1.']
+  };
   function weekCatalog() {
-    var rules = SportsStorage.weekRules();
-    return WEEKS.map(function (week, index) { return Object.assign({}, week, { implemented: rules[index].implemented, features: rules[index].features.slice() }); });
+    return SportsStorage.weekRules().map(function (rule, index) {
+      var info = WEEK_INFO[rule.key];
+      return { key: rule.key, label: 'Week ' + (index + 1) + (info ? ' · ' + info[0] : ''),
+        description: info ? info[1] : 'Reserved for a future course release.',
+        implemented: rule.implemented, features: rule.features.slice() };
+    });
   }
-  var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed', 'season-started', 'playing-time-saved', 'playing-time-confirmed'];
+  var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed', 'season-started', 'playing-time-saved', 'playing-time-confirmed', 'board-report-saved', 'board-report-confirmed'];
   var OPERATIONS = ['disable', 'reactivate', 'archive', 'restore', 'reset', 'regenerate', 'set-code', 'delete'];
   var FIELDS = {
     'admin.dashboard.overview': [],
@@ -90,13 +95,13 @@ var AdminCore = (function () {
       var overrides = account.weekOverrides || {};
       // A legacy recruiting override remains authoritative until the instructor
       // explicitly changes this league's Week 1 setting.
-      if (typeof overrides.week1 === 'boolean') result.recruiting = overrides.week1;
-      if (typeof overrides.week2 === 'boolean') result.statisticalRates = overrides.week2;
-      if (typeof overrides.week3 === 'boolean') result.currentSeason = overrides.week3;
+      SportsStorage.weekRules().forEach(function (rule) {
+        if (rule.implemented && typeof overrides[rule.key] === 'boolean') {
+          rule.features.forEach(function (key) { result[key] = overrides[rule.key]; });
+        }
+      });
     }
     result.recruitingHistory = result.recruiting;
-    result.playerComparisons = result.startingLineup = result.statisticalRates;
-    result.performanceAnalysis = result.playingTime = result.currentSeason;
     return result;
   }
   function appendAudit(meta, event) {
@@ -120,6 +125,7 @@ var AdminCore = (function () {
     else if (action === 'student.league.lineup') types = [request.confirmed ? 'lineup-confirmed' : 'lineup-saved'];
     else if (action === 'student.league.seasonAdvance') types = ['season-started'];
     else if (action === 'student.league.playingTime') types = [request.confirmed ? 'playing-time-confirmed' : 'playing-time-saved'];
+    else if (action === 'student.league.boardReport') types = [request.confirmed ? 'board-report-confirmed' : 'board-report-saved'];
     else if (action === 'student.league.shortlist') types = ['shortlist-changed'];
     else if (action === 'student.league.sign') {
       types = ['player-signed'];
@@ -169,6 +175,7 @@ var AdminCore = (function () {
       var state = deps.normalizeState(row.state), account = meta.accounts[row.gameId];
       var org = state.organization;
       var savedLineup = state.league && state.league.week2;
+      var report = state.league && state.league.boardReports && state.league.boardReports.meeting1;
       var configuredFlags = effectiveFeatures(meta, row.gameId, features);
       var progression = SportsStorage.progressionForState(state, configuredFlags);
       return { gameId: row.gameId, accountVersion: account.accountVersion, recordVersion: state.version,
@@ -182,6 +189,7 @@ var AdminCore = (function () {
         lineupProgress: savedLineup ? (savedLineup.decisions || []).length : 0, lineupConfirmed: !!(savedLineup && savedLineup.confirmed),
         seasonGamesPlayed: state.league && state.league.season ? state.league.season.games.filter(function (game) { return game[1] === 0 || game[2] === 0; }).length : 0,
         playingTimeConfirmed: !!(state.league && state.league.season && state.league.season.decision && state.league.season.decision.confirmed),
+        boardReportConfirmed: progression.completedWeeks.week4 === true, boardReportDraft: !!(report && report.draft),
         weekOverrides: clone(account.weekOverrides), effectiveWeeks: progression.unlockedWeeks,
         availableWeeks: progression.availableWeeks, progression: progression,
         featureOverrides: clone(account.featureOverrides), effectiveFeatures: effectiveFeatures(meta, row.gameId, features) };
@@ -191,7 +199,13 @@ var AdminCore = (function () {
       if (!league) return { teamCreated: !!state.organization, recruitingComplete: false, signedRecruits: [], lineup: null };
       var full = LeagueCore.project(league, state.organization);
       var season = league.season ? LeagueCore.seasonRules().project(league.season, full) : null;
-      return { teamCreated: !!state.organization, recruitingComplete: full.complete,
+      // Saved reports remain available to instructors after a relock.
+      // View as Student uses only the gated record.
+      var reports = null;
+      if (league.boardReports) {
+        reports = record.league && record.league.boardReports || LeagueCore.boardRules().project(league, full, season);
+      }
+      return { teamCreated: !!state.organization, recruitingComplete: full.complete, boardReports: reports,
         signedRecruits: full.roster.filter(function (player) { return league.signedIds.indexOf(player.id) !== -1; }),
         recruitingHistory: full.recruitingHistory || null,
         lineup: full.lineup || null, season: season, playingTime: season ? season.decision : null,
@@ -295,6 +309,13 @@ var AdminCore = (function () {
           var games = league.season.games.filter(function (game) { return game[1] === 0 || game[2] === 0; }).length;
           return 'Clear the ' + games + ' opening games, corresponding league results and standings, published news, and playing-time draft, confirmation and future usage adjustment. The opening games are recreated from the retained league seed and lineup when the student next becomes eligible.';
         }
+        if (key === 'week4') {
+          var report = league.boardReports && league.boardReports.meeting1;
+          var saved = [];
+          if (report && report.confirmed) saved.push('confirmed report and its saved evidence');
+          if (report && report.draft) saved.push('draft');
+          return saved.length ? 'Clear the Board Meeting 1 ' + saved.join(' and ') + '.' : 'No Board Meeting 1 report is saved.';
+        }
         var item = planned.summary.filter(function (entry) { return entry.week === key; })[0];
         return item ? item.description : 'Clear all saved progress and decisions for ' + key.replace('week', 'Week ') + '.';
       }
@@ -397,7 +418,10 @@ var AdminCore = (function () {
       var rows = validateRows(incomingRows), at = now(), meta = normalizeMeta(deps.readAdminMeta ? deps.readAdminMeta() : null, rows, at), features = globalState();
       var action = request.action;
       if (action === 'admin.dashboard.overview') {
-        var all = accountList(rows, meta, features), summary = { total: all.length, active: 0, disabled: 0, archived: 0, neverLoggedIn: 0, unknownLoginHistory: 0, teamsCreated: 0, recruitingComplete: 0 };
+        var all = accountList(rows, meta, features), summary = { total: all.length, active: 0, disabled: 0, archived: 0, neverLoggedIn: 0, unknownLoginHistory: 0, teamsCreated: 0, recruitingComplete: 0,
+          lineupsConfirmed: all.filter(function (account) { return account.lineupConfirmed; }).length,
+          playingTimeConfirmed: all.filter(function (account) { return account.playingTimeConfirmed; }).length,
+          boardReportsConfirmed: all.filter(function (account) { return account.boardReportConfirmed; }).length };
         all.forEach(function (account) { summary[account.status]++; if (account.historicalLoginStatus === 'unknown' && account.loginCount === 0) summary.unknownLoginHistory++; else if (account.loginCount === 0) summary.neverLoggedIn++; if (account.stage === 'team-home') summary.teamsCreated++; if (account.recruitingComplete) summary.recruitingComplete++; });
         return { summary: summary, weeks: weekFlags(features), weekCatalog: weekCatalog(), accounts: all.slice(0, 50), recentActivity: meta.audit.slice(-20).reverse(), features: features.features, featureVersion: features.featureVersion, batches: clone(meta.batches), adminVersion: meta.version, historyAvailableFrom: meta.trackingSince, activityRetentionLimit: MAX_AUDIT };
       }
@@ -543,7 +567,10 @@ var AdminCore = (function () {
       var safeResult = clone(result); delete safeResult.issued;
       meta.receipts.push({ requestId: request.requestId, fingerprint: fingerprint, at: at, issuedCodes: result.issued.length > 0, result: safeResult });
       meta.receipts = meta.receipts.slice(-MAX_RECEIPTS);
-      deps.commitAdminTransaction({ requestId: request.requestId, fingerprint: fingerprint, rows: rows, nextMeta: meta, nextFeatureState: nextFeatureState, auditEvents: [audit] });
+      // Weekly settings and overrides change only metadata and feature state.
+      // The existing journal can commit those without rewriting every league.
+      deps.commitAdminTransaction({ requestId: request.requestId, fingerprint: fingerprint, rows: rows, nextMeta: meta,
+        metadataOnly: action === 'admin.controls.set', nextFeatureState: nextFeatureState, auditEvents: [audit] });
       result.accounts = accountList(rows.filter(function (row) { return result.affectedIds.indexOf(row.gameId) !== -1; }), meta, features);
       result.adminVersion = meta.version;
       return result;

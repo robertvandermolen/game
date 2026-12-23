@@ -11,7 +11,7 @@ season data until an eligible student advances; deployment never rewrites them.
 and `playingTime` under Week 3. All three default false. Configured class access
 and anonymous league overrides remain independent. Student access requires the
 Week 3 unlock, full recruiting and saved Week 2 lineup confirmation. Earlier
-locks do not erase earlier completion facts. Weeks 4–16 fail closed.
+locks do not erase earlier completion facts. Week 4 adds [Board Meeting 1](week4-architecture.md). Weeks 5–16 fail closed.
 
 `LeagueCore.completion()` reads Week 3 completion only from a confirmed saved
 season decision. Home retains one assignment card for the earliest unfinished

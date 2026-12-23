@@ -135,7 +135,7 @@ test('student access resolves exactly one own record and does not expose storage
   assert.deepEqual(result.data.record, {
     gameId: 'league-001', sport: null, version: 0, updatedAt: '2026-12-19T18:00:00.000Z',
     saveSchemaVersion: 3, stage: 'sport-selection', teamDraft: DEFAULT_DRAFT, organization: null, league: null,
-    features: { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false },
+    features: { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false },
     weeks: Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i === 0])),
     progression: { unlockedWeeks: Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i === 0])),
       availableWeeks: Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i === 0])),

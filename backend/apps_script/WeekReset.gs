@@ -43,6 +43,16 @@ var WeekResetCore = (function () {
       description: 'Opening games, player performances, standings, published news and playing-time decisions.',
       hasProgress: function (league) { return league.season !== undefined; },
       clear: function (league) { delete league.season; }
+    },
+    week4: {
+      label: 'Week 4 · The Board Meeting',
+      description: 'Board Meeting 1 draft, confirmation and saved evidence.',
+      hasProgress: function (league) { return !!(league.boardReports && league.boardReports.meeting1); },
+      clear: function (league) {
+        if (!league.boardReports) return;
+        delete league.boardReports.meeting1;
+        if (!Object.keys(league.boardReports).length) delete league.boardReports;
+      }
     }
   };
   function normalizedRules(rules) {
@@ -73,7 +83,7 @@ var WeekResetCore = (function () {
     var later = affected.slice(1).filter(function (entry) { return HANDLERS[entry.key].hasProgress(source); }).map(function (entry) { return entry.key; });
     return { week: week, label: selected.label, affectedWeeks: affected.map(function (entry) { return entry.key; }),
       laterProgressWeeks: later, changed: HANDLERS[week].hasProgress(source) || later.length > 0,
-      preservesOpeningGames: false,
+      preservesOpeningGames: affected.every(function (entry) { return entry.key !== 'week3'; }),
       summary: affected.map(function (entry) { return { week: entry.key, label: entry.label,
         hasProgress: HANDLERS[entry.key].hasProgress(source), description: entry.description }; }) };
   }

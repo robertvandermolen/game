@@ -1,0 +1,69 @@
+# Week 4 — The Board Meeting
+
+Board Meeting 1 uses the existing anonymous game, instructor dashboard and
+storage service. It adds no simulation, request on selection, external renderer,
+student identity, free response or grading data. The opening record covers
+the five games played before the coaching adjustment.
+
+## Progress and evidence
+
+SportsStorage registers boardReports for Week 4, locked by default. Both the
+projection and student.league.boardReport require that unlock plus the Week 1
+roster, Week 2 lineup confirmation and Week 3 playing-time confirmation.
+The authoritative Week 4 completion fact is the presence of a valid confirmed
+meeting1 archive. The existing earliest-assignment rule and catch-up notice
+apply. Completed students can revisit the report through navigation while open.
+
+Board.gs builds a separate bounded historical projection. It can supply this
+assignment after a completed earlier week is relocked without restoring the
+earlier tools. It includes signed recruits and feasible same-position unsigned
+alternatives, personal lineup choices and comparisons, and only the selected
+starter and reserve from the coaching decision. An alternative's availability
+does not imply the student considered that player. Rates use Week2Core and
+opening observations use SeasonCore. The game distinguishes an observed zero,
+no appearance and an undefined rate. Pooled production rates and per-game
+averages have different denominators. Sample SD requires two observations.
+
+## Transactions and history
+
+The browser sends a meeting key, allowlisted selection fields and a confirmation
+flag with the normal authentication, request ID and game revision. It cannot
+supply player data, calculations or snapshots. Normal script locking, durable
+receipts, transaction recovery and the 49,000-character preflight still apply.
+Class controls and overrides journal metadata without rewriting game cells.
+
+A draft stores selections and source references. When an earlier choice changes,
+affected draft fields appear unselected until reviewed. A confirmation freezes
+the selected player identities, historical evidence, calculations, opportunities,
+game observations, record and branding in a versioned compact archive. Later
+edits preserve this edition until the student explicitly reconfirms. Instructor
+detail can inspect saved editions after relocking. View as Student follows the
+student projection. Neither view changes the game. WeekResetCore clears both
+editions for a Week 4 or earlier reset while preserving all prior weeks.
+
+## Presentation and extension
+
+- board-data.js defines section membership, page count and selection resolution.
+- board-report.js manages the working selection and confirmed edition. Only
+  explicit saves use the backend. Report changes, preview and output are local.
+- board-layout.js produces fixed page instructions in PDF points. Both pages
+  are 612 × 792. A signing and one supporting evidence format share the front
+  with one historical starter comparison. The reverse holds one coaching
+  comparison. Each section has a bounded print area.
+- board-pdf.js shares those instructions between canvas preview, dedicated
+  print pages and a browser-only vector PDF. The MIT-licensed pdf-lib 1.17.1
+  distribution is bundled with its license in site/assets/vendor and loaded
+  on demand. The approved team artwork and nonstandard glyph runs are rendered
+  as local images. No PDF data enters a game record.
+
+For a later meeting, register a new definition, validator, archive version and
+reader, section renderers and page budget. Register its separate week gate,
+completion fact and cascading reset rules. Preserve previous meeting keys,
+readers and print layouts. Before storing more games or meetings, introduce
+bounded storage segments under the same journal. Never reclaim space by
+dropping earlier reports or rerunning completed games. Weeks 5–16 remain closed.
+
+Pure fixture tests cover the domain, service gate, reset paths, UI and printable
+layout. Verification includes all nine sport variants, report regeneration,
+retries and interrupted transactions. Instructor procedures and release
+records stay in ignored private documentation.

@@ -1,0 +1,18 @@
+.board-paper { width: 100%; height: auto; display: block; background: white; }
+#board-print { display: none; }
+@page briefing { size: letter portrait; margin: 0; }
+@media print {
+  html:has(#board-print), body:has(#board-print) {
+    margin: 0 !important; padding: 0 !important; min-height: 0 !important; height: auto !important;
+    width: 100% !important; display: block !important; overflow: visible !important; background: white !important;
+    page: briefing;
+  }
+  body:has(#board-print) > :not(#board-print),
+  body:has(#board-print)::before, body:has(#board-print)::after { display: none !important; }
+  #board-print { display: block; margin: 0; padding: 0; page: briefing; }
+  #board-print canvas {
+    display: block; margin: 0; width: 8.5in; height: 11in;
+    break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact;
+  }
+  #board-print canvas + canvas { break-before: page; }
+}

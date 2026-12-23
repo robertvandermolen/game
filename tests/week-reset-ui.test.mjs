@@ -12,11 +12,12 @@ const catalog = [
   { key: 'week1', label: 'Week 1 · Recruiting', available: true },
   { key: 'week2', label: 'Week 2 · Overrated?', available: true },
   { key: 'week3', label: 'Week 3 · Boom or Bust?', available: true },
-  { key: 'week4', label: 'Week 4', available: false, reason: 'Not implemented' },
+  { key: 'week4', label: 'Week 4 · The Board Meeting', available: true },
+  { key: 'week5', label: 'Week 5', available: false, reason: 'Not implemented' },
 ];
 function plan(week = 'week2') {
   return { week, label: 'Week ' + week.slice(4), confirmation: 'RESET WEEK ' + week.slice(4), canReset: true, hasChanges: true,
-    affectedWeeks: [{ key: 'week2', label: 'Week 2', summary: 'Three lineup choices and confirmation will be cleared.' }, { key: 'week3', label: 'Week 3', summary: 'Five games, published news and the coaching decision will be cleared.' }],
+    affectedWeeks: [{ key: 'week2', label: 'Week 2', summary: 'Three lineup choices and confirmation will be cleared.' }, { key: 'week3', label: 'Week 3', summary: 'Five games, published news and the coaching decision will be cleared.' }, { key: 'week4', label: 'Week 4', summary: 'Board Meeting 1 draft and confirmation will be cleared.' }],
     preserved: ['Access code and team identity', 'Week 1 recruiting', 'Class unlocks and account overrides'] };
 }
 function fixture({ response = { plan: plan() }, chosen = 'week2' } = {}) {
@@ -51,7 +52,8 @@ function fixture({ response = { plan: plan() }, chosen = 'week2' } = {}) {
 test('instructor week reset uses only the authoritative catalog and never appears in View as Student', () => {
   const f = fixture(), html = f.context.showReset();
   assert.match(html, /Reset a week/); assert.match(html, /data-reset-week="league-007" disabled/);
-  assert.match(html, /<option value="week4" disabled>/); assert.doesNotMatch(html, /week5/);
+  assert.match(html, /<option value="week4">Week 4 · The Board Meeting/);
+  assert.match(html, /<option value="week5" disabled>/); assert.doesNotMatch(html, /week6/);
   assert.match(html, /verified private backup/);
   f.context.setPreview(true);
   assert.equal(f.context.showAccount(), '<main>READ ONLY STUDENT PREVIEW</main>');
@@ -71,6 +73,7 @@ test('review reads an exact reset plan before the separate explicit confirmation
   const [heading, content, submit, confirm, options] = f.dialogs[0];
   assert.match(heading, /Week 2/); assert.match(content, /Fictional City Foxes/); assert.match(content, /league-007/);
   assert.match(content, /Five games, published news and the coaching decision/);
+  assert.match(content, /Board Meeting 1 draft and confirmation/);
   assert.match(content, /Access code and team identity/); assert.match(content, /create and verify a private backup/);
   assert.equal(submit, 'Reset Week 2'); assert.equal(options.expected, 'RESET WEEK 2'); assert.equal(options.destructive, true);
   options.validate(); await confirm(new Map([['confirmation', 'RESET WEEK 2']]));
@@ -80,7 +83,7 @@ test('review reads an exact reset plan before the separate explicit confirmation
 
 test('week reset refuses unavailable weeks, pending saves and read-only preview without issuing requests', async () => {
   const f = fixture();
-  f.choice.value = 'week4'; await f.context.reviewReset();
+  f.choice.value = 'week5'; await f.context.reviewReset();
   assert.deepEqual(f.calls, []); assert.match(f.context.feedback().notice, /Choose a recorded week/);
   f.choice.value = 'week2'; f.context.setPending(true); await f.context.reviewReset();
   f.context.setPending(false); f.context.setPreview(true); await f.context.reviewReset();

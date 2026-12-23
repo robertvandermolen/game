@@ -17,7 +17,7 @@ function fixture(featuresForProgress) {
   const context = vm.createContext({ featuresForProgress, document: { getElementById: () => ({}) }, SPORT_IDS: ['mens-basketball'], sportLabel: value => value,
     createAssetLoader: () => () => {}, ADMIN_URL: 'https://robertvandermolen.github.io/game/admin/', esc: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'),
     localDate: value => value || 'Not recorded', money: value => String(value), renderSeasonHome: render('seasonHome'), renderSeasonResults: render('seasonResults'), renderSeasonAnalysis: render('seasonAnalysis'), renderPlayerSeason: render('playerSeason'),
-    fixtureRecord: record, fakeSeason, renderCalls, calls });
+    fixtureRecord: record, fakeSeason, renderCalls, calls, meeting1: { title: 'Board Meeting 1' } });
   vm.runInContext(adminSource.slice(0, bootstrap) + '\nsession={authenticated:true,hasPending:false,call:(...args)=>calls.push(args)};detail={record:fixtureRecord,account:{gameId:"league-001",teamName:"Fixture Foxes",sport:"mens-basketball",status:"active"},progress:{season:fakeSeason}};globalThis.show=(tab,record=fixtureRecord)=>{detailTab=tab;return studentPreview(record);};globalThis.inspect=tab=>{detailTab=tab;return accountDetail();};globalThis.weekControls=()=>controlsPage();', context);
   return { context, record, renderCalls, calls };
 }
@@ -27,8 +27,11 @@ test('instructor weekly controls include locked-by-default Week 3 with future we
   const f = fixture(featuresForProgress), html = f.context.weekControls();
   assert.match(html, /Week 3 · Boom or Bust\?/);
   assert.match(html, /data-global-week="week3"/);
-  assert.match(html, /Weeks 4–16 remain locked/);
-  assert.doesNotMatch(html, /data-global-week="week4"/);
+  assert.match(html, /Weeks 5–16 remain locked/);
+  assert.match(html, /data-global-week="week4"/);
+  assert.match(html, /Week 4 · The Board Meeting/);
+  assert.match(html, /aria-label="Unlock Week 4/);
+  assert.doesNotMatch(html, /data-global-week="week5"/);
   assert.deepEqual(f.calls, []);
 });
 
@@ -78,4 +81,45 @@ test('relocking Week 2 preserves Week 3 preview when the recorded earlier comple
   assert.match(f.context.show('overview', record), /seasonHome/);
   assert.match(f.context.show('performance', record), /seasonAnalysis/);
   assert.deepEqual(record, before); assert.deepEqual(f.calls, []);
+});
+
+test('View as Student gates Week 4, shows catch-up or one report assignment and continues to offer confirmed reprints', async () => {
+  const { featuresForProgress } = await import(pathToFileURL(path.join(root, 'site/assets/management.js')).href);
+  const f = fixture(featuresForProgress), record = structuredClone(f.record);
+  const unlockedWeeks = { week1: true, week2: true, week3: false, week4: true };
+  record.weeks = unlockedWeeks;
+  record.progression = { completedWeeks: { week1: true, week2: true, week3: false, week4: false },
+    unlockedWeeks, currentWeek: 'week3', behind: true, availableWeeks: { ...unlockedWeeks, week4: false } };
+  Object.assign(record.features, { currentSeason: false, playingTime: false, performanceAnalysis: false, boardReports: false });
+  delete record.league.season;
+  const meeting = { evidence: {}, draft: { selection: {}, updatedAt: '2026-12-23T20:00:00Z' }, confirmed: null };
+  vm.runInContext('detail.progress.boardReports={meeting1:{confirmed:{updatedAt:"PRIVATE"}}}', f.context);
+  const waiting = f.context.show('overview', record);
+  assert.match(waiting, /YOU’RE BEHIND ON ASSIGNMENTS/);
+  assert.match(waiting, /Ask your instructor to reopen Week 3/);
+  assert.doesNotMatch(waiting, /data-week-assignment=|data-detail-tab="board-report"/);
+  assert.doesNotMatch(f.context.show('board-report', record), /PRIVATE|data-report-inspection/);
+  record.features.boardReports = true;
+  record.progression.availableWeeks.week4 = true;
+  record.league.boardReports = { meeting1: meeting };
+  assert.doesNotMatch(f.context.show('board-report', record), /data-report-inspection/, 'earlier completion is still required');
+  Object.assign(record.progression, { currentWeek: 'week4', behind: false });
+  record.progression.completedWeeks.week3 = true;
+  const home = f.context.show('overview', record);
+  assert.match(home, /data-week-assignment="week4"/);
+  assert.match(home, /Prepare Your Board Report/);
+  assert.doesNotMatch(home, /YOU’RE BEHIND ON ASSIGNMENTS|data-week-assignment="week3"/);
+  meeting.confirmed = { selection: {}, evidence: {}, updatedAt: '2026-12-23T21:00:00Z' };
+  record.progression.completedWeeks.week4 = true;
+  record.progression.currentWeek = null;
+  const before = structuredClone(record), done = f.context.show('overview', record);
+  assert.doesNotMatch(done, /data-week-assignment=/);
+  assert.match(done, /data-detail-tab="board-report"/);
+  const saved = f.context.show('board-report', record);
+  assert.match(saved, /data-report-version="confirmed"/);
+  assert.match(saved, /data-report-version="draft"/);
+  assert.match(saved, /data-report-download/);
+  assert.doesNotMatch(saved, /PRIVATE|data-save|data-confirm|data-reset-week/);
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(record, before);
 });

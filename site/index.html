@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self'; form-action 'none'">
     <base href="/game/">
     <meta name="description" content="SM 400 Sports Analytics. Build your fictional professional sports organization.">
     <meta name="theme-color" content="#061b36">
@@ -14,11 +14,13 @@
     <link rel="stylesheet" href="./assets/season.css?v=20261223-week3">
     <link rel="stylesheet" href="./assets/broadcast.css?v=20261223-aspn-final">
     <link rel="stylesheet" href="./assets/press-row.css?v=20261223-aspn-final">
+    <link rel="stylesheet" href="./assets/board-report.css?v=20261223-board">
+    <link rel="stylesheet" href="./assets/board-print.css?v=20261223-board1">
   </head>
   <body data-screen="welcome">
     <div id="app"></div>
     <dialog id="team-confirmation" aria-label="Confirm team creation"></dialog>
     <noscript>JavaScript is required to enter Sports Analytics.</noscript>
-    <script type="module" src="./assets/app.js?v=20261223-aspn-final"></script>
+    <script type="module" src="./assets/app.js?v=20261223-board"></script>
   </body>
 </html>

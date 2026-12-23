@@ -10,7 +10,7 @@ const hash = value => crypto.createHash('sha256').update(value, 'utf8').digest('
 const MASTER = 'Z'.repeat(43), CODES = ['A'.repeat(43), 'B'.repeat(43), 'C'.repeat(43)];
 const CLIENT = '123456789012-adapter_fixture.apps.googleusercontent.com';
 const SECRET = 'GOCSPX-adapter-test-only-secret';
-const MODULES = ['Week2.gs', 'League.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
+const MODULES = ['Week2.gs', 'News.gs', 'Season.gs', 'Board.gs', 'League.gs', 'WeekReset.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
 const SOURCES = MODULES.map(name => [name, fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8')]);
 
 function fixture({ google = true } = {}) {
@@ -370,7 +370,7 @@ test('a durable instructor journal recovers a partial Games write before any stu
   assert.equal(events.length, 1);
 });
 
-test('recovery completes metadata and feature updates after the Games image committed but metadata failed', () => {
+test('recovery completes metadata and feature updates after metadata fails, without rewriting the Games image', () => {
   const f = fixture(), token = f.login(), before = f.games();
   const controls = f.admin(token, 'admin.controls.get').data;
   const request = f.request('admin.controls.set', { sessionToken: token, feature: 'teamStats', enabled: true, expectedFeatureVersion: controls.featureVersion });
@@ -380,6 +380,7 @@ test('recovery completes metadata and feature updates after the Games image comm
   assert.equal(read.ok, true); assert.equal(read.data.record.features.teamStats, false);
   assert.equal(f.admin(token, 'admin.controls.get').data.features.teamStats, true);
   assert.equal(f.jsonTab('_InstructorJournal').complete, true);
+  assert.equal(f.events.filter(event => event.type === 'write' && event.sheet === 'Games').length, 0);
   assert.equal(f.postRequest(request).data.replayed, true);
   assert.deepEqual(f.games(), before);
 });
@@ -569,4 +570,49 @@ test('sequential progression preserves legacy out-of-order lineup decisions priv
   assertStudentProjection(student);
   assert.equal(f.post('student.league.lineup', { accessCode: CODES[2], expectedVersion: student.version, decisions: [], confirmed: false }).error.code, 'FEATURE_LOCKED');
   assert.equal(detail(f, token, 'league-003').account.loginCount, before); assert.deepEqual(f.games(), games);
+});
+
+test('Week 4 uses the shared journal for report saves and never rewrites Games on class or league access changes', () => {
+  const { fixture: board, selection } = require('./fixtures/board.cjs');
+  const f = fixture(), token = f.login();
+  const game = f.sheets.get('Games').cells[3], state = JSON.parse(game[3]);
+  state.league = board('softball', { branding: state.organization }).state;
+  game[3] = JSON.stringify(state);
+  const original = f.games();
+  const controls = f.admin(token, 'admin.controls.get').data;
+  assert.equal(controls.weeks.week4, false);
+  const opened = f.admin(token, 'admin.controls.set', { week: 'week4', enabled: true, expectedFeatureVersion: controls.featureVersion });
+  assert.equal(opened.ok, true);
+  const record = f.post('student.get', { accessCode: CODES[2] }).data.record;
+  assert.equal(record.features.boardReports, true);
+  assert.equal(record.league.season, undefined, 'an earlier relock keeps the full season private');
+  assert.equal(record.league.lineup, null);
+  assert.ok(record.league.boardReports.meeting1.evidence);
+  assertStudentProjection(record);
+  assert.deepEqual(original, f.games());
+  assert.equal(f.events.filter(event => event.type === 'write' && event.sheet === 'Games').length, 0);
+  const save = f.request('student.league.boardReport', { accessCode: CODES[2], expectedVersion: record.version,
+    meeting: 'meeting1', confirmed: true, selection: selection(record.league.boardReports.meeting1.evidence) });
+  f.failNextWrite('_InstructorState', 1, 1, 1);
+  assert.equal(f.postRequest(save).error.code, 'UNAVAILABLE');
+  assert.notEqual(f.jsonTab('_InstructorJournal').complete, true);
+  const replay = f.postRequest(save);
+  assert.equal(replay.ok, true); assert.equal(replay.data.replayed, true);
+  assert.equal(replay.data.record.version, record.version + 1);
+  assert.equal(f.jsonTab('_InstructorJournal').complete, true);
+  assert.equal(f.jsonTab('_InstructorState').audit.filter(event => event.type === 'board-report-confirmed').length, 1);
+  assert.deepEqual(f.games().slice(0, 3), original.slice(0, 3));
+  const after = f.games(), gameWrites = () => f.events.filter(event => event.type === 'write' && event.sheet === 'Games').length;
+  const count = gameWrites();
+  const inspected = detail(f, token, 'league-003');
+  const closed = f.admin(token, 'admin.controls.set', { week: 'week4', enabled: false, targets: [target(inspected.account)] });
+  assert.equal(closed.ok, true);
+  const locked = detail(f, token, 'league-003');
+  assert.equal(locked.account.boardReportConfirmed, true);
+  assert.equal(locked.account.loginCount, 0);
+  assert.equal(locked.record.league.boardReports, undefined);
+  assert.deepEqual(locked.progress.boardReports.meeting1.confirmed, replay.data.record.league.boardReports.meeting1.confirmed);
+  assert.equal(f.admin(CODES[2], 'admin.accounts.detail', { gameId: 'league-003' }).error.code, 'AUTH_EXPIRED');
+  assert.equal(gameWrites(), count);
+  assert.deepEqual(f.games(), after);
 });

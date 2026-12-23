@@ -7,6 +7,8 @@ const Week2Core = createRequire(import.meta.url)("../backend/apps_script/Week2.g
 const SeasonCore = createRequire(import.meta.url)("../backend/apps_script/Season.gs");
 const SportsStorage = createRequire(import.meta.url)("../backend/apps_script/Core.gs");
 import { renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "../site/assets/season.js";
+import { bindBoardReport, renderBoardReport } from "../site/assets/board-report.js";
+const boardFixtures = createRequire(import.meta.url)("./fixtures/board.cjs");
 import { renderPressRow } from "../site/assets/press-row.js";
 import { statHelp } from "../site/assets/stat-help.js";
 import { athleticText, escapeText } from "../site/assets/athletic-type.js";
@@ -182,7 +184,7 @@ class ControllerElement {
     this.listeners = new Map();
     this.open = false;
     this.style = {};
-    this.classList = { toggle() {} };
+    this.classList = { toggle() {}, add() {}, remove() {} };
   }
   getBoundingClientRect() { return { left: 100, top: 150, bottom: 190, width: 150, height: 40 }; }
   setAttribute(key, value) { this.attributes[key] = String(value); }
@@ -261,7 +263,7 @@ function controllerHarness(initialRecord = controllerRecord(), width = 1280) {
     refresh: async () => { record.version++; },
     retry: async () => { session.hasPendingSave = false; record.version++; },
   };
-  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, statHelp, renderPressRow, bindSportsCentral: (_root, options) => { mediaBindings.last = options; return () => mediaBindings.disposals++; }, bindPressRow: () => () => {}, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents, setTimeout, clearTimeout, esc: escapeText, athleticText,
+  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, statHelp, renderBoardReport, bindBoardReport, renderPressRow, bindSportsCentral: (_root, options) => { mediaBindings.last = options; return () => mediaBindings.disposals++; }, bindPressRow: () => () => {}, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents, setTimeout, clearTimeout, esc: escapeText, athleticText,
     window: { innerWidth: width, innerHeight: 844, scrollTo() {}, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) },
     history: { replaceState(_state, _title, url) { location.hash = url.startsWith("#") ? url : ""; } },
     createPortraitObserver: () => () => {}, renderLogo: async () => "",
@@ -1094,4 +1096,100 @@ test('Press Row inherits Week 3 gates, featured coverage navigation and media li
     try { blocked.navigate('#/press-row'); assert.equal(blocked.location.hash, '#/home'); assert.equal(blocked.root.querySelector('[data-route="press-row"]'), null); assert.equal(blocked.root.querySelector('[data-press-story]'), null); }
     finally { blocked.controller.dispose(); }
   }
+});
+
+test('Week 4 uses one gated assignment and direct links stay closed through incomplete or locked Week 3', () => {
+  for (const locked of [false, true]) {
+    const record = week3ControllerRecord();
+    record.weeks.week4 = record.progression.unlockedWeeks.week4 = true;
+    record.progression.behind = true;
+    if (locked) {
+      record.weeks.week3 = record.progression.unlockedWeeks.week3 = record.progression.availableWeeks.week3 = false;
+      record.features.currentSeason = record.features.performanceAnalysis = record.features.playingTime = false;
+      delete record.league.season;
+    }
+    const env = controllerHarness(record);
+    try {
+      env.navigate('#/board-report');
+      assert.equal(env.location.hash, '#/home');
+      const notice = env.root.querySelector('.assignment-notice').textContent;
+      assert.match(notice, /Week 4 is open.*Week 3 is unfinished/);
+      if (locked) assert.match(notice, /Ask your instructor to reopen Week 3/);
+      assert.deepEqual(env.root.querySelectorAll('[data-assignment-week]').map(card => card.dataset.assignmentWeek), locked ? [] : ['3']);
+      assert.equal(env.root.querySelector('[data-route="board-report"]'), null);
+    } finally { env.controller.dispose(); }
+  }
+});
+
+test('Week 4 controller binds player selection, rate, target, page switching and explicit save controls only', async () => {
+  const f = boardFixtures.fixture('womens-basketball'), s = boardFixtures.selection(f.evidence, 'comparison', 'target');
+  const record = week3ControllerRecord({ completed: true });
+  record.weeks.week4 = record.progression.unlockedWeeks.week4 = record.progression.availableWeeks.week4 = true;
+  record.progression.currentWeek = 'week4';
+  record.features.boardReports = true;
+  const meeting = record.league.boardReports = { meeting1: { evidence: f.evidence, confirmed: null, draft: null } };
+  const env = controllerHarness(record, 375), sent = [];
+  env.session.saveBoardReport = async (meeting, edits, confirmed) => { sent.push({ meeting, edits: clone(edits), confirmed }); };
+  const find = selector => env.root.querySelector(selector);
+  const field = (name, value) => {
+    const node = find('[data-report-field="' + name + '"]');
+    node.value = value; node.trigger("change");
+  };
+  try {
+    env.navigate('#/home');
+    assert.deepEqual(env.root.querySelectorAll('[data-assignment-week]').map(card => card.dataset.assignmentWeek), ['4']);
+    assert.match(find('[data-assignment-week="4"]').textContent, /Prepare Your Board Report/);
+    click(env, find('[data-route="board-report"]'));
+    assert.equal(env.location.hash, '#/board-report');
+    assert.ok(find('.board-report'));
+    click(env, find('[data-report-pick="recruitId"][value="' + s.recruitId + '"]'));
+    find('[data-report-field="recruiting"][value="comparison"]').trigger('change');
+    field('alternativeId', s.alternativeId);
+    click(env, find('[data-report-section="1"]'));
+    click(env, find('[data-report-pick="slotId"][value="' + s.slotId + '"]'));
+    field('rateId', s.rateId);
+    click(env, find('[data-report-section="2"]'));
+    assert.equal(find('[data-report-page="2"]').getAttribute('aria-pressed'), 'true');
+    field('statisticId', s.statisticId);
+    find('[data-report-field="playingTime"][value="target"]').trigger('change');
+    assert.equal(find('[data-save-report="confirm"]').disabled, true);
+    const target = find('[data-report-target]');
+    target.value = String(s.target); target.trigger('input');
+    assert.equal(find('[data-report-target]'), target);
+    assert.equal(find('[data-save-report="confirm"]').disabled, false);
+    click(env, find('[data-report-page="1"]'));
+    assert.match(env.root.textContent, /3 of 3 sections ready/);
+    assert.equal(sent.length, 0);
+    click(env, find('[data-save-report="draft"]'));
+    await Promise.resolve(); await Promise.resolve();
+    assert.deepEqual(sent, [{ meeting: 'meeting1', edits: s, confirmed: false }]);
+    meeting.meeting1.draft = { selection: s };
+    Object.defineProperty(env.session, "record", { get: () => clone(record) });
+    await env.controller.testing.reload();
+    click(env, find('[data-save-report="confirm"]'));
+    assert.equal(sent.length, 1);
+    assert.equal(find('.br-dialog').open, true);
+    click(env, find('[data-confirm-report]'));
+    await Promise.resolve(); await Promise.resolve();
+    assert.deepEqual(sent[1], { meeting: 'meeting1', edits: s, confirmed: true });
+    meeting.meeting1.confirmed = { selection: s, evidence: f.evidence };
+    meeting.meeting1.draft = null;
+    record.progression.completedWeeks.week4 = true; record.progression.currentWeek = null;
+    await env.controller.testing.reload();
+    env.navigate('#/home');
+    assert.equal(find('[data-assignment-week]'), null);
+    click(env, find('[data-route="board-report"]'));
+    assert.match(env.root.textContent, /WEEK 4 COMPLETE/);
+    assert.equal(find('[data-save-report]'), null);
+    assert.ok(find('[data-export-report="pdf"]'));
+    assert.ok(find('[data-export-report="print"]'));
+    click(env, find('[data-switch-report]'));
+    assert.ok(find('[data-save-report="draft"]'));
+    assert.ok(find('[data-save-report="confirm"]'));
+    record.features.boardReports = false;
+    delete record.league.boardReports;
+    await env.controller.testing.reload();
+    assert.equal(env.location.hash, '#/home');
+    assert.equal(find('[data-route="board-report"]'), null);
+  } finally { env.controller.dispose(); }
 });

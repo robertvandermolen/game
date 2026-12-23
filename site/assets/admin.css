@@ -27,3 +27,14 @@
 .admin-season-view summary:focus-visible{outline:3px solid #8bd3ff;outline-offset:4px}
 
 .week-reset-panel{border-left:4px solid #b27b36}.week-reset-panel .table-toolbar{margin-top:18px;margin-bottom:0}.week-reset-summary{display:grid;gap:10px}.week-reset-summary ul{margin:0;padding-left:22px;display:grid;gap:10px}.week-reset-summary li p{margin-top:4px;font-size:13px}.week-reset-summary h3{margin-top:6px}
+
+/* The report preview uses the same Letter canvases as the student printout. */
+.report-inspection .panel-heading{flex-wrap:wrap;gap:14px}
+.report-inspection .table-note{margin-top:5px}
+.report-inspection .button[aria-pressed=true],.report-inspection .button[aria-pressed=true]:hover{color:#fff;background:var(--navy);border-color:var(--navy)}
+.report-inspection [role=status]:not(:empty){margin-top:12px;color:var(--muted)}
+.report-sheets{display:grid;gap:22px;margin-top:18px;padding:clamp(8px,2vw,24px);background:#eaf0f5;border-radius:7px;grid-template-columns:minmax(0,1fr)}
+.report-sheets:empty{display:none}
+.report-sheets>div{margin:auto;width:min(100%,816px);aspect-ratio:8.5/11;background:#fff;box-shadow:0 2px 9px #112b4526}
+.report-sheets canvas{width:100%;height:auto;display:block}
+@media(max-width:1100px){.summary-grid>.summary-card:last-child:nth-child(odd){grid-column:1/-1}}

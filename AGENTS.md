@@ -94,7 +94,7 @@ behavior, authentication, storage, concurrency or unresolved failures. Preserve
 the existing tests; do not run broad regression suites by default. Honor an
 explicit request to skip testing for the current change.
 
-## Weekly course progression (Weeks 1–3)
+## Weekly course progression (Weeks 1–4)
 
 Team creation and customization, sport selection, login, team home and the basic
 roster are always available. Week 1 governs recruiting, reports, interviews,
@@ -103,7 +103,7 @@ governs rates, enhanced comparisons and starting lineup decisions. Instructor
 unlocks remain independently configurable; student availability requires all
 earlier weeks to be complete. Week 3 governs the opening five games, current-season
 news, performance variability and playing-time decisions. Week 3 defaults locked.
-Weeks 4–16 remain locked until their mechanics are implemented. Class defaults and league
+Week 4 controls Board Meeting 1 and defaults locked. Weeks 5–16 remain locked until their mechanics are implemented. Class defaults and league
 overrides must preserve legacy permissions. Locking never removes progress or
 invalidates saved choices. Enforce access in backend projections and mutations,
 not merely through navigation.
@@ -166,7 +166,7 @@ Sequential access applies to all present and future course features. Register
 each implemented week’s feature membership in `SportsStorage.weekRules` and
 its authoritative completion fact in `LeagueCore.completion`. Week 1 completes with a full recruited roster; Week 2
 completes with saved lineup confirmation; Week 3 completes with a saved, confirmed
-playing-time decision. Later weeks require every earlier
+playing-time decision. Week 4 completes when Board Meeting 1 has a saved confirmation. Later weeks require every earlier
 completion, even if the instructor opens several weeks ahead. Unimplemented
 weeks and unregistered future features fail closed. Enforce this in projections
 and saves, and hide unavailable student tools and navigation. Preserve class
@@ -233,7 +233,7 @@ preserve earlier work, team identity, sport, the access code, account status,
 private league seed, generator version, portraits, unlock settings and unrelated
 private fields. Week 1 restores recruiting choices and its original budget;
 Week 2 clears lineup decisions and dependent season records; Week 3 clears its
-season games, news and coaching decisions. A subsequent eligible student visit
+season games, news and coaching decisions. Week 4 clears the draft and confirmed report, including its archive. A subsequent eligible student visit
 uses the retained seed and lineup, so an unchanged setup reproduces the same
 opening results. This explicit instructor action is an exception to permanent
 season retention, never an effect of reading, relocking or changing a lineup.
@@ -280,3 +280,21 @@ independent ticker controls accessible. Dispose all media timers and listeners
 on rerender, navigation, logout and session expiry. Keep instructor inspection
 and View as Student strictly read-only. Verify all nine sports and compatibility
 with already-simulated leagues.
+
+
+## Week 4 — The Board Meeting
+
+Board Meeting 1 requires its own unlock and all three previous completions.
+It does not advance the season. Only the report may show bounded historical
+extracts of earlier work when a completed week is subsequently relocked.
+Keep those extracts separate from the interactive tools and full projections.
+Report choices are student-selected. Never generate arguments or recommendations.
+Revisions leave the last confirmed edition in place until reconfirmation.
+
+Board.gs owns the server evidence and versioned archive. Keep confirmed reports
+reproducible from their own selected facts. Reprints must never depend on later
+games or a later roster. Use the shared board layout for preview, print and
+browser-generated PDF. Never store PDFs, session data or private record fields
+in a report. No student identity, assessment text or grade belongs in it.
+Register future meetings separately when implemented and preserve existing
+formats. Add bounded storage before expanding beyond the current cell limit.

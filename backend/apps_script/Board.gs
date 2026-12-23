@@ -1,0 +1,384 @@
+/* Board reporting. Pure selection, evidence and versioned historical snapshots.
+ * No credentials, transaction state, live simulation or PDF generation here.
+ */
+var BoardCore = (function () {
+  'use strict';
+  function week2() { return typeof Week2Core !== 'undefined' ? Week2Core : require('./Week2.gs'); }
+  function season() { return typeof SeasonCore !== 'undefined' ? SeasonCore : require('./Season.gs'); }
+  function copy(value) { return JSON.parse(JSON.stringify(value)); }
+  function object(value) { return value !== null && Object.prototype.toString.call(value) === '[object Object]'; }
+  function owns(value, key) { return Object.prototype.hasOwnProperty.call(value, key); }
+  function fail(message) {
+    var error = new Error(message || 'The saved board report is invalid.');
+    error.code = error.leagueCode = 'VALIDATION';
+    throw error;
+  }
+  function fields(value, keys) {
+    if (!object(value) || Object.keys(value).some(function (key) { return keys.indexOf(key) < 0; })) {
+      fail('Only board report selections can be saved.');
+    }
+  }
+  function find(list, id, key) { return list.find(function (item) { return item[key || 'id'] === id; }); }
+  function person(player) { return { id: player.id, name: player.name, position: player.position }; }
+  function calculation(result) {
+    if (!result) return null;
+    return { numerator: result.numerator, denominator: result.denominator, value: result.value,
+      display: result.display, formula: result.formula };
+  }
+
+  // Only historical extracts needed by this assignment are public. Never
+  // imply an interview, shortlist action or consideration from availability.
+  function recruitingEvidence(league) {
+    var signed = league.recruitingHistory.filter(function (entry) { return entry.status === 'signed'; });
+    function profile(entry) {
+      var p = entry.player, report = p.report;
+      return Object.assign(person(p), { cost: entry.cost, played: report.availability.played,
+        scheduled: report.availability.total, history: report.strengths[1].replace(/^Season record: /, '') });
+    }
+    return signed.map(function (entry) {
+      var player = entry.player, report = player.report;
+      // These swaps could have filled the same opening within the original
+      // recruiting budget, holding every other actual signing fixed.
+      var alternatives = league.recruitingHistory.filter(function (other) {
+        return other.status !== 'signed' && other.player.position === player.position &&
+          other.cost <= entry.cost + league.budget;
+      }).map(profile);
+      return Object.assign(profile(entry), { positionLabel: player.positionLabel,
+        openings: signed.filter(function (p) { return p.player.position === player.position; }).length,
+        observedGames: report.observedGames, strength: report.strengths[0], concern: report.concerns[0],
+        alternatives: alternatives });
+    });
+  }
+
+  function opportunity(rate) {
+    // ERA and strikeouts per inning both count outs, with different scaling.
+    return rate.denominatorTerms[0].key === 'outs' ? 'Pitching outs' : rate.denominatorLabel;
+  }
+  function numerator(rate) {
+    if (rate.id === 'battingAverage') return 'Hits';
+    if (rate.id === 'hitting:attacks') return 'Kills minus errors';
+    return rate.statistic;
+  }
+  function roleRate(sport, position, rate, current) {
+    if (rate.positions.indexOf(position) < 0) return false;
+    var key = rate.numeratorTerms[0].key;
+    // Restrict structurally unavailable statistics in the historical
+    // generator and the opening-game adapters, even for broad legacy rates.
+    if (sport === 'football') return !(key === 'interceptions' && position === 'DL' ||
+      key === 'sacks' && current && position === 'DB');
+    if (/volleyball$/.test(sport)) {
+      if (position === 'L' && ['kills', 'attackErrors', 'blocks'].indexOf(key) >= 0) return false;
+      if (current && position === 'S' && ['kills', 'attackErrors', 'blocks'].indexOf(key) >= 0) return false;
+      if (current && key === 'assists' && position !== 'S') return false;
+    }
+    return true;
+  }
+  function lineupEvidence(league, rates, stats) {
+    var roles = week2().lineupConfig(league.sportKey).slots;
+    return league.lineup.decisions.map(function (choice) {
+      var a = find(league.roster, choice.starterId), b = find(league.roster, choice.alternativeId);
+      var comparisons = [];
+      rates.forEach(function (rate) {
+        if (!roleRate(league.sportKey, choice.starter.position, rate, false) ||
+            !roleRate(league.sportKey, choice.alternative.position, rate, false)) return;
+        // Use the original decision snapshot for its saved rate. Other rates
+        // use the league's versioned historical totals, never season results.
+        var original = rate.id === choice.rateId;
+        if (!original && (!a || !b)) return;
+        var first = original ? choice.starter : week2().calculate(a, rate);
+        var second = original ? choice.alternative : week2().calculate(b, rate);
+        if (first.value == null || second.value == null) return;
+        comparisons.push({ id: rate.id, label: rate.label, statistic: rate.statistic,
+          numeratorLabel: numerator(rate), denominatorLabel: rate.denominatorLabel,
+          opportunityLabel: opportunity(rate), multiplier: rate.multiplier, format: rate.format,
+          lowerIsBetter: find(stats, 'rate:' + rate.id).lowerIsBetter,
+          starter: calculation(first), alternative: calculation(second) });
+      });
+      return { slotId: choice.slotId, label: find(roles, choice.slotId).label,
+        starter: person(choice.starter), alternative: person(choice.alternative),
+        originalRateId: choice.rateId, rates: comparisons };
+    });
+  }
+
+  function analysisData(values, opportunities, participated, rate) {
+    var summary = season().summary(values);
+    return { n: summary.n, total: rate ? null : summary.total, average: summary.average,
+      lowest: summary.lowest, highest: summary.highest, range: summary.range, sampleSD: summary.sampleSD,
+      values: summary.values, opportunities: opportunities.slice(), participated: participated.slice(), rate: rate };
+  }
+  function decisionEvidence(sportKey, decision, rates, stats) {
+    var a = decision.snapshot.starter, b = decision.snapshot.reserve, comparisons = [];
+    // Use only the two saved decision logs. Never simulate or accumulate
+    // observations from games played after this assignment.
+    function analysisFor(player) {
+      var logs = player.logs.map(function (log) { return { stats: log.statistics, participated: log.participated }; });
+      return function (stat) {
+        return stat.id === decision.statisticId ? player.analysis :
+          season().analysis({ position: player.position, logs: logs }, stat, sportKey);
+      };
+    }
+    function extract(player, data) {
+      return analysisData(data.values, data.opportunities, player.logs.map(function (log) { return log.participated; }),
+        calculation(data.rate));
+    }
+    var analyzeStarter = analysisFor(a), analyzeReserve = analysisFor(b);
+    stats.forEach(function (stat) {
+      if (stat.positions.indexOf(a.position) < 0 || stat.positions.indexOf(b.position) < 0) return;
+      var rate = stat.kind === 'rate' ? find(rates, stat.rateId) : null;
+      if (rate && !roleRate(sportKey, a.position, rate, true)) return;
+      var first = analyzeStarter(stat), second = analyzeReserve(stat);
+      // A single observation supports production comparisons, but SD remains
+      // unavailable. A zero denominator is never counted as a zero result.
+      if (!first.n || !second.n) return;
+      comparisons.push({ id: stat.id, label: stat.label, kind: stat.kind, lowerIsBetter: stat.lowerIsBetter,
+        numeratorLabel: rate ? numerator(rate) : stat.label,
+        opportunityLabel: rate ? opportunity(rate) : first.opportunityLabel,
+        multiplier: rate ? rate.multiplier : 1, format: rate ? rate.format : 'integer',
+        starter: extract(a, first), reserve: extract(b, second) });
+    });
+    return { starter: person(a), reserve: person(b), adjustment: decision.adjustment,
+      originalStatisticId: decision.statisticId, statistics: comparisons };
+  }
+  function firstEvidence(state, league) {
+    if (!league.complete || !state.week2 || !state.week2.confirmed || !state.season ||
+        !state.season.decision || !state.season.decision.confirmed) return null;
+    var rates = week2().catalog(league.sportKey), stats = season().statistics(league.sportKey);
+    var team = league.roster[0].team, record = { wins: 0, losses: 0 };
+    if (/soccer$/.test(league.sportKey)) record.draws = 0;
+    state.season.games.filter(function (game) { return game[1] === 0 || game[2] === 0; }).slice(0, 5).forEach(function (game) {
+      var difference = game[1] === 0 ? game[3] - game[4] : game[4] - game[3];
+      if (difference === 0) record.draws = (record.draws || 0) + 1;
+      else if (difference > 0) record.wins++;
+      else record.losses++;
+    });
+    return { team: { name: team.name, logoId: team.logoId, primaryColor: team.primaryColor, secondaryColor: team.secondaryColor },
+      sportKey: league.sportKey, sportLabel: league.sportLabel, seasonLabel: '2026 season', record: record,
+      currency: league.config.currency, startingBudget: league.startingBudget,
+      recruits: recruitingEvidence(league), lineups: lineupEvidence(league, rates, stats),
+      decision: decisionEvidence(league.sportKey, state.season.decision, rates, stats) };
+  }
+
+  var FIRST_KEYS = ['recruitId', 'recruiting', 'alternativeId', 'slotId', 'rateId', 'statisticId', 'playingTime', 'target'];
+  function identifier(value) { return typeof value === 'string' && /^[A-Za-z0-9:_-]{1,64}$/.test(value); }
+  function firstSelection(input, confirm, evidence) {
+    fields(input, FIRST_KEYS);
+    var selected = {};
+    FIRST_KEYS.forEach(function (key) {
+      var value = owns(input, key) ? input[key] : null;
+      if (key !== 'target' && value !== null && !identifier(value)) fail('Choose an available evidence option.');
+      selected[key] = value;
+    });
+    if ([null, 'scouting', 'history', 'cost', 'comparison'].indexOf(selected.recruiting) < 0 ||
+        [null, 'games', 'spread', 'distribution', 'target'].indexOf(selected.playingTime) < 0) {
+      fail('Choose one evidence format for each report section.');
+    }
+    if (selected.alternativeId && (!selected.recruitId || selected.recruiting !== 'comparison')) {
+      fail('Select a signing and a recruiting comparison before choosing an alternative.');
+    }
+    if (selected.rateId && !selected.slotId) fail('Choose your starting decision before its rate.');
+    if (selected.target !== null && (selected.playingTime !== 'target' || !Number.isFinite(selected.target) ||
+        Math.abs(selected.target) > 1000000 || Number(selected.target.toFixed(3)) !== selected.target)) {
+      fail('Use a numeric threshold from -1,000,000 to 1,000,000 with up to three decimal places.');
+    }
+    if (confirm && (!selected.recruitId || !selected.recruiting ||
+        (selected.recruiting === 'comparison' && !selected.alternativeId) ||
+        !selected.slotId || !selected.rateId || !selected.statisticId || !selected.playingTime ||
+        (selected.playingTime === 'target' && selected.target === null))) {
+      fail('Complete recruiting, starting lineup and playing-time evidence before confirming.');
+    }
+    if (evidence) {
+      var recruit = find(evidence.recruits, selected.recruitId);
+      var slot = find(evidence.lineups, selected.slotId, 'slotId');
+      if (selected.recruitId && !recruit || selected.alternativeId && !find(recruit.alternatives, selected.alternativeId)) {
+        fail('Choose a signed recruit and an available alternative at the same position.');
+      }
+      if (selected.slotId && !slot || selected.rateId && !find(slot.rates, selected.rateId)) {
+        fail('Choose one of your confirmed starting decisions and a recorded comparison.');
+      }
+      if (selected.statisticId && !find(evidence.decision.statistics, selected.statisticId)) {
+        fail('Choose a recorded statistic for your confirmed playing-time decision.');
+      }
+    }
+    return selected;
+  }
+
+  // Version 1 stores just the selected facts as ordered vectors. Persist the
+  // labels too: a future roster, new team name, revised decision or subsequent
+  // game cannot silently change the meaning of an archived report. The same
+  // schema allowlists fields on the way out. Arrays specify item type and
+  // inclusive min/max item counts. Summaries derive only from frozen values.
+  var PLAYER = { id: 'id', name: 'text', position: 'id' };
+  var RECRUIT = Object.assign({}, PLAYER, { cost: 'number', played: 'number', scheduled: 'number', history: 'text' });
+  var CALC = { numerator: 'number', denominator: 'number', value: 'number', display: 'text', formula: 'text' };
+  var ANALYSIS = { values: ['observation', 5, 5], opportunities: ['observation', 5, 5],
+    participated: ['boolean', 5, 5], rate: 'optionalRate' };
+  var RATE = { id: 'id', label: 'text', numeratorLabel: 'text', opportunityLabel: 'text',
+    multiplier: 'number', format: 'id', lowerIsBetter: 'boolean' };
+  var ARCHIVE_1 = {
+    team: { name: 'text', logoId: 'id', primaryColor: 'color', secondaryColor: 'color' },
+    sportKey: 'id', sportLabel: 'text', seasonLabel: 'text',
+    record: { wins: 'number', losses: 'number', draws: 'draws' }, currency: 'id', startingBudget: 'number',
+    recruits: [Object.assign({}, RECRUIT, { positionLabel: 'text', openings: 'number', observedGames: 'number',
+      strength: 'text', concern: 'text', alternatives: [RECRUIT, 0, 1] }), 1, 1],
+    lineups: [{ slotId: 'id', label: 'text', starter: PLAYER, alternative: PLAYER, originalRateId: 'id',
+      rates: [Object.assign({}, RATE, { statistic: 'text', denominatorLabel: 'text', starter: CALC, alternative: CALC }), 1, 1] }, 1, 1],
+    decision: { starter: PLAYER, reserve: PLAYER, adjustment: 'id', originalStatisticId: 'id',
+      statistics: [Object.assign({}, RATE, { kind: 'id', starter: ANALYSIS, reserve: ANALYSIS }), 1, 1] }
+  };
+  function archive(value, schema, reading) {
+    if (Array.isArray(schema)) {
+      if (!Array.isArray(value) || value.length < schema[1] || value.length > schema[2]) fail();
+      return value.map(function (item) { return archive(item, schema[0], reading); });
+    }
+    if (object(schema)) {
+      var keys = Object.keys(schema), result = reading ? {} : [];
+      if (reading ? !Array.isArray(value) || value.length !== keys.length : !object(value)) fail();
+      keys.forEach(function (key, index) {
+        var output = archive(value[reading ? index : key], schema[key], reading);
+        if (output !== undefined) result[reading ? key : index] = output;
+      });
+      return result;
+    }
+    if (schema === 'optionalRate') return value === null ? null : archive(value, CALC, reading);
+    if (schema === 'draws' && value == null) return reading ? undefined : null;
+    if (schema === 'observation' && value === null) return null;
+    if (schema === 'id' && !identifier(value) ||
+        schema === 'text' && (typeof value !== 'string' || !value || value.length > 512) ||
+        schema === 'color' && (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) ||
+        schema === 'boolean' && typeof value !== 'boolean' ||
+        ['number', 'draws', 'observation'].indexOf(schema) >= 0 && !Number.isFinite(value)) fail();
+    return value;
+  }
+  function firstArchive(evidence, selected) {
+    var recruit = find(evidence.recruits, selected.recruitId), lineup = find(evidence.lineups, selected.slotId, 'slotId');
+    var reduced = Object.assign({}, evidence, {
+      recruits: [Object.assign({}, recruit, { alternatives: selected.alternativeId ?
+        [find(recruit.alternatives, selected.alternativeId)] : [] })],
+      lineups: [Object.assign({}, lineup, { rates: [find(lineup.rates, selected.rateId)] })],
+      decision: Object.assign({}, evidence.decision, { statistics: [find(evidence.decision.statistics, selected.statisticId)] })
+    });
+    return archive(reduced, ARCHIVE_1, false);
+  }
+  function firstRestore(snapshot) {
+    var evidence = archive(snapshot, ARCHIVE_1, true), lineup = evidence.lineups[0], decision = evidence.decision;
+    var rate = lineup.rates[0], stat = decision.statistics[0], record = evidence.record;
+    if (record.wins + record.losses + (record.draws || 0) !== 5 ||
+        lineup.starter.id === lineup.alternative.id || lineup.starter.position !== lineup.alternative.position ||
+        decision.starter.id === decision.reserve.id || decision.starter.position !== decision.reserve.position ||
+        ['more', 'same', 'less'].indexOf(decision.adjustment) < 0 || ['total', 'rate'].indexOf(stat.kind) < 0) fail();
+    function check(calc, multiplier) {
+      if (calc.denominator <= 0 || multiplier <= 0 || calc.value !== calc.numerator * multiplier / calc.denominator) fail();
+    }
+    check(rate.starter, rate.multiplier);
+    check(rate.alternative, rate.multiplier);
+    ['starter', 'reserve'].forEach(function (side) {
+      var data = stat[side];
+      if (!!data.rate !== (stat.kind === 'rate')) fail();
+      if (data.rate) check(data.rate, stat.multiplier);
+      data.values.forEach(function (value, i) {
+        if (!data.participated[i] && (value !== null || data.opportunities[i] !== null) ||
+            value !== null && data.rate && !(data.opportunities[i] > 0)) fail();
+      });
+      stat[side] = analysisData(data.values, data.opportunities, data.participated, data.rate);
+      if (!stat[side].n) fail();
+    });
+    return evidence;
+  }
+
+  // Detect revised decisions even if the same slot/statistic still exists.
+  // Keep the saved draft intact, clearing only affected choices in the view.
+  function firstSource(selected, evidence) {
+    var lineup = find(evidence.lineups, selected.slotId, 'slotId'), decision = evidence.decision;
+    return [lineup ? [lineup.starter.id, lineup.alternative.id, lineup.originalRateId] : null,
+      [decision.starter.id, decision.reserve.id, decision.adjustment, decision.originalStatisticId]];
+  }
+  function checkFirstSource(selected, source) {
+    if (!Array.isArray(source) || source.length !== 2) fail();
+    if (selected.slotId) archive(source[0], ['id', 3, 3], true);
+    else if (source[0] !== null) fail();
+    archive(source[1], ['id', 4, 4], true);
+  }
+  function firstChanges(selected, source, evidence, clear) {
+    var changes = [];
+    if (!evidence) return changes;
+    var current = firstSource(selected, evidence);
+    if (JSON.stringify(current[0]) !== JSON.stringify(source[0])) {
+      changes.push('lineup');
+      if (clear) selected.slotId = selected.rateId = null;
+    }
+    if (JSON.stringify(current[1]) !== JSON.stringify(source[1])) {
+      changes.push('decision');
+      if (clear) selected.statisticId = selected.playingTime = selected.target = null;
+    }
+    return changes;
+  }
+  var DEFINITIONS = {
+    meeting1: { version: 1, evidence: firstEvidence, selection: firstSelection, pack: firstArchive,
+      restore: firstRestore, source: firstSource, checkSource: checkFirstSource, changes: firstChanges }
+  };
+  function validDate(value) { return typeof value === 'string' && isFinite(Date.parse(value)); }
+  function validate(reports) {
+    if (reports == null) return;
+    fields(reports, Object.keys(DEFINITIONS));
+    Object.keys(reports).forEach(function (id) {
+      var stored = reports[id], definition = DEFINITIONS[id];
+      fields(stored, ['version', 'draft', 'confirmed']);
+      if (stored.version !== definition.version || !stored.draft && !stored.confirmed) fail();
+      var draft = stored.draft, confirmed = stored.confirmed;
+      if (draft !== null) {
+        fields(draft, ['selection', 'updatedAt', 'source']);
+        if (!validDate(draft.updatedAt)) fail();
+        definition.checkSource(definition.selection(draft.selection, false), draft.source);
+      }
+      if (confirmed !== null) {
+        fields(confirmed, ['selection', 'updatedAt', 'snapshot']);
+        if (!validDate(confirmed.updatedAt)) fail();
+        definition.selection(confirmed.selection, true, definition.restore(confirmed.snapshot));
+      }
+    });
+  }
+  function project(state, league) {
+    var result = {};
+    Object.keys(DEFINITIONS).forEach(function (id) {
+      var definition = DEFINITIONS[id], evidence = definition.evidence(state, league);
+      var stored = state.boardReports && state.boardReports[id], view = { evidence: evidence, draft: null, confirmed: null };
+      if (stored && stored.draft) {
+        var draft = stored.draft, selection = definition.selection(draft.selection, false);
+        view.draft = { selection: selection, updatedAt: draft.updatedAt,
+          staleSections: definition.changes(selection, draft.source, evidence, true) };
+      }
+      if (stored && stored.confirmed) {
+        var report = stored.confirmed, frozen = definition.restore(report.snapshot);
+        var original = definition.selection(report.selection, true, frozen);
+        view.confirmed = { selection: original, updatedAt: report.updatedAt, evidence: frozen,
+          staleSections: definition.changes(original, definition.source(original, frozen), evidence, false) };
+      }
+      result[id] = view;
+    });
+    return result;
+  }
+  function save(state, league, action) {
+    fields(action, ['type', 'meetingId', 'selection', 'confirm', 'recordedAt']);
+    var id = action.meetingId;
+    if (action.type !== undefined && action.type !== 'boardReport' || !identifier(id) || !owns(DEFINITIONS, id) ||
+        typeof action.confirm !== 'boolean' || !validDate(action.recordedAt)) fail('Choose an available board meeting.');
+    var definition = DEFINITIONS[id], evidence = definition.evidence(state, league);
+    if (!evidence) fail('Complete the earlier decisions before preparing this report.');
+    var selected = definition.selection(action.selection, action.confirm, evidence);
+    var next = copy(state.boardReports || {}), item = { selection: selected, updatedAt: action.recordedAt };
+    var report = next[id] || { version: definition.version, draft: null, confirmed: null };
+    if (action.confirm) {
+      item.snapshot = definition.pack(evidence, selected);
+      report.confirmed = item;
+      report.draft = null;
+    } else {
+      item.source = definition.source(selected, evidence);
+      report.draft = item;
+    }
+    next[id] = report;
+    validate(next);
+    return next;
+  }
+  return { project: project, save: save, validate: validate };
+}());
+if (typeof module !== 'undefined' && module.exports) module.exports = BoardCore;

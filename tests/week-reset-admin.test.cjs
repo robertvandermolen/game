@@ -3,7 +3,7 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), crypto = require('node:crypto');
 const context = vm.createContext({});
-for (const file of ['Week2.gs','News.gs','Season.gs','League.gs','WeekReset.gs','Core.gs','Admin.gs']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../backend/apps_script',file),'utf8'),context,{filename:file});
+for (const file of ['Week2.gs','News.gs','Season.gs','Board.gs','League.gs','WeekReset.gs','Core.gs','Admin.gs']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../backend/apps_script',file),'utf8'),context,{filename:file});
 const {SportsStorage:Storage,LeagueCore:League,Week2Core:Week2,AdminCore:Admin}=context;
 const clone=v=>JSON.parse(JSON.stringify(v)), hash=v=>crypto.createHash('sha256').update(v).digest('hex');
 const at='2026-12-23T20:00:00.000Z', code='fictional-week-reset-student-code', sessionToken='S'.repeat(43);
@@ -49,7 +49,7 @@ function error(result,expected){assert.equal(result.ok,false,JSON.stringify(resu
 test('week reset plans are authenticated, revision-bound and strictly read-only',()=>{
  const f=fixture(),before=clone({rows:f.db.rows,meta:f.db.meta,features:f.db.features}),detail=f.detail();
  assert.ok(detail.weekReset.catalog.some(w=>w.key==='week2'&&w.available));
- const plan=f.data(f.preview()).plan;assert.equal(plan.week,'week2');assert.equal(plan.confirmation,'RESET WEEK 2');assert.equal(plan.canReset,true);assert.equal(plan.hasChanges,true);assert.deepEqual(plan.affectedWeeks.map(w=>w.key),['week2','week3']);assert.ok(plan.affectedWeeks.every(w=>w.label&&w.summary));assert.ok(plan.preserved.length>0);
+ const plan=f.data(f.preview()).plan;assert.equal(plan.week,'week2');assert.equal(plan.confirmation,'RESET WEEK 2');assert.equal(plan.canReset,true);assert.equal(plan.hasChanges,true);assert.deepEqual(plan.affectedWeeks.map(w=>w.key),['week2','week3','week4']);assert.ok(plan.affectedWeeks.every(w=>w.label&&w.summary));assert.ok(plan.preserved.length>0);
  assert.deepEqual({rows:f.db.rows,meta:f.db.meta,features:f.db.features},before);assert.equal(f.db.backups.length,0);assert.equal(f.db.commits.length,0);
  for(const action of ['admin.accounts.resetWeekPreview','admin.accounts.resetWeek'])error(f.send(action,{target:f.target(),week:'week2',confirmation:'RESET WEEK 2',sessionToken:code}),'AUTH');
  error(f.send('student.league.resetWeek',{accessCode:code,week:'week2'}),'VALIDATION');assert.equal(f.db.backups.length,0);assert.equal(f.db.commits.length,0);
@@ -63,7 +63,7 @@ test('Week 2 reset backs up first and preserves code, identity, earlier work and
  assert.equal(row.codeHash,before.rows[0].codeHash);assert.equal(row.enabled,before.rows[0].enabled);assert.equal(row.state.version,chosen.expectedRecordVersion+1);assert.equal(account.accountVersion,chosen.expectedVersion+1);assert.deepEqual(row.state.receipts,[]);
  for(const key of ['weekOverrides','featureOverrides','loginCount','firstLoginAt','lastLoginAt','archivedAt','privateMaintenance'])assert.deepEqual(account[key],before.meta.accounts[row.gameId][key],key);
  assert.deepEqual(f.db.features,before.features);assert.deepEqual(f.db.rows[1],before.rows[1]);assert.equal(f.db.backups.length,1);assert.deepEqual(f.db.backups[0].snapshot.rows,before.rows);assert.ok(f.db.events.indexOf('backup-verified')<f.db.events.indexOf('journal'));assert.ok(result.backup.backupId);assert.equal(f.db.commits.length,1);
- const audit=f.db.meta.audit.filter(e=>e.requestId===id);assert.equal(audit.length,1);assert.equal(audit[0].details.week,'week2');assert.deepEqual(audit[0].details.affectedWeeks,['week2','week3']);
+ const audit=f.db.meta.audit.filter(e=>e.requestId===id);assert.equal(audit.length,1);assert.equal(audit[0].details.week,'week2');assert.deepEqual(audit[0].details.affectedWeeks,['week2','week3','week4']);
  const view=f.student();assert.equal(view.progression.currentWeek,'week2');assert.equal(view.league.lineup.confirmed,false);assert.deepEqual(view.league.lineup.decisions,[]);assert.equal(view.league.season,undefined);assert.equal(view.features.currentSeason,false);
  const frozen=clone(f.db.rows),replay=f.data(f.reset('week2',chosen,id));assert.equal(replay.replayed,true);assert.deepEqual(f.db.rows,frozen);assert.equal(f.db.backups.length,1);
 });
@@ -83,7 +83,7 @@ test('confirmation, both target revisions and supported weeks are checked before
  const f=fixture(),chosen=f.target(),before=clone({rows:f.db.rows,meta:f.db.meta,features:f.db.features});
  for(const confirmation of ['','RESET','RESET WEEK 3'])error(f.teacher('admin.accounts.resetWeek',{target:chosen,week:'week2',confirmation}),'CONFIRMATION_REQUIRED');
  for(const target of [{...chosen,expectedVersion:chosen.expectedVersion-1},{...chosen,expectedRecordVersion:chosen.expectedRecordVersion-1}]){error(f.preview('week2',target),'CONFLICT');error(f.reset('week2',target),'CONFLICT');}
- for(const week of ['week0','week4','week17','week2 '])error(f.reset(week,chosen),'VALIDATION');
+ for(const week of ['week0','week5','week17','week2 '])error(f.reset(week,chosen),'VALIDATION');
  error(f.teacher('admin.accounts.resetWeek',{target:{...chosen,codeHash:'forged'},week:'week2',confirmation:'RESET WEEK 2'}),'VALIDATION');error(f.teacher('admin.accounts.resetWeek',{target:chosen,targets:[chosen],week:'week2',confirmation:'RESET WEEK 2'}),'VALIDATION');
  assert.deepEqual({rows:f.db.rows,meta:f.db.meta,features:f.db.features},before);assert.equal(f.db.backups.length,0);assert.equal(f.db.commits.length,0);
 });
@@ -110,4 +110,53 @@ test('pre-reset student receipts are cleared and stale decisions cannot restore 
 
 test('week resets do not reactivate archived accounts or bypass their student access rules',()=>{
  const f=fixture();f.db.rows[0].enabled=false;Object.assign(f.db.meta.accounts['league-001'],{archivedAt:'2026-12-22T12:00:00.000Z',enabledBeforeArchive:true});const before=clone(f.db.meta.accounts['league-001']);f.data(f.reset('week2'));assert.equal(f.db.rows[0].enabled,false);assert.equal(f.db.meta.accounts['league-001'].archivedAt,before.archivedAt);assert.equal(f.db.meta.accounts['league-001'].enabledBeforeArchive,before.enabledBeforeArchive);error(f.send('student.get',{accessCode:code}),'AUTH');
+});
+
+test('Week 4 instructor review reads confirmed and draft versions after relock and verifies an isolated reset', () => {
+  const { selection } = require('./fixtures/board.cjs');
+  const f = fixture();
+  const original = clone(f.db.rows[0].state.league);
+  const target = f.target();
+  assert.equal(f.student().league.boardReports, undefined);
+  assert.equal(f.data(f.preview('week4')).plan.canReset, false);
+  f.data(f.teacher('admin.controls.set', { targets: [target], week: 'week4', enabled: true }));
+  const student = f.student();
+  const evidence = student.league.boardReports.meeting1.evidence;
+  const save = (confirmed, selected, expectedVersion) => f.data(f.send('student.league.boardReport',
+    { accessCode: code, meeting: 'meeting1', confirmed, selection: selected, expectedVersion })).record;
+  const draft = save(false, selection(evidence), student.version);
+  assert.equal(f.detail().account.boardReportDraft, true);
+  assert.equal(f.detail().account.boardReportConfirmed, false);
+  const confirmed = save(true, selection(evidence), draft.version);
+  const updated = save(false, selection(evidence, 'scouting', 'target'), confirmed.version);
+  f.data(f.teacher('admin.controls.set', { targets: [f.target()], week: 'week4', enabled: false }));
+  const frozen = clone({ rows: f.db.rows, meta: f.db.meta, commits: f.db.commits.length });
+  const detail = f.detail(), dashboard = f.data(f.teacher('admin.dashboard.overview'));
+  assert.equal(detail.account.boardReportDraft, true);
+  assert.equal(detail.account.boardReportConfirmed, true);
+  assert.equal(dashboard.summary.boardReportsConfirmed, 1);
+  assert.equal(dashboard.accounts[1].boardReportConfirmed, false);
+  assert.equal(detail.record.league.boardReports, undefined, 'View as Student receives only the gated record');
+  assert.deepEqual(detail.progress.boardReports, updated.league.boardReports);
+  assert.equal(f.student().league.boardReports, undefined);
+  assert.equal(detail.readOnly, true);
+  assert.equal(detail.account.loginCount, 3);
+  assert.equal(detail.activity.filter(event => event.type === 'board-report-confirmed').length, 1);
+  assert.equal(detail.activity.filter(event => event.type === 'board-report-saved').length, 2);
+  assert.doesNotMatch(JSON.stringify(detail.progress.boardReports), /codeHash|seed|sessionToken|requestId/);
+  assert.doesNotMatch(JSON.stringify(detail.activity), /recruitId|rateId|boardReports/);
+  const chosen = f.target(), plan = f.data(f.preview('week4', chosen)).plan;
+  assert.deepEqual(plan.affectedWeeks.map(week => week.key), ['week4']);
+  assert.match(plan.affectedWeeks[0].summary, /confirmed report.*draft/);
+  error(f.send('admin.accounts.detail', { sessionToken: code, gameId: 'league-001' }), 'AUTH');
+  assert.deepEqual({ rows: f.db.rows, meta: f.db.meta, commits: f.db.commits.length }, frozen);
+  f.data(f.reset('week4', chosen));
+  assert.deepEqual(f.db.backups.at(-1).snapshot.rows, frozen.rows);
+  assert.deepEqual(f.db.rows[0].state.league, original);
+  assert.deepEqual(f.db.rows[1], frozen.rows[1]);
+  assert.equal(f.detail().account.boardReportConfirmed, false);
+  assert.equal(f.detail().progress.boardReports, null);
+  assert.equal(f.detail().account.weekOverrides.week4, false);
+  assert.deepEqual(f.db.rows[0].state.receipts, []);
+  assert.deepEqual(f.db.meta.audit.at(-1).details.affectedWeeks, ['week4']);
 });

@@ -6,8 +6,9 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { fixture: reportFixture, selection: reportSelection } = require('./fixtures/board.cjs');
 const ctx = vm.createContext({});
-for (const file of ['Week2.gs', 'News.gs', 'Season.gs', 'League.gs', 'Core.gs', 'Admin.gs']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../backend/apps_script', file), 'utf8'), ctx, { filename: file });
+for (const file of ['Week2.gs', 'News.gs', 'Season.gs', 'Board.gs', 'League.gs', 'WeekReset.gs', 'Core.gs', 'Admin.gs']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../backend/apps_script', file), 'utf8'), ctx, { filename: file });
 const { SportsStorage: Storage, LeagueCore: League, Week2Core: Week2, SeasonCore: Season, AdminCore: Admin } = ctx;
 const clone = value => JSON.parse(JSON.stringify(value));
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -42,6 +43,7 @@ function buildRow(sport, { recruited = true, confirmed = true, generatorVersion 
   return { gameId: 'league-001', codeHash: hash(code), enabled: true, state: Storage.normalizeState({ sport, organization, stage: 'team-home', teamDraft: branding, league, version: 17, updatedAt: at, receipts: [], privateFixture: 'not public' }) };
 }
 function fixture(sport = 'mens-basketball', options) {
+  let repositoryReads = 0;
   const db = { rows: [clone(buildRow(sport, options))], meta: null, held: false, commits: 0, pending: null, interrupt: false, flushFailure: false,
     features: { featureVersion: 0, features: { traditionalScouting: true, recruiting: true }, weeks: { week1: true, week2: true, week3: true }, receipts: [] } };
   function applyPlan(plan) { assert.equal(db.held, true); db.rows = clone(plan.rows); db.meta = clone(plan.nextMeta); if (plan.nextFeatureState) db.features = clone(plan.nextFeatureState); db.pending = null; db.commits++; }
@@ -53,7 +55,7 @@ function fixture(sport = 'mens-basketball', options) {
     readFeatureState: () => { assert.equal(db.held, true); return clone(db.features); },
     writeFeatureState: value => { assert.equal(db.held, true); db.features = clone(value); },
     effectiveFeatures: (row, flags) => Admin.effectiveFeatures(db.meta, row.gameId, flags),
-    repository: { readAll() { assert.equal(db.held, true); return clone(db.rows); }, writeState(row, state) { assert.equal(db.held, true); db.rows.find(item => item.gameId === row.gameId).state = clone(state); db.commits++; } },
+    repository: { readAll() { assert.equal(db.held, true); repositoryReads++; return clone(db.rows); }, writeState(row, state) { assert.equal(db.held, true); db.rows.find(item => item.gameId === row.gameId).state = clone(state); db.commits++; } },
     recover() { assert.equal(db.held, true); if (db.pending) applyPlan(db.pending); },
     recordStudentActivity(row, request, rows, nextState) {
       const updated = rows.map(item => item.gameId === row.gameId && nextState ? { ...item, state: nextState } : item);
@@ -73,12 +75,32 @@ function fixture(sport = 'mens-basketball', options) {
   const send = (action, fields = {}, requestId = crypto.randomUUID()) => clone(service.handle({ apiVersion: 1, action, requestId, ...fields }));
   const get = () => { const result = send('student.get', { accessCode: code }); assert.equal(result.ok, true, JSON.stringify(result)); return result.data.record; };
   const advance = (record = get(), id) => send('student.league.seasonAdvance', { accessCode: code, expectedVersion: record.version }, id);
-  return { db, send, get, advance };
+  return { db, send, get, advance, reads: () => repositoryReads };
 }
 function firstDecision(season) {
   const pair = season.pairs[0];
   assert.ok(pair, 'A valid roster must offer an eligible starter/reserve comparison');
   return { starterId: pair.starterId, reserveId: pair.reserveId, statisticId: pair.statisticIds[0], adjustment: 'more' };
+}
+
+const reportAction = 'student.league.boardReport';
+function reportRequest(record, selection, confirmed = true, accessCode = code) {
+  return { accessCode, expectedVersion: record.version, meeting: 'meeting1', selection, confirmed };
+}
+function success(result) {
+  assert.equal(result.ok, true, JSON.stringify(result.error));
+  return result.data;
+}
+function expectError(result, reason) {
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, reason);
+  assert.equal(result.data, undefined);
+}
+function reportReady(sport = 'mens-basketball', generatorVersion = 2) {
+  const f = fixture(sport, { recruited: false, confirmed: false });
+  f.db.rows[0].state.league = reportFixture(sport, { branding, generatorVersion }).state;
+  f.db.features.weeks.week4 = true;
+  return f;
 }
 
 test('Week 3 starts locked; independent instructor unlocks never bypass any earlier completion', () => {
@@ -96,9 +118,11 @@ test('Week 3 starts locked; independent instructor unlocks never bypass any earl
   }
 });
 
-test('all nine sports persist exactly five independent opening games and a valid Week 3 decision without changing historical player data', () => {
+test('all nine sports persist exactly five opening games, a Week 3 decision and a Week 4 confirmation without changing historical data', () => {
   for (const sport of sports) {
-    const f = fixture(sport), original = f.get(), historical = clone(original.league.roster), id = crypto.randomUUID();
+    const f = fixture(sport);
+    f.db.features.weeks.week4 = true;
+    const original = f.get(), historical = clone(original.league.roster), id = crypto.randomUUID();
     assert.equal(original.league.season, null);
     const result = f.advance(original, id); assert.equal(result.ok, true, sport + ': ' + JSON.stringify(result));
     const record = result.data.record, season = record.league.season;
@@ -113,6 +137,9 @@ test('all nine sports persist exactly five independent opening games and a valid
     const decision = firstDecision(season);
     const draft = f.send('student.league.playingTime', { accessCode: code, expectedVersion: version, decision, confirmed: false });
     assert.equal(draft.ok, true, sport + ': ' + JSON.stringify(draft)); assert.equal(draft.data.record.progression.completedWeeks.week3, false);
+    assert.equal(draft.data.record.league.boardReports, undefined);
+    assert.equal(draft.data.record.progression.behind, true);
+    expectError(f.send(reportAction, reportRequest(draft.data.record, {}, false)), 'FEATURE_LOCKED');
     const confirmed = f.send('student.league.playingTime', { accessCode: code, expectedVersion: draft.data.record.version, decision, confirmed: true });
     assert.equal(confirmed.ok, true, sport + ': ' + JSON.stringify(confirmed));
     assert.equal(confirmed.data.record.progression.completedWeeks.week3, true);
@@ -122,6 +149,21 @@ test('all nine sports persist exactly five independent opening games and a valid
     assert.ok(confirmed.data.record.league.season.decision.usageAdjustment);
     const serialized = JSON.stringify(confirmed.data.record);
     for (const privateValue of ['week3-controller-fixture', 'privateFixture', 'codeHash', '"seed"', '"receipts"', '"profiles"']) assert.equal(serialized.includes(privateValue), false, sport + ': ' + privateValue);
+    const ready = confirmed.data.record, before = clone(f.db.rows[0].state.league);
+    assert.equal(ready.progression.currentWeek, 'week4');
+    assert.equal(ready.progression.behind, false);
+    assert.equal(ready.features.boardReports, true);
+    assert.equal(ready.league.recruitingHistory, undefined);
+    assert.deepEqual(ready.league.candidates, []);
+    const selected = reportSelection(ready.league.boardReports.meeting1.evidence);
+    const report = success(f.send(reportAction, reportRequest(ready, selected))).record;
+    assert.deepEqual(report.league.boardReports.meeting1.confirmed.selection, selected, sport);
+    assert.equal(report.progression.completedWeeks.week4, true);
+    assert.equal(report.progression.currentWeek, null);
+    assert.equal(report.league.season.completedGames, 5);
+    const { boardReports, ...earlier } = f.db.rows[0].state.league;
+    assert.ok(boardReports.meeting1.confirmed);
+    assert.deepEqual(earlier, before, sport);
     assert.ok(JSON.stringify(f.db.rows[0].state).length < 49000, sport + ': Google Sheets cell capacity');
   }
 });
@@ -220,4 +262,302 @@ test('saved season validation rejects corrupted role references, performance row
   }
   assert.deepEqual(clone(League.validate(original, org)), original);
   assert.deepEqual(f.db.rows[0].state.league, original);
+});
+
+test('Week 4 fails closed before every prerequisite, including when the earlier week is locked', () => {
+  const defaults = Storage.normalizeFeatures(null);
+  assert.equal(defaults.weeks.week4, false);
+  assert.equal(defaults.features.boardReports, false);
+  for (const [currentWeek, prerequisites] of [
+    ['week1', { recruited: false, confirmed: false }],
+    ['week2', { recruited: true, confirmed: false }],
+    ['week3', { recruited: true, confirmed: true }]
+  ]) {
+    const f = fixture('mens-soccer', prerequisites);
+    f.db.features.weeks.week4 = true;
+    f.db.features.weeks[currentWeek] = false;
+    const before = clone(f.db), record = f.get();
+    assert.equal(record.weeks.week4, true);
+    assert.equal(record.progression.currentWeek, currentWeek);
+    assert.equal(record.progression.behind, true);
+    assert.equal(record.progression.availableWeeks.week4, false);
+    assert.equal(record.features.boardReports, false);
+    assert.equal(record.league.boardReports, undefined);
+    for (const confirmed of [true, false]) {
+      expectError(f.send(reportAction, reportRequest(record, {}, confirmed)), 'FEATURE_LOCKED');
+    }
+    assert.deepEqual(f.db, before);
+  }
+});
+
+test('a saved Week 4 draft and confirmation survive logout, login, relocks and revision on a legacy league', () => {
+  const f = reportReady('womens-soccer', 1);
+  const raw = clone(f.db.rows[0].state.league), first = f.get();
+  assert.equal(raw.generatorVersion, 1);
+  assert.equal(raw.recruitingEvents, undefined);
+  assert.equal(raw.boardReports, undefined);
+  const evidence = first.league.boardReports.meeting1.evidence;
+  const chosen = reportSelection(evidence, 'history', 'target');
+  const partial = { recruitId: chosen.recruitId, recruiting: chosen.recruiting };
+  expectError(f.send(reportAction, reportRequest(first, partial)), 'VALIDATION');
+  const draft = success(f.send(reportAction, reportRequest(first, partial, false))).record;
+  assert.equal(draft.progression.completedWeeks.week4, false);
+  assert.equal(draft.league.boardReports.meeting1.draft.selection.slotId, null);
+  const returnToGame = () => {
+    assert.ok(success(f.send('student.logout', { accessCode: code })).loggedOut);
+    return success(f.send('student.login', { accessCode: code })).record;
+  };
+  const restored = returnToGame();
+  assert.deepEqual(restored.league.boardReports, draft.league.boardReports);
+  const saved = success(f.send(reportAction, reportRequest(restored, chosen))).record;
+  assert.equal(saved.league.boardReports.meeting1.draft, null);
+  const reprint = returnToGame();
+  assert.deepEqual(reprint.league.boardReports.meeting1.confirmed, saved.league.boardReports.meeting1.confirmed);
+  assert.equal(f.db.meta.accounts['league-001'].loginCount, 2);
+  const revision = { ...chosen, target: 0 };
+  const working = success(f.send(reportAction, reportRequest(reprint, revision, false))).record;
+  assert.equal(working.progression.completedWeeks.week4, true);
+  assert.deepEqual(working.league.boardReports.meeting1.confirmed, saved.league.boardReports.meeting1.confirmed);
+  assert.deepEqual(working.league.boardReports.meeting1.draft.selection, revision);
+  const inspect = () => success(f.send('admin.accounts.detail', { sessionToken: session, gameId: 'league-001' }));
+  const override = enabled => {
+    const { gameId, accountVersion, recordVersion } = inspect().account;
+    return success(f.send('admin.controls.set', { sessionToken: session, week: 'week4', enabled,
+      targets: [{ gameId, expectedVersion: accountVersion, expectedRecordVersion: recordVersion }] }));
+  };
+  const beforeLock = clone(f.db.rows);
+  override(false);
+  const locked = f.get();
+  assert.equal(locked.features.boardReports, false);
+  assert.equal(locked.league.boardReports, undefined);
+  assert.equal(locked.progression.completedWeeks.week4, true);
+  expectError(f.send(reportAction, reportRequest(locked, revision)), 'FEATURE_LOCKED');
+  const beforeRead = clone(f.db);
+  const detail = inspect();
+  assert.equal(detail.readOnly, true);
+  assert.equal(detail.account.boardReportConfirmed, true);
+  assert.equal(detail.account.boardReportDraft, true);
+  assert.equal(detail.record.league.boardReports, undefined);
+  assert.deepEqual(detail.progress.boardReports, working.league.boardReports);
+  expectError(f.send('admin.accounts.detail', { sessionToken: code, gameId: 'league-001' }), 'AUTH');
+  assert.deepEqual(f.db, beforeRead);
+  override(null);
+  assert.deepEqual(f.db.rows, beforeLock);
+  const reopened = f.get();
+  assert.deepEqual(reopened.league.boardReports, working.league.boardReports);
+  const revised = success(f.send(reportAction, reportRequest(reopened, revision))).record;
+  assert.deepEqual(revised.league.boardReports.meeting1.confirmed.selection, revision);
+  assert.equal(revised.league.boardReports.meeting1.draft, null);
+  assert.doesNotMatch(JSON.stringify(revised.league.boardReports), /"(?:seed|snapshot|signedAt|interviews|considered|receipts|organizationId|gameId|leagueId|privateFixture|codeHash|sessionToken|usageAdjustment|source)"/);
+  assert.doesNotMatch(JSON.stringify(f.db.meta), /recruitId|statisticId|fictional-week3-test-code/);
+  const { boardReports, ...earlier } = f.db.rows[0].state.league;
+  assert.deepEqual(earlier, raw);
+});
+
+test('only authenticated, current, well-formed report selections commit and a full cell fails before journaling', () => {
+  const f = reportReady('football'), initial = f.get();
+  const fields = reportRequest(initial, reportSelection(initial.league.boardReports.meeting1.evidence));
+  const before = clone(f.db);
+  expectError(f.send(reportAction, { ...fields, accessCode: 'fictional-wrong-code' }), 'AUTH');
+  expectError(f.send(reportAction, { ...fields, accessCode: session }), 'AUTH');
+  for (const extra of [{ meeting: 'meeting2' }, { confirmed: 1 }, { evidence: {} }, { gameId: 'league-002' },
+    { selection: { ...fields.selection, starterId: 'foreign' } }, { selection: { ...fields.selection, snapshot: {} } },
+    { selection: { ...fields.selection, recruitId: 'not-signed' } }]) {
+    expectError(f.send(reportAction, { ...fields, ...extra }), 'VALIDATION');
+  }
+  expectError(f.send(reportAction, { ...fields, expectedVersion: initial.version - 1 }), 'CONFLICT');
+  assert.deepEqual(f.db, before);
+  f.db.rows[0].enabled = false;
+  expectError(f.send(reportAction, fields), 'AUTH');
+  f.db.rows[0].enabled = true;
+  const state = f.db.rows[0].state;
+  state.retainedPrivateField = '';
+  state.retainedPrivateField = 'x'.repeat(48990 - JSON.stringify(state).length);
+  assert.equal(JSON.stringify(state).length, 48990);
+  const full = clone(f.db);
+  expectError(f.send(reportAction, fields), 'CAPACITY');
+  assert.deepEqual(f.db, full);
+});
+
+test('report recovery, lost responses and exact retries do not duplicate a save, expose a relocked report or restore a stale draft', () => {
+  const f = reportReady(), record = f.get();
+  const request = reportRequest(record, reportSelection(record.league.boardReports.meeting1.evidence));
+  const id = crypto.randomUUID();
+  f.db.interrupt = true;
+  expectError(f.send(reportAction, request, id), 'UNAVAILABLE');
+  assert.equal(f.db.commits, 0);
+  const pending = clone(f.db.pending.rows[0].state);
+  assert.ok(pending.league.boardReports.meeting1.confirmed);
+  const read = f.get();
+  assert.equal(read.version, record.version + 1);
+  assert.deepEqual(f.db.rows[0].state, pending);
+  const replay = success(f.send(reportAction, request, id));
+  assert.ok(replay.replayed);
+  assert.deepEqual(replay.record.league.boardReports, read.league.boardReports);
+  expectError(f.send(reportAction, { ...request, confirmed: false }, id), 'VALIDATION');
+  expectError(f.send(reportAction, { ...request, selection: { ...request.selection, recruiting: 'cost' } }, id), 'VALIDATION');
+  expectError(f.send(reportAction, { ...request, confirmed: false }), 'CONFLICT');
+  f.db.features.weeks.week4 = false;
+  const redacted = success(f.send(reportAction, request, id));
+  assert.ok(redacted.replayed);
+  assert.equal(redacted.record.league.boardReports, undefined);
+  assert.equal(f.db.commits, 1);
+  f.db.features.weeks.week4 = true;
+  const draft = reportRequest(read, { recruiting: 'history' }, false), draftId = crypto.randomUUID();
+  f.db.flushFailure = true;
+  expectError(f.send(reportAction, draft, draftId), 'UNAVAILABLE');
+  assert.equal(f.db.commits, 2);
+  assert.equal(success(f.send(reportAction, draft, draftId)).replayed, true);
+  const latest = success(f.send(reportAction, request, id)).record;
+  assert.equal(latest.version, read.version + 1);
+  assert.ok(latest.league.boardReports.meeting1.draft);
+  assert.deepEqual(latest.league.boardReports.meeting1.confirmed, read.league.boardReports.meeting1.confirmed);
+  assert.equal(f.db.commits, 2);
+  assert.deepEqual(f.db.meta.audit.map(item => item.type), ['board-report-confirmed', 'board-report-saved']);
+});
+
+test('earlier edits temporarily withhold Week 4 and leave the confirmed edition and first five games intact', () => {
+  const f = reportReady(), record = f.get();
+  const selected = reportSelection(record.league.boardReports.meeting1.evidence);
+  const confirmed = success(f.send(reportAction, reportRequest(record, selected))).record;
+  const frozen = clone(confirmed.league.boardReports.meeting1.confirmed.evidence);
+  const draft = success(f.send(reportAction, reportRequest(confirmed, selected, false))).record;
+  const decisions = draft.league.lineup.decisions.map(({ slotId, starterId, alternativeId, rateId }) =>
+    ({ slotId, starterId, alternativeId, rateId }));
+  [decisions[0].starterId, decisions[0].alternativeId] = [decisions[0].alternativeId, decisions[0].starterId];
+  const lineup = (prior, confirmed) => success(f.send('student.league.lineup',
+    { accessCode: code, expectedVersion: prior.version, decisions, confirmed })).record;
+  const coaching = (prior, confirmed) => success(f.send('student.league.playingTime', {
+    accessCode: code, expectedVersion: prior.version, confirmed,
+    decision: { ...firstDecision(record.league.season), adjustment: 'less' }
+  })).record;
+  const interrupted = lineup(draft, false);
+  assert.equal(interrupted.progression.currentWeek, 'week2');
+  assert.equal(interrupted.league.boardReports, undefined);
+  assert.equal(interrupted.league.season, undefined);
+  expectError(f.send(reportAction, reportRequest(interrupted, selected)), 'FEATURE_LOCKED');
+  const afterLineup = lineup(interrupted, true);
+  assert.deepEqual(afterLineup.league.boardReports.meeting1.confirmed.evidence, frozen);
+  const editing = coaching(afterLineup, false);
+  assert.equal(editing.progression.currentWeek, 'week3');
+  assert.equal(editing.league.boardReports, undefined);
+  expectError(f.send(reportAction, reportRequest(editing, selected, false)), 'FEATURE_LOCKED');
+  const afterCoaching = coaching(editing, true);
+  assert.deepEqual(afterCoaching.league.season.games, record.league.season.games);
+  const meeting = afterCoaching.league.boardReports.meeting1;
+  assert.deepEqual(meeting.confirmed.evidence, frozen);
+  assert.deepEqual(meeting.confirmed.staleSections, ['lineup', 'decision']);
+  assert.deepEqual(meeting.draft.staleSections, ['lineup', 'decision']);
+  assert.equal(meeting.draft.selection.rateId, null);
+  assert.equal(meeting.draft.selection.statisticId, null);
+  const revised = success(f.send(reportAction, reportRequest(afterCoaching, reportSelection(meeting.evidence)))).record;
+  const latest = revised.league.boardReports.meeting1.confirmed;
+  assert.equal(latest.evidence.decision.adjustment, 'less');
+  assert.equal(latest.evidence.lineups[0].starter.id, decisions[0].starterId);
+  assert.deepEqual(latest.staleSections, []);
+  assert.deepEqual(revised.league.season.games, record.league.season.games);
+});
+
+test('a 30-account class retries contended report saves without lost updates, extra reads while busy or cross-league data', t => {
+  const f = fixture('mens-basketball', { recruited: false, confirmed: false });
+  f.db.features.weeks = { week1: false, week2: false, week3: false, week4: true };
+  const students = Array.from({ length: 30 }, (_, i) => {
+    const sport = sports[i % sports.length], suffix = String(i + 1).padStart(3, '0');
+    const team = { ...branding, homeCity: 'Fixture ' + suffix };
+    const organization = { ...team, sport, organizationId: crypto.randomUUID(), creationStatus: 'created', createdAt: at };
+    const { state, evidence } = reportFixture(sport, { branding: team, seed: 'fictional-classroom-league-' + suffix });
+    state.leagueId = 'independent-fixture-' + suffix;
+    const accessCode = 'fictional-classroom-code-' + suffix;
+    const row = { gameId: 'league-' + suffix, enabled: true, codeHash: hash(accessCode),
+      state: { ...f.db.rows[0].state, sport, organization, teamDraft: team, league: state } };
+    const request = reportRequest(row.state, { ...reportSelection(evidence, 'cost', 'target'), target: i }, true, accessCode);
+    return { row, request, id: crypto.randomUUID(), evidence };
+  });
+  f.db.rows = clone(students.map(item => item.row));
+  const submit = item => f.send(reportAction, item.request, item.id);
+  // Synchronous lock contention and exact retries simulate the service protocol,
+  // without claiming a Google execution-time or quota benchmark.
+  f.db.held = true;
+  for (const item of students) {
+    const busy = submit(item);
+    expectError(busy, 'BUSY');
+    assert.equal(busy.error.retryable, true);
+  }
+  assert.equal(f.reads(), 0);
+  assert.equal(f.db.commits, 0);
+  f.db.held = false;
+  for (const item of students.slice().reverse()) {
+    const result = success(submit(item));
+    assert.equal(result.replayed, false);
+    const { record } = result;
+    assert.equal(record.gameId, item.row.gameId);
+    assert.equal(record.league.season, undefined);
+    assert.equal(record.league.lineup, null);
+    assert.equal(record.league.recruitingHistory, undefined);
+    assert.deepEqual(record.league.candidates, []);
+    assert.deepEqual(record.league.rates, []);
+    assert.ok(record.league.roster.every(player => player.report.interviews.length === 0));
+    const saved = record.league.boardReports.meeting1.confirmed;
+    assert.deepEqual(saved.selection, item.request.selection);
+    assert.deepEqual(saved.evidence.team, item.evidence.team);
+    assert.deepEqual(saved.evidence.record, item.evidence.record);
+    assert.deepEqual(saved.evidence.decision.starter, item.evidence.decision.starter);
+    assert.equal(saved.evidence.recruits[0].name, item.evidence.recruits[0].name);
+  }
+  assert.equal(f.reads(), 30);
+  assert.equal(f.db.commits, 30);
+  assert.equal(f.db.meta.audit.length, 30);
+  for (const [index, row] of f.db.rows.entries()) {
+    assert.equal(row.state.version, students[index].row.state.version + 1);
+    assert.equal(row.state.league.boardReports.meeting1.confirmed.selection.target, index);
+    assert.equal(row.state.receipts[0].requestId, students[index].id);
+    assert.deepEqual(row.state.league.season, students[index].row.state.league.season);
+    assert.equal(f.db.meta.accounts[row.gameId].loginCount, 0);
+  }
+  const largest = Math.max(...f.db.rows.map(row => JSON.stringify(row.state).length));
+  assert.ok(largest < 49000);
+  t.diagnostic('30 simulated saves after lock contention. Largest state in this class was ' + largest + ' characters.');
+});
+
+test('one student progresses from open recruiting to a confirmed report using only the four weekly APIs', () => {
+  const f = fixture('womens-basketball', { recruited: false, confirmed: false });
+  f.db.features.weeks.week4 = true;
+  let record = success(f.send('student.login', { accessCode: code })).record;
+  const submit = (operation, data = {}) => {
+    record = success(f.send('student.league.' + operation, { accessCode: code, expectedVersion: record.version, ...data })).record;
+  };
+  const assertWeek = week => {
+    assert.equal(record.progression.currentWeek, week);
+    assert.equal(record.progression.behind, ['week1', 'week2', 'week3'].includes(week));
+    assert.equal(record.features.boardReports, week === 'week4' || week === null);
+  };
+  assertWeek('week1');
+  for (let i = 0; i < 3; i++) {
+    const recruit = record.league.candidates.find(player => player.recruitable);
+    submit('sign', { playerId: recruit.id });
+  }
+  assertWeek('week2');
+  assert.deepEqual(record.league.candidates, []);
+  const decisions = record.league.lineupConfig.slots.slice(0, 3).map(slot => {
+    const [a, b] = record.league.roster.filter(player => slot.positions.includes(player.position));
+    const rate = record.league.rates.find(item => a.rateValues[item.id]?.value != null && b.rateValues[item.id]?.value != null);
+    return { slotId: slot.id, starterId: a.id, alternativeId: b.id, rateId: rate.id };
+  });
+  submit('lineup', { decisions, confirmed: true });
+  assertWeek('week3');
+  assert.equal(record.league.season, null);
+  submit('seasonAdvance');
+  const opening = clone(record.league.season.games);
+  submit('playingTime', { decision: firstDecision(record.league.season), confirmed: true });
+  assertWeek('week4');
+  const selection = reportSelection(record.league.boardReports.meeting1.evidence, 'comparison', 'games');
+  expectError(f.send('student.league.shortlist', { accessCode: code, expectedVersion: record.version,
+    playerId: selection.alternativeId, selected: true }), 'FEATURE_LOCKED');
+  submit('boardReport', { meeting: 'meeting1', selection, confirmed: false });
+  assertWeek('week4');
+  submit('boardReport', { meeting: 'meeting1', selection, confirmed: true });
+  assertWeek(null);
+  assert.deepEqual(record.league.season.games, opening);
+  assert.deepEqual(record.league.boardReports.meeting1.confirmed.selection, selection);
+  assert.equal(f.db.meta.accounts[record.gameId].loginCount, 1);
 });

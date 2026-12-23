@@ -1,4 +1,4 @@
-import { createApi, ApiError } from "./api.js?v=20261223-aspn-final";
+import { createApi, ApiError } from "./api.js?v=20261223-board";
 
 export const ADMIN_URL = "https://robertvandermolen.github.io/game/admin/";
 export const ADMIN_TIME_ZONE = "America/Indiana/Indianapolis";
@@ -42,10 +42,11 @@ export function activityRequest(filters) {
   if (result.to) result.to = new Date(midnight(result.to, true) - 1).toISOString();
   return result;
 }
-export function filteredAccounts(accounts, { search = "", status = "", sport = "", batchId = "", sortKey = "gameId", direction = "asc" } = {}) {
+export function filteredAccounts(accounts, { search = "", status = "", sport = "", batchId = "", boardReport = "", sortKey = "gameId", direction = "asc" } = {}) {
   const needle = search.trim().toLocaleLowerCase("en-US");
   const collator = new Intl.Collator("en-US", { numeric: true, sensitivity: "base" });
   return accounts.filter(account => (!status || account.status === status) && (!sport || account.sport === sport) && (!batchId || account.batchId === batchId) &&
+    (!boardReport || (boardReport === "confirmed" ? account.boardReportConfirmed : boardReport === "draft" ? account.boardReportDraft : !account.boardReportConfirmed)) &&
     (!needle || [account.gameId, account.teamName, account.sport, account.batchId].some(value => String(value || "").toLocaleLowerCase("en-US").includes(needle))))
     .map((account, index) => ({ account, index })).sort((a, b) => {
       const first = a.account[sortKey], second = b.account[sortKey];

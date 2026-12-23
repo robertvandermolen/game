@@ -39,6 +39,8 @@ import { SPORT_IDS, sportLabel } from "../site/assets/catalog.js";
 import { escapeText } from "../site/assets/athletic-type.js";
 import { createAssetLoader, renderLogo } from "../site/assets/branding.js";
 import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "../site/assets/management.js";
+import { meeting1 } from "../site/assets/board-data.js";
+import { activeReport } from "../site/assets/board-report.js";
 
 const failure = code => Object.assign(Error("Isolated fixture " + code), { code });
 const token = "S".repeat(43);
@@ -409,7 +411,7 @@ test("weekly controls show independent class defaults, descriptions and preserve
   assert.match(markup, /recruiting history/); assert.match(markup, /three starting lineup decisions/);
   assert.match(markup, /Always available:.*team creation/);
   assert.match(markup, /data-global-week="week1"/); assert.match(markup, /data-global-week="week2"/);
-  assert.match(markup, /Individual override/); assert.match(markup, /Weeks 4–16 remain locked/);
+  assert.match(markup, /Individual override/); assert.match(markup, /Weeks 5–16 remain locked/);
   assert.doesNotMatch(markup, /data-global-feature/);
 });
 
@@ -501,4 +503,71 @@ test('sequential work preview respects student readiness while retaining class c
   assert.match(locked, /This section is currently locked/);
   assert.doesNotMatch(locked, /PRIVATE-LEGACY-CHOICE/);
   assert.deepEqual(record, before);
+});
+
+test("report filters retain a confirmed account while its student revises a draft", () => {
+  const accounts = [
+    { gameId: 'league-001', boardReportDraft: true, boardReportConfirmed: true },
+    { gameId: 'league-002', boardReportDraft: true, boardReportConfirmed: false },
+    { gameId: 'league-003', boardReportConfirmed: true },
+    { gameId: 'league-004' }
+  ];
+  const matching = boardReport => filteredAccounts(accounts, { boardReport }).map(item => item.gameId);
+  assert.deepEqual(matching('confirmed'), ['league-001', 'league-003']);
+  assert.deepEqual(matching('pending'), ['league-002', 'league-004']);
+  assert.deepEqual(matching('draft'), ['league-001', 'league-002']);
+});
+
+test('Week 4 report inspection renders both saved pages and switches between draft and frozen confirmation without student writes', async () => {
+  const source = (await readFile(new URL('../site/assets/admin.js', import.meta.url), 'utf8')).replace(/^import .+;\n/gm, '');
+  const bootstrap = source.lastIndexOf('\nif (!isAdminLocation(location.href))');
+  const calls = [], renders = [], exports = [], pages = [];
+  const control = key => ({
+    dataset: { reportVersion: key }, addEventListener(name, fn) { this[name] = fn; },
+    setAttribute(name, value) { this[name] = value; }
+  });
+  const versions = [control('confirmed'), control('draft')];
+  const download = control(), print = control();
+  const elements = {
+    '[data-report-download]': download, '[data-report-print]': print, '[data-report-status]': {},
+    '[data-report-sheets]': { replaceChildren() { pages.length = 0; }, append(page) { pages.push(page); } }
+  };
+  const panel = { querySelectorAll: () => versions, querySelector: key => elements[key] };
+  const root = { contains: element => element === panel };
+  const updatedAt = '2026-12-23T14:00:00Z';
+  const meeting = { confirmed: { evidence: { team: 'Frozen' }, selection: { recruitId: 'A' }, updatedAt },
+    draft: { selection: { recruitId: 'B' }, updatedAt }, evidence: { team: 'Current' } };
+  const detail = { account: { gameId: 'league-001', boardReportConfirmed: true, boardReportDraft: true },
+    record: { organization: {}, league: { candidates: [] } }, progress: { boardReports: { meeting1: meeting } },
+    weekReset: { catalog: [{ key: 'week4', label: 'Week 4', available: true }] } };
+  const before = structuredClone(detail);
+  const ctx = vm.createContext({ SPORT_IDS, document: { getElementById: () => root, createElement: () => control() },
+    createAssetLoader: () => () => {}, esc: escapeText, localDate, calls, fixtureDetail: detail, panel, meeting1, activeReport,
+    previewReport: async (node, report, index) => renders.push({ node, report, index }),
+    printReport: async report => exports.push(report), downloadReport: async report => exports.push(report) });
+  vm.runInContext(source.slice(0, bootstrap) + `
+    session={authenticated:true,hasPending:false,call:(...args)=>calls.push(args)};
+    detail=fixtureDetail; detailTab='board-report';
+    globalThis.markup=accountDetail();
+    globalThis.savedStatus=progress(detail.account);
+    bindReportInspection(panel, detail.progress.boardReports.meeting1);
+  `, ctx);
+  assert.match(ctx.markup, /Board Meeting 1/);
+  assert.match(ctx.markup, /Confirmed · Dec 23, 2026, 9:00 AM/);
+  assert.match(ctx.markup, /Draft · Dec 23, 2026, 9:00 AM/);
+  assert.match(ctx.markup, /Read only/);
+  assert.match(ctx.savedStatus, /confirmed.*draft/);
+  assert.doesNotMatch(ctx.markup, /data-reset-week|data-rename-team|data-account-operation|student\.league|data-save|data-confirm/);
+  assert.equal(pages.length, 2);
+  assert.deepEqual(renders.map(r => [r.index, r.report.evidence.team, r.report.selection.recruitId]), [[1, 'Frozen', 'A'], [2, 'Frozen', 'A']]);
+  await download.click();
+  versions[1].click();
+  assert.equal(versions[1]['aria-pressed'], 'true');
+  assert.equal(pages.length, 2);
+  assert.notEqual(pages[0], renders[0].node);
+  assert.deepEqual(renders.slice(2).map(r => [r.index, r.report.evidence.team, r.report.selection.recruitId]), [[1, 'Current', 'B'], [2, 'Current', 'B']]);
+  await print.click();
+  assert.deepEqual(exports.map(item => item.confirmed), [true, false]);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(before, detail);
 });

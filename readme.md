@@ -6,7 +6,13 @@ Development uses the existing source and nonplayable automated tests. See
 The [live-only cleanup manifest](docs/live-only-cleanup.md) lists the removed
 playable copies and the source, assets, live credentials and backups preserved.
 
-**Current milestone: Week 3 — “Boom or Bust?”** Sequential instructor unlocks now
+**Week 4 — The Board Meeting** adds a two-page Board Meeting 1 report after
+recruiting, lineup confirmation and the playing-time decision. It starts
+locked. Students select evidence, save drafts and confirm a version they can
+reprint. Preview, PDF generation and printing run in the browser. No games
+advance. See [report architecture](docs/week4-architecture.md).
+
+**Week 3 — “Boom or Bust?”** Sequential instructor unlocks
 include five permanent opening-season games, league standings, procedural sports
 news, game logs, variability comparisons and one saved playing-time decision.
 Week 3 starts locked and requires full recruiting and a confirmed Week 2 lineup.
@@ -67,6 +73,7 @@ constraints.
 | --- | --- |
 | `site/index.html`, `site/assets/app.js` | Login, onboarding, team home and recruiting screens |
 | `site/assets/season.js`, `season.css` | Current-season dashboard, news, box scores, performance comparisons and playing-time assignment |
+| `site/assets/board-*.js`, `board-*.css` | Board Report selections, shared page layout, browser PDF and duplex printing |
 | `site/assets/api.js` | Google API transport and response validation |
 | `site/admin/`, `site/assets/admin*` | Existing live instructor portal; authenticated administration and strictly read-only student preview |
 | `site/assets/progression.js` | Saved onboarding stages and transitions |

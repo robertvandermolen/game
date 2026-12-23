@@ -265,6 +265,6 @@ var SeasonCore = (function () {
     }
     return saved;
   }
-  return {start:start,project:project,applyDecision:applyDecision,validate:validate,summary:summary,comparison:comparison,statistics:statistics,version:VERSION,simulateGame:simulateGame};
+  return {start:start,project:project,applyDecision:applyDecision,validate:validate,summary:summary,analysis:analysis,comparison:comparison,statistics:statistics,version:VERSION,simulateGame:simulateGame};
 }());
 if(typeof module!=='undefined'&&module.exports)module.exports=SeasonCore;
