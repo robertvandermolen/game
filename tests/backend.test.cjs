@@ -135,7 +135,7 @@ test('student access resolves exactly one own record and does not expose storage
   assert.deepEqual(result.data.record, {
     gameId: 'league-001', sport: null, version: 0, updatedAt: '2026-12-19T18:00:00.000Z',
     saveSchemaVersion: 3, stage: 'sport-selection', teamDraft: DEFAULT_DRAFT, organization: null, league: null,
-    features: { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false },
+    features: { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false },
     weeks: Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i === 0])),
     progression: { unlockedWeeks: Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i === 0])),
       availableWeeks: Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i === 0])),
@@ -1369,8 +1369,9 @@ test('sequential progression enforces every earlier completion in a sixteen-week
   progress = clone(Storage.resolveWeekAccess(unlocked, facts, futureRules));
   assert.equal(progress.availableWeeks.week3, true); assert.equal(progress.currentWeek, 'week3');
   progress = clone(Storage.resolveWeekAccess(unlocked, facts));
-  for (const key of keys.slice(2)) assert.equal(progress.availableWeeks[key], false, 'unimplemented mechanics remain unavailable');
-  assert.equal(progress.currentWeek, null);
+  assert.equal(progress.availableWeeks.week3, true, 'Week 3 is implemented with both prerequisites complete');
+  for (const key of keys.slice(3)) assert.equal(progress.availableWeeks[key], false, 'unimplemented mechanics remain unavailable');
+  assert.equal(progress.currentWeek, 'week3');
   facts.week1 = false;
   progress = clone(Storage.resolveWeekAccess(unlocked, facts, futureRules));
   assert.equal(progress.completedWeeks.week2, true, 'recorded legacy completion is preserved');

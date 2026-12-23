@@ -33,7 +33,7 @@ export function validateApiUrl(value) {
 }
 
 export const DEFAULT_BRANDING = Object.freeze({ homeCity: "", nickname: "", primaryColor: "#0D2C6C", secondaryColor: "#61AEE1", logoId: "mustangs" });
-export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false });
+export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false });
 const logoIds = ["foxes", "comets", "summit", "tempest", "wings", "breakers", "royals", "pilots", "mustangs", "anchors", "guardians", "inferno"];
 
 export function validateBranding(value, final = false) {
@@ -48,7 +48,7 @@ export function validateBranding(value, final = false) {
   return { homeCity: value.homeCity, nickname: value.nickname, primaryColor: value.primaryColor.toUpperCase(), secondaryColor: value.secondaryColor.toUpperCase(), logoId: value.logoId };
 }
 
-const statKeys = new Set("gp minutes fga fgm threePa threePm fta ftm points offensiveRebounds defensiveRebounds rebounds assists steals blocks turnovers ppg rpg apg fgPct goals shotsOnTarget shots saves goalsAllowed cleanSheets savePct sets attacks kills attackErrors hitPct aces serviceErrors digs soloBlocks blockAssists passAttempts passCompletions passYards passTd interceptionsThrown rushAttempts rushYards rushTd receptions receivingYards receivingTd tackles sacks interceptions sacksAllowed fgMade fgAttempts punts puntYards ab hits hr triples doubles rbi walks hbp sacFlies avg obp slg outs ip earnedRuns strikeouts era".split(" "));
+const statKeys = new Set("gp minutes fga fgm threePa threePm fta ftm points offensiveRebounds defensiveRebounds rebounds assists steals blocks turnovers ppg rpg apg fgPct goals shotsOnTarget shots saves goalsAllowed cleanSheets savePct sets attacks kills attackErrors hitPct aces serviceErrors digs soloBlocks blockAssists passAttempts passCompletions passYards passTd interceptionsThrown rushAttempts rushYards rushTd receptions receivingYards receivingTd tackles sacks interceptions sacksAllowed fgMade fgAttempts punts puntYards ab hits hr triples doubles rbi walks hbp sacFlies avg obp slg outs ip earnedRuns strikeouts era snaps plateAppearances runs hitsAllowed walksAllowed pointsAllowed extraPoints extraPointAttempts shotsFaced".split(" "));
 
 function projectionError() { throw new ApiError("TRANSPORT", "The server returned an invalid recruiting league.", { uncertain: true }); }
 function object(value) { if (!value || typeof value !== "object" || Array.isArray(value)) projectionError(); return value; }
@@ -157,6 +157,74 @@ function playerProjection(value, candidate = false) {
   return result;
 }
 
+function seasonStatistics(raw) {
+  object(raw); const result = {};
+  if (Object.keys(raw).length > 100) projectionError();
+  for (const key of statKeys) if (raw[key] !== undefined) result[key] = finiteOrNull(raw[key]);
+  return result;
+}
+function seasonAnalysis(value) {
+  object(value);
+  return { n: number(value.n, true), total: finiteOrNull(value.total), average: finiteOrNull(value.average), highest: finiteOrNull(value.highest),
+    lowest: finiteOrNull(value.lowest), range: finiteOrNull(value.range), sampleSD: finiteOrNull(value.sampleSD),
+    values: list(value.values, 5, finiteOrNull), opportunities: list(value.opportunities, 5, finiteOrNull), ...(value.rate == null ? {} : { rate: rateObservation(value.rate) }), ...(value.opportunityKey == null ? {} : { opportunityKey: text(value.opportunityKey, 100) }), ...(value.opportunityLabel == null ? {} : { opportunityLabel: text(value.opportunityLabel, 100) }) };
+}
+function seasonStatistic(value) {
+  object(value);
+  if (!['total', 'rate'].includes(value.kind) || typeof value.lowerIsBetter !== 'boolean') projectionError();
+  return { id: text(value.id, 100), label: text(value.label, 150), positions: list(value.positions, 20, item => text(item, 20)),
+    lowerIsBetter: value.lowerIsBetter, kind: value.kind, opportunityKey: value.opportunityKey == null ? null : text(value.opportunityKey, 80),
+    opportunityLabel: text(value.opportunityLabel, 100), ...(value.formula == null ? {} : { formula: text(value.formula, 500) }) };
+}
+function seasonUsage(value) {
+  object(value);
+  if (!['more', 'same', 'less'].includes(value.direction)) projectionError();
+  return { starterId: text(value.starterId, 100), reserveId: text(value.reserveId, 100), position: text(value.position, 20), unit: text(value.unit, 100),
+    direction: value.direction, starterMultiplier: number(value.starterMultiplier), reserveMultiplier: number(value.reserveMultiplier), effectiveAfterGame: number(value.effectiveAfterGame, true) };
+}
+function seasonSnapshotPlayer(value) {
+  object(value);
+  return { id: text(value.id, 100), name: text(value.name, 150), position: text(value.position, 20), role: text(value.role, 100), analysis: seasonAnalysis(value.analysis),
+    logs: list(value.logs, 5, log => { object(log); if (typeof log.participated !== 'boolean') projectionError(); return { gameId: text(log.gameId, 100), participated: log.participated, statistics: seasonStatistics(log.statistics) }; }) };
+}
+function seasonDecision(value) {
+  object(value); if (!['more', 'same', 'less'].includes(value.adjustment) || typeof value.confirmed !== 'boolean') projectionError();
+  const result = { starterId: text(value.starterId, 100), reserveId: text(value.reserveId, 100), statisticId: text(value.statisticId, 100),
+    adjustment: value.adjustment, confirmed: value.confirmed, updatedAt: text(value.updatedAt, 80) };
+  if (value.usageAdjustment != null) result.usageAdjustment = seasonUsage(value.usageAdjustment);
+  if (value.snapshot != null) {
+    object(value.snapshot); object(value.snapshot.comparison);
+    result.snapshot = { starter: seasonSnapshotPlayer(value.snapshot.starter), reserve: seasonSnapshotPlayer(value.snapshot.reserve),
+      statistic: seasonStatistic(value.snapshot.statistic), comparison: { starter: seasonAnalysis(value.snapshot.comparison.starter), reserve: seasonAnalysis(value.snapshot.comparison.reserve) } };
+  }
+  return result;
+}
+export function validateSeason(value) {
+  object(value);
+  if (value.schemaVersion !== 1 || value.engineVersion !== 1 || value.completedGames !== 5) projectionError();
+  const boolean = value => { if (typeof value !== 'boolean') projectionError(); return value; };
+  const gameBase = raw => { object(raw); return { id: text(raw.id, 100), round: number(raw.round, true), date: text(raw.date, 100), homeId: text(raw.homeId, 100), awayId: text(raw.awayId, 100) }; };
+  const result = { schemaVersion: 1, engineVersion: 1, seasonLabel: text(value.seasonLabel, 100), completedGames: 5, throughRound: number(value.throughRound, true),
+    teams: list(value.teams, 12, team => { object(team); if (!logoIds.includes(team.logoId) || !/^#[0-9a-f]{6}$/i.test(team.primaryColor)) projectionError(); return { id: text(team.id, 100), name: text(team.name, 150), logoId: team.logoId, primaryColor: team.primaryColor }; }),
+    standings: list(value.standings, 12, team => { object(team); return { teamId: text(team.teamId, 100), name: text(team.name, 150), played: number(team.played, true), wins: number(team.wins, true), losses: number(team.losses, true), draws: number(team.draws, true), points: number(team.points), for: number(team.for), against: number(team.against), rank: number(team.rank, true) }; }),
+    schedule: list(value.schedule, 300, game => { if (!['final', 'scheduled'].includes(game.status)) projectionError(); return { ...gameBase(game), status: game.status, ...(game.status === 'final' ? { homeScore: number(game.homeScore, true), awayScore: number(game.awayScore, true) } : {}) }; }),
+    games: list(value.games, 50, game => { object(game); const details = {}; if (game.details?.sets !== undefined) details.sets = list(game.details.sets, 5, set => Array.isArray(set) ? list(set, 2, item => number(item, true)) : { home: number(set.home, true), away: number(set.away, true) });
+      if (game.details?.lineScore) { object(game.details.lineScore); details.lineScore = { home: list(game.details.lineScore.home, 30, finiteOrNull), away: list(game.details.lineScore.away, 30, finiteOrNull) }; }
+      for (const key of ['regulationMinutes', 'overtimes', 'substitutions', 'quarters', 'regulationInnings', 'innings']) if (game.details?.[key] !== undefined) details[key] = number(game.details[key], true);
+      for (const key of ['format', 'scoring']) if (game.details?.[key] !== undefined) details[key] = text(game.details[key], 300);
+      if (game.details?.designatedHitter !== undefined) details.designatedHitter = boolean(game.details.designatedHitter);
+      return { ...gameBase(game), homeScore: number(game.homeScore, true), awayScore: number(game.awayScore, true), details,
+        boxScores: list(game.boxScores, 2, box => { object(box); return { teamId: text(box.teamId, 100), totals: seasonStatistics(box.totals), players: list(box.players, 80, player => { object(player); return { playerId: text(player.playerId, 100), name: text(player.name, 150), position: text(player.position, 20), starter: boolean(player.starter), participated: boolean(player.participated), stats: seasonStatistics(player.stats) }; }) }; }) }; }),
+    players: list(value.players, 80, player => { object(player); object(player.analyses); const analyses = {}; if (Object.keys(player.analyses).length > 200) projectionError(); for (const [id, analysis] of Object.entries(player.analyses)) { if (!/^[a-zA-Z0-9_:-]{1,100}$/.test(id)) projectionError(); analyses[id] = seasonAnalysis(analysis); }
+      return { id: text(player.id, 100), name: text(player.name, 150), position: text(player.position, 20), starter: boolean(player.starter), role: text(player.role, 100), analyses, totals: seasonStatistics(player.totals), logs: list(player.logs, 5, log => { object(log); return { gameId: text(log.gameId, 100), round: number(log.round, true), date: text(log.date, 100), opponentId: text(log.opponentId, 100), participated: boolean(log.participated), stats: seasonStatistics(log.stats) }; }) }; }),
+    statistics: list(value.statistics, 200, seasonStatistic),
+    pairs: list(value.pairs, 1000, pair => { object(pair); return { starterId: text(pair.starterId, 100), reserveId: text(pair.reserveId, 100), position: text(pair.position, 20), statisticIds: list(pair.statisticIds, 200, id => text(id, 100)), opportunityLabel: text(pair.opportunityLabel, 100) }; }),
+    news: list(value.news, 100, story => { object(story); object(story.outlet); if (!/^#[a-f0-9]{6}$/i.test(story.outlet.color)) projectionError(); return { id: text(story.id, 100), outlet: { id: text(story.outlet.id, 80), name: text(story.outlet.name, 100), color: story.outlet.color, tagline: text(story.outlet.tagline, 250) }, date: text(story.date, 100), round: number(story.round, true), category: text(story.category, 100), headline: text(story.headline, 500), preview: text(story.preview, 1000), paragraphs: list(story.paragraphs, 20, paragraph => text(paragraph, 3000)), ...(story.gameId == null ? {} : { gameId: text(story.gameId, 100) }), ...(story.playerId == null ? {} : { playerId: text(story.playerId, 100) }), ...(story.teamId == null ? {} : { teamId: text(story.teamId, 100) }) }; }),
+    decision: value.decision == null ? null : seasonDecision(value.decision), teamTotals: seasonStatistics(value.teamTotals) };
+  if (!result.teams.some(team => team.id === 'student') || result.players.some(player => player.logs.length !== 5) || result.games.some(game => !result.teams.some(team => team.id === game.homeId) || !result.teams.some(team => team.id === game.awayId))) projectionError();
+  return result;
+}
+
 export function validateLeague(value) {
   object(value); object(value.config);
   const sports = ["mens-basketball", "womens-basketball", "mens-soccer", "womens-soccer", "mens-volleyball", "womens-volleyball", "football", "baseball", "softball"];
@@ -198,6 +266,7 @@ export function validateLeague(value) {
     }) };
   }
   if (value.lineup !== undefined && value.lineup !== null) result.lineup = lineupProjection(value.lineup);
+  if (value.season !== undefined) result.season = value.season === null ? null : validateSeason(value.season);
   if (value.recruitingHistory !== undefined) result.recruitingHistory = list(value.recruitingHistory, 30, item => {
     object(item); if (!["signed", "shortlisted", "available"].includes(item.status) || typeof item.interviewHistoryAvailable !== "boolean") projectionError();
     const entry = { player: playerProjection(item.player), status: item.status, cost: item.cost == null ? null : number(item.cost),
@@ -242,7 +311,7 @@ export function validateRecord(record) {
   const features = { ...DEFAULT_FEATURES };
   if (record.features != null) {
     for (const key of Object.keys(features)) {
-      if (["recruiting", "recruitingHistory", "statisticalRates", "playerComparisons", "startingLineup"].includes(key) && record.features[key] === undefined) continue;
+      if (["recruiting", "recruitingHistory", "statisticalRates", "playerComparisons", "startingLineup", "currentSeason", "performanceAnalysis", "playingTime"].includes(key) && record.features[key] === undefined) continue;
       if (typeof record.features[key] !== "boolean" || (key === "traditionalScouting" && record.features[key] !== true)) {
         throw new ApiError("TRANSPORT", "The server returned invalid feature settings.", { uncertain: true });
       }
@@ -440,6 +509,27 @@ export function createSession(api) {
         if (!Array.isArray(decisions) || decisions.length > 3 || typeof confirmed !== "boolean") throw new ApiError("VALIDATION", "Choose up to three starting decisions.");
         pending = api.makeRequest("student.league.lineup", { accessCode,
           decisions: decisions.map(({ slotId, starterId, alternativeId, rateId }) => ({ slotId, starterId, alternativeId, rateId })),
+          confirmed, expectedVersion: record.version });
+        return confirmSave();
+      });
+    },
+    ensureSeason() {
+      return exclusive(async () => {
+        if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
+        if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
+        if (record.features.currentSeason !== true || record.league?.complete !== true || !(record.progression?.completedWeeks?.week2 ?? (record.league?.lineup?.confirmed === true))) throw new ApiError("FEATURE_LOCKED", "This activity is currently locked.");
+        if (record.league.season) return record;
+        pending = api.makeRequest("student.league.seasonAdvance", { accessCode, expectedVersion: record.version });
+        return confirmSave();
+      });
+    },
+    savePlayingTime(decision, confirmed = false) {
+      return exclusive(async () => {
+        if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
+        if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
+        if (!decision || typeof confirmed !== 'boolean' || !['more', 'same', 'less'].includes(decision.adjustment)) throw new ApiError("VALIDATION", "Choose a starter, reserve, supporting statistic and playing-time adjustment.");
+        pending = api.makeRequest("student.league.playingTime", { accessCode,
+          decision: { starterId: decision.starterId, reserveId: decision.reserveId, statisticId: decision.statisticId, adjustment: decision.adjustment },
           confirmed, expectedVersion: record.version });
         return confirmSave();
       });

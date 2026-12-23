@@ -12,7 +12,8 @@ Student availability is sequential and requires every earlier week’s completio
 settings share the existing feature revision and durable receipt mechanism.
 League overrides require the account and game revisions. Existing recruiting
 permissions map to Week 1 without rewriting saved games. Week 2 defaults locked;
-reserved weeks 3–16 cannot be unlocked before implementation. Legacy feature
+Week 3 is now implemented (see [season architecture](week3-architecture.md));
+reserved weeks 4–16 cannot be unlocked before implementation. Legacy feature
 configuration is retained for compatibility.
 
 Login, sport selection, team creation/customization, team home and basic roster
@@ -99,7 +100,7 @@ maintained only in ignored `.local/docs/`.
 
 ## Maintenance
 
-The private deployment bundle includes League, Week2, Core, Admin, Auth,
+The private deployment bundle includes League, Week2, News, Season, Core, Admin, Auth,
 InstructorAdapter and Code in that order. Preserve the existing manifest and
 Google project configuration. Publish only `site/` through the existing Pages
 workflow. Deploy the compatible backend before the frontend. Keep existing

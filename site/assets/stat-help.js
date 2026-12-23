@@ -1,5 +1,16 @@
 // Student-facing stat definitions. Calculations still come from the backend.
 const COMMON = Object.freeze({
+  snaps: ["Snaps played", "Plays in which the player participated. Offensive, defensive and specialist roles have different opportunities."],
+  plateAppearances: ["Plate appearances", "Completed batting turns, including at-bats, walks, hit-by-pitches and sacrifice flies."],
+  runs: ["Runs scored", "Times a player reached home plate and scored a run."],
+  hitsAllowed: ["Hits allowed", "Safe hits charged to the pitcher while pitching."],
+  walksAllowed: ["Walks allowed", "Batters awarded first base on balls while this pitcher was pitching."],
+  pointsAllowed: ["Points allowed", "Points scored by the opposing team in the recorded game or games."],
+  extraPoints: ["Extra-point kicks made", "Successful one-point kicks after touchdowns; two-point conversions are excluded."],
+  extraPointAttempts: ["Extra-point kick attempts", "One-point kick attempts following touchdowns, including makes and misses."],
+  offensiveRebounds: ["Offensive rebounds", "Possessions regained after a teammate’s missed field goal or free throw."],
+  defensiveRebounds: ["Defensive rebounds", "Possessions gained after an opponent’s missed field goal or free throw."],
+  shotsFaced: ["Shots faced on target", "Opponent shots on target faced by the goalkeeper, equal to saves plus goals allowed."],
   gp: ["Games played", "Number of games in which the player appeared last season."],
   minutes: ["Minutes played", "Total playing time recorded in minutes last season."],
   points: ["Points scored", "Total points scored from field goals and free throws."],
@@ -128,4 +139,15 @@ export function statHelp(column, sportKey, rates = []) {
   }
   const found = definition(column.key, sportKey);
   return found ? { name: found[0], description: found[1] } : null;
+}
+
+
+// Reuse the authoritative vocabulary while identifying the current-season
+// scope. Previous-season roster definitions and rate calculations stay intact.
+export function seasonStatHelp(column, sportKey, rates = []) {
+  const help = statHelp(column, sportKey, rates);
+  if (!help) return null;
+  return { name: help.name, description: help.description
+    .replace(/last season/gi, 'in the recorded current-season game or games')
+    .replace(/Last-season total:/g, 'Recorded current-season total:') };
 }

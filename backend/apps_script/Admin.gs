@@ -11,15 +11,15 @@ var AdminCore = (function () {
     { key: 'gameLog', label: 'Game log', defaultEnabled: false, available: true }
   ];
   var WEEKS = Array.from({ length: 16 }, function (_, index) {
-    return { key: 'week' + (index + 1), label: 'Week ' + (index + 1) + (index === 1 ? ' · Overrated?' : ''),
-      description: index === 0 ? 'Recruiting, scouting, interviews, shortlists, signings and recruiting history.' : index === 1 ? 'Statistical rates, player comparisons and three starting lineup decisions.' : 'Reserved for a future course release.',
-      features: index === 0 ? ['recruiting', 'recruitingHistory'] : index === 1 ? ['statisticalRates', 'playerComparisons', 'startingLineup'] : [], implemented: index < 2 };
+    return { key: 'week' + (index + 1), label: 'Week ' + (index + 1) + (index === 1 ? ' · Overrated?' : index === 2 ? ' · Boom or Bust?' : ''),
+      description: index === 0 ? 'Recruiting, scouting, interviews, shortlists, signings and recruiting history.' : index === 1 ? 'Statistical rates, player comparisons and three starting lineup decisions.' : index === 2 ? 'Opening five games, sports news, performance variability and one playing-time decision.' : 'Reserved for a future course release.',
+      features: index === 0 ? ['recruiting', 'recruitingHistory'] : index === 1 ? ['statisticalRates', 'playerComparisons', 'startingLineup'] : index === 2 ? ['currentSeason', 'performanceAnalysis', 'playingTime'] : [], implemented: index < 3 };
   });
   function weekCatalog() {
     var rules = SportsStorage.weekRules();
     return WEEKS.map(function (week, index) { return Object.assign({}, week, { implemented: rules[index].implemented, features: rules[index].features.slice() }); });
   }
-  var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed'];
+  var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed', 'season-started', 'playing-time-saved', 'playing-time-confirmed'];
   var OPERATIONS = ['disable', 'reactivate', 'archive', 'restore', 'reset', 'regenerate', 'set-code', 'delete'];
   var FIELDS = {
     'admin.dashboard.overview': [],
@@ -90,9 +90,11 @@ var AdminCore = (function () {
       // explicitly changes this league's Week 1 setting.
       if (typeof overrides.week1 === 'boolean') result.recruiting = overrides.week1;
       if (typeof overrides.week2 === 'boolean') result.statisticalRates = overrides.week2;
+      if (typeof overrides.week3 === 'boolean') result.currentSeason = overrides.week3;
     }
     result.recruitingHistory = result.recruiting;
     result.playerComparisons = result.startingLineup = result.statisticalRates;
+    result.performanceAnalysis = result.playingTime = result.currentSeason;
     return result;
   }
   function appendAudit(meta, event) {
@@ -114,6 +116,8 @@ var AdminCore = (function () {
     else if (action === 'student.league.initialize') types = ['league-initialized'];
     else if (action === 'student.league.interview') types = ['interview-viewed'];
     else if (action === 'student.league.lineup') types = [request.confirmed ? 'lineup-confirmed' : 'lineup-saved'];
+    else if (action === 'student.league.seasonAdvance') types = ['season-started'];
+    else if (action === 'student.league.playingTime') types = [request.confirmed ? 'playing-time-confirmed' : 'playing-time-saved'];
     else if (action === 'student.league.shortlist') types = ['shortlist-changed'];
     else if (action === 'student.league.sign') {
       types = ['player-signed'];
@@ -171,9 +175,11 @@ var AdminCore = (function () {
         lastActivityAt: account.lastActivityAt, historyAvailableFrom: meta.trackingSince, historicalLoginStatus: account.legacyHistory ? 'unknown' : 'recorded',
         batchId: account.batchId, sport: state.sport, stage: state.stage, teamName: org ? org.homeCity + ' ' + org.nickname : null,
         organization: org ? { homeCity: org.homeCity, nickname: org.nickname, primaryColor: org.primaryColor, secondaryColor: org.secondaryColor, logoId: org.logoId } : null,
-        recruitingComplete: !!(state.league && projectedRecord(row, meta, features).league.complete),
+        recruitingComplete: !!(state.league && LeagueCore.completion(state.league).week1),
         teamCreated: !!org,
         lineupProgress: savedLineup ? (savedLineup.decisions || []).length : 0, lineupConfirmed: !!(savedLineup && savedLineup.confirmed),
+        seasonGamesPlayed: state.league && state.league.season ? state.league.season.games.filter(function (game) { return game[1] === 0 || game[2] === 0; }).length : 0,
+        playingTimeConfirmed: !!(state.league && state.league.season && state.league.season.decision && state.league.season.decision.confirmed),
         weekOverrides: clone(account.weekOverrides), effectiveWeeks: progression.unlockedWeeks,
         availableWeeks: progression.availableWeeks, progression: progression,
         featureOverrides: clone(account.featureOverrides), effectiveFeatures: effectiveFeatures(meta, row.gameId, features) };
@@ -182,10 +188,12 @@ var AdminCore = (function () {
       var state = deps.normalizeState(row.state), league = state.league;
       if (!league) return { teamCreated: !!state.organization, recruitingComplete: false, signedRecruits: [], lineup: null };
       var full = LeagueCore.project(league, state.organization);
+      var season = league.season ? LeagueCore.seasonRules().project(league.season, full) : null;
       return { teamCreated: !!state.organization, recruitingComplete: full.complete,
         signedRecruits: full.roster.filter(function (player) { return league.signedIds.indexOf(player.id) !== -1; }),
         recruitingHistory: full.recruitingHistory || null,
-        lineup: full.lineup || null, historicalInformation: 'Historical events that were never recorded are unavailable.' };
+        lineup: full.lineup || null, season: season, playingTime: season ? season.decision : null,
+        historicalInformation: 'Historical events that were never recorded are unavailable.' };
     }
     function projectedRecord(row, meta, features) {
       var key = row.gameId + ':' + row.state.version;
@@ -355,7 +363,7 @@ var AdminCore = (function () {
         return { account: accountProjection(own, meta, features), record: record, activity: eventList(meta, { gameId: own.gameId }).slice(0, 200),
           progress: progressProjection(own, record),
           decisionHistory: { signedPlayerIds: decisions ? decisions.signedIds.slice() : [], shortlistedPlayerIds: decisions ? decisions.shortlistIds.slice() : [], historicalEventsBeforeTracking: 'Unavailable; events before activity tracking were not recorded.' },
-          instructorOnly: { available: false, note: 'Hidden teaching attributes and future simulation mechanics have not been implemented.' }, readOnly: true, adminVersion: meta.version };
+          instructorOnly: { available: false, note: 'Private simulation attributes and future outcomes are not included in inspection.' }, readOnly: true, adminVersion: meta.version };
       }
       if (action === 'admin.activity.list') { var events = page(eventList(meta, request), request, 200); return { activity: events.items, nextCursor: events.nextCursor, total: events.total, historyAvailableFrom: meta.trackingSince, activityDroppedBefore: meta.activityDroppedBefore || null, activityRetentionLimit: MAX_AUDIT }; }
       if (action === 'admin.controls.get') return { features: features.features, weeks: weekFlags(features), weekCatalog: weekCatalog(), featureVersion: features.featureVersion, accounts: accountList(rows, meta, features).slice(0, 50), nextCursor: rows.length > 50 ? '50' : null, total: rows.length, catalog: clone(FEATURES), adminVersion: meta.version };

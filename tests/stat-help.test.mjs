@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { statHelp } from "../site/assets/stat-help.js";
+import { statHelp, seasonStatHelp } from "../site/assets/stat-help.js";
 const require = createRequire(import.meta.url);
 const League = require("../backend/apps_script/League.gs");
 const Week2 = require("../backend/apps_script/Week2.gs");
@@ -62,4 +62,24 @@ test("selected totals and rates explain composite numerators, denominators and p
   assert.match(lookup("softball", "era").description, /multiplied by 21 \(seven innings\)/);
   assert.match(lookup("soccer", "saves:shotsFaced").description, /goalkeeper saves \+ goals allowed/);
   assert.equal(statHelp({ key: "rate:unknown" }, "basketball", []), null);
+});
+
+
+test("current-season stat help covers simulation opportunities and preserves sport meanings without historical copy", () => {
+  const newKeys = ['snaps', 'plateAppearances', 'runs', 'hitsAllowed', 'walksAllowed', 'pointsAllowed', 'extraPoints', 'extraPointAttempts', 'offensiveRebounds', 'defensiveRebounds', 'shotsFaced'];
+  for (const sport of sports) {
+    for (const key of ['gp', 'minutes', 'goals', ...newKeys]) {
+      const help = seasonStatHelp({ key }, sport);
+      assert.ok(help?.name && help.description);
+      assert.doesNotMatch(help.description, /last season|last-season/i);
+    }
+    for (const rate of Week2.catalog(sport)) {
+      const help = seasonStatHelp({ key: 'total:' + rate.id, mode: 'totals', rateId: rate.id }, sport, [rate]);
+      assert.doesNotMatch(help.description, /last season|last-season/i);
+      assert.match(help.description, /current-season total/);
+    }
+  }
+  assert.match(seasonStatHelp({ key: 'assists' }, 'soccer').description, /goal/);
+  assert.match(seasonStatHelp({ key: 'assists' }, 'volleyball').description, /kill/);
+  assert.match(seasonStatHelp({ key: 'blocks' }, 'volleyball').description, /net/);
 });

@@ -94,15 +94,16 @@ behavior, authentication, storage, concurrency or unresolved failures. Preserve
 the existing tests; do not run broad regression suites by default. Honor an
 explicit request to skip testing for the current change.
 
-## Weekly course progression (Week 2: “Overrated?”)
+## Weekly course progression (Weeks 1–3)
 
 Team creation and customization, sport selection, login, team home and the basic
 roster are always available. Week 1 governs recruiting, reports, interviews,
 shortlisting, signing and permanent recruiting history. Week 2
 governs rates, enhanced comparisons and starting lineup decisions. Instructor
 unlocks remain independently configurable; student availability requires all
-earlier weeks to be complete. Weeks 3–16
-remain locked until their mechanics are implemented. Class defaults and league
+earlier weeks to be complete. Week 3 governs the opening five games, current-season
+news, performance variability and playing-time decisions. Week 3 defaults locked.
+Weeks 4–16 remain locked until their mechanics are implemented. Class defaults and league
 overrides must preserve legacy permissions. Locking never removes progress or
 invalidates saved choices. Enforce access in backend projections and mutations,
 not merely through navigation.
@@ -162,7 +163,8 @@ supersedes general student review access to completed recruiting work.
 Sequential access applies to all present and future course features. Register
 each implemented week’s feature membership in `SportsStorage.weekRules` and
 its authoritative completion fact in `LeagueCore.completion`. Week 1 completes with a full recruited roster; Week 2
-completes with saved lineup confirmation. Later weeks require every earlier
+completes with saved lineup confirmation; Week 3 completes with a saved, confirmed
+playing-time decision. Later weeks require every earlier
 completion, even if the instructor opens several weeks ahead. Unimplemented
 weeks and unregistered future features fail closed. Enforce this in projections
 and saves, and hide unavailable student tools and navigation. Preserve class
@@ -170,3 +172,52 @@ unlocks, league overrides and any legacy out-of-order decisions; do not reset
 or manufacture progress. `record.weeks` describes configured access,
 `record.progression` describes readiness, and `record.features` contains the
 student’s gated tools. Keep catch-up notices based on configured class access.
+
+
+## Week 3: “Boom or Bust?”
+
+`Season.gs` owns versioned pure simulation, sport adapters, recorded game logs,
+statistics and playing-time decisions. `News.gs` owns event detection,
+newsworthiness, selection and factual article templates. Keep those boundaries
+when adding later course mechanics. Never use external content generation.
+
+Only an eligible student's explicit season advancement mutation may initialize
+current-season results. Automatically request it from the eligible student
+interface; reads, instructor inspection and View as Student never advance.
+Persist the opening lineup and private simulation seed with the completed
+opening games. Simulate the entire league through the student's fifth game,
+respecting schedule byes, and stop before the student's sixth game. Keep future
+outcomes and private simulation inputs outside student projections. Relocking,
+refreshing, logging in or editing a Week 2 lineup never rerolls recorded games.
+Use the shared lock, game revisions, durable request receipts and existing
+verified transaction journal. Interrupted advancement must recover the same
+complete result before another request can proceed.
+
+Current-season results, news, comparisons and decisions require effective Week 3
+access and both earlier completion facts. Never include any of those fields in
+ineligible student payloads. Keep recruiting statistics and earlier seasons
+intact and visibly separate. Published news persists with simulated Season Day
+dates; every factual claim must be supported by recorded events. Do not invent
+quotes, injuries or teaching judgments. New event types can extend the news
+registry without changing the publication pipeline.
+
+Analysis distinguishes participation with zero from no appearance and undefined
+rates. Use sample standard deviation with n-1; use “Average” in student copy.
+Use only position-appropriate statistics and compare a recorded starter with an
+eligible reserve. Show observations and opportunities, shared-scale dot plots,
+stack repeated observations, and target frequencies for either preference
+direction. Historical frequency is not a guaranteed future probability.
+
+One Week 3 coaching decision saves a persistent draft or confirmation with
+server-derived player histories, roles, statistic and comparison snapshots.
+Confirmed usage adjustments affect future games through sport adapters, never
+past results; Game 6 remains unsimulated. Do not require purchases, recruiting,
+written explanations, manual calculations or a revised Week 2 lineup. Preserve
+confirmed choices during relocking and backend schema upgrades. Instructor
+season and assignment inspection is strictly read-only, including locked saves.
+
+Keep the compact record below the Sheets cell limit. Future expansion must add
+versioned bounded season segments/private storage before growing a record past
+that limit; do not discard historical games or silently rerun an older engine.
+Pure or mocked tests must cover all nine sports, news facts, statistical
+invariants, eligibility, persistence, idempotency and read-only inspection.

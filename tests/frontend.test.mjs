@@ -308,7 +308,7 @@ test('all sport recruiting projections validate and discard nested private data'
 });
 
 test('legacy records default to traditional scouting and invalid recruiting payloads remain unconfirmed', () => {
-  assert.deepEqual(validateRecord(fixture()).features, { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false });
+  assert.deepEqual(validateRecord(fixture()).features, { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false });
   const record = recruitingRecord();
   for (const change of [
     input => { input.league.budget = -1; },

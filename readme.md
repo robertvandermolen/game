@@ -6,9 +6,11 @@ Development uses the existing source and nonplayable automated tests. See
 The [live-only cleanup manifest](docs/live-only-cleanup.md) lists the removed
 playable copies and the source, assets, live credentials and backups preserved.
 
-**Current milestone: Week 2 — “Overrated?”** Instructor weekly unlocks with sequential student prerequisites,
-permanent recruiting history, position-aware statistical rates and three saved
-starting lineup decisions extend the existing game. Team creation, team home
+**Current milestone: Week 3 — “Boom or Bust?”** Sequential instructor unlocks now
+include five permanent opening-season games, league standings, procedural sports
+news, game logs, variability comparisons and one saved playing-time decision.
+Week 3 starts locked and requires full recruiting and a confirmed Week 2 lineup.
+Permanent recruiting history, position-aware rates and lineup tools are retained. Team creation, team home
 and basic roster access remain available regardless of weekly locks. The
 [instructor dashboard](https://robertvandermolen.github.io/game/admin/) retains
 Google-only authorization, anonymous account management and read-only progress
@@ -18,14 +20,14 @@ inspection. Private instructor documentation is maintained under ignored
 Existing leagues keep their teams, rosters, statistics, portraits, budgets,
 recruiting decisions and access codes. Generator versions preserve historical
 data; only newly created leagues use the revised opportunity distribution.
-Backend projections withhold derived statistics until Week 2 and prevent locked
-mutations. Default tables use totals; rates retain their underlying opportunities
+Backend projections withhold derived statistics until Week 2 and all current-season
+information until Week 3 prerequisites and unlocks are met, and prevent locked mutations. Default tables use totals; rates retain their underlying opportunities
 and calculations. No grades, personal student information or automatic player
 judgments are stored. The API remains version 1 and save schema 3.
 
-See [Week 2 architecture](docs/week2-architecture.md) for data contracts and
-[verification](docs/week2-verification.md) for performed checks and deployment
-status. Instructor procedures and release records remain private.
+See [Week 3 architecture](docs/week3-architecture.md) for simulation, news and
+future expansion contracts, [Week 3 verification](docs/week3-verification.md) for
+release evidence, and [Week 2 architecture](docs/week2-architecture.md) for retained rates and lineup rules. Instructor procedures and release records remain private.
 
 **Previously verified live onboarding:** Earlier onboarding used Apps Script
 deployment version 2 at the existing API URL. The complete Games tab was backed up before schema migration;
@@ -64,6 +66,7 @@ constraints.
 | Path | Purpose |
 | --- | --- |
 | `site/index.html`, `site/assets/app.js` | Login, onboarding, team home and recruiting screens |
+| `site/assets/season.js`, `season.css` | Current-season dashboard, news, box scores, performance comparisons and playing-time assignment |
 | `site/assets/api.js` | Google API transport and response validation |
 | `site/admin/`, `site/assets/admin*` | Existing live instructor portal; authenticated administration and strictly read-only student preview |
 | `site/assets/progression.js` | Saved onboarding stages and transitions |
@@ -71,7 +74,7 @@ constraints.
 | `site/assets/styles.css`, `athletic-type.js` | Shared visual styling and athletic headings |
 | `site/assets/images/`, `site/assets/sports/`, `site/assets/logos/` | Authorized public photo, sport icons, and team logos |
 | `site/assets/portraits/` | Approved v3 portrait runtime, masks, font and license |
-| `backend/apps_script/` | Versioned sport generation, rates, lineup rules, server validation, authorization, storage, migration, and private backup actions |
+| `backend/apps_script/` | Versioned sport generation, simulation, news, rates, lineup rules, server validation, authorization, storage, migration, and private backup actions |
 | `tools/` | Python instructor management of the existing live Google backend |
 | `tests/` | Offline backend, frontend, and Python checks with fictional fixtures |
 | `mockups/`, `SM400-Assets/` | Design references and supplied asset originals/manifest |

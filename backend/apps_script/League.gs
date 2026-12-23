@@ -522,6 +522,10 @@ var LeagueCore = (function () {
       var savedRoster = generated.roster.concat(state.signedIds.map(function (id) { return generated.candidates.filter(function (p) { return p.id === id; })[0]; }));
       week2Rules().validateSaved({ sportKey: state.sportKey, roster: savedRoster }, state.week2);
     }
+    if (state.season !== undefined) {
+      var seasonRoster = generated.roster.concat(state.signedIds.map(function (id) { return generated.candidates.filter(function (p) { return p.id === id; })[0]; }));
+      seasonRules().validate(state.season, { sportKey: state.sportKey, roster: seasonRoster, opponents: generated.opponents, lineup: state.week2 || null });
+    }
     return copy(state);
   }
   function create(options) {
@@ -578,6 +582,20 @@ var LeagueCore = (function () {
   }
   function apply(state, organization, action) {
     validate(state, organization);
+    if (object(action) && ['seasonAdvance', 'playingTime'].indexOf(action.type) !== -1) {
+      var allowed = action.type === 'seasonAdvance' ? ['type', 'recordedAt'] : ['type', 'decision', 'confirm', 'recordedAt'];
+      if (Object.keys(action).some(function (key) { return allowed.indexOf(key) === -1; })) fail('VALIDATION', 'Choose a supported current-season action.');
+      if (!completion(state).week1 || !completion(state).week2) fail('VALIDATION', 'Complete recruiting and confirm your starting lineup first.');
+      var seasonNext = copy(state), seasonLeague = project(state, organization);
+      if (action.type === 'seasonAdvance') {
+        if (!state.season) seasonNext.season = seasonRules().start(seasonLeague, state.seed + '|season|1');
+      } else {
+        if (!state.season) fail('VALIDATION', 'The opening five games must be recorded first.');
+        if (!object(action.decision)) fail('VALIDATION', 'Choose a valid playing-time decision.');
+        seasonNext.season = seasonRules().applyDecision(state.season, seasonLeague, Object.assign({}, action.decision, { confirm: action.confirm, recordedAt: action.recordedAt }));
+      }
+      return validate(seasonNext, organization);
+    }
     if (object(action) && action.type === 'lineup') {
       if (Object.keys(action).some(function (key) { return ['type', 'decisions', 'confirm', 'recordedAt'].indexOf(key) === -1; })) fail('VALIDATION', 'Choose a supported lineup action.');
       var rules = week2Rules(), updated = copy(state);
@@ -622,7 +640,8 @@ var LeagueCore = (function () {
   function completion(state) {
     if (!object(state) || !CONFIGS[state.sportKey] || !Array.isArray(state.signedIds)) fail('VALIDATION', 'The saved league is invalid.');
     return { week1: state.signedIds.length === configFor(state).needs.length,
-      week2: !!(state.week2 && state.week2.confirmed === true) };
+      week2: !!(state.week2 && state.week2.confirmed === true),
+      week3: !!(state.season && state.season.decision && state.season.decision.confirmed === true) };
   }
 
   function week2Rules() {
@@ -631,6 +650,12 @@ var LeagueCore = (function () {
     fail('VALIDATION', 'Week 2 rules are unavailable.');
   }
 
-  return { create: create, validate: validate, project: project, apply: apply, completion: completion, sportKeyFor: sportKeyFor };
+  function seasonRules() {
+    if (typeof SeasonCore !== 'undefined') return SeasonCore;
+    if (typeof require === 'function') return require('./Season.gs');
+    fail('VALIDATION', 'Current-season rules are unavailable.');
+  }
+
+  return { create: create, validate: validate, project: project, apply: apply, completion: completion, sportKeyFor: sportKeyFor, seasonRules: seasonRules };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = LeagueCore;

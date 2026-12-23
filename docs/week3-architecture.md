@@ -1,0 +1,129 @@
+# Week 3 — Boom or Bust?
+
+The existing GitHub Pages `/game/` site, restricted Sheet and owner-executed
+Apps Script deployment remain the only game. API version 1, save schema 3 and
+league generator versions 1 and 2 are preserved. Existing leagues acquire no
+season data until an eligible student advances; deployment never rewrites them.
+
+## Access and completion
+
+`SportsStorage.weekRules()` registers `currentSeason`, `performanceAnalysis`
+and `playingTime` under Week 3. All three default false. Configured class access
+and anonymous league overrides remain independent. Student access requires the
+Week 3 unlock, full recruiting and saved Week 2 lineup confirmation. Earlier
+locks do not erase earlier completion facts. Weeks 4–16 fail closed.
+
+`LeagueCore.completion()` reads Week 3 completion only from a confirmed saved
+season decision. Home retains one assignment card for the earliest unfinished
+unlocked week, and configured later access continues to drive catch-up notices.
+An ineligible student payload contains no season, news, game logs or assignment
+snapshots, including when an instructor opens Week 3 ahead of the student.
+
+`student.get`, login, administrative detail and View as Student do not simulate.
+The eligible student controller automatically requests
+`student.league.seasonAdvance` with the current record version. Read-only preview
+has no advancement method. A completed season marker makes subsequent requests
+idempotent even after an old request receipt expires. Locks also protect all
+playing-time saves on the backend.
+
+## Domain boundaries
+
+| Module | Responsibility |
+| --- | --- |
+| `League.gs` | Retained generation, recruiting, historical data, completion facts and domain orchestration |
+| `Week2.gs` | Authoritative rate formulas, position eligibility and lineup rules |
+| `Season.gs` | Versioned schedule, sport adapters, participation, box scores, analysis, comparisons and decision snapshots |
+| `News.gs` | Event detection, newsworthiness, coverage selection, outlet/template selection and persisted factual stories |
+| `Core.gs` | Strict requests, weekly gating, revision checks, receipts and student projection |
+| `InstructorAdapter.gs` | Existing shared lock and durable verified redo journal |
+| `season.js` / `season.css` | Current-season dashboard, news, results, game logs, dot plots and coaching assignment |
+
+The opening season freezes the confirmed Week 2 assignments and derives its own
+persistent private seed from the league's independent seed. Each completed game
+uses a separate deterministic stream. Existing recruiting profiles, names,
+statistics, reports, budgets and portraits remain unchanged. Student projections
+exclude private seeds, profiles and future outcomes.
+
+The five-team league uses a double round-robin schedule with byes. Complete
+rounds run only through the student's fifth played game; other teams can have a
+different played count because of byes. Standings derive entirely from recorded
+results. Upcoming fixtures contain identities and dates, with no outcomes.
+Scores and player lines are permanent historical events, independent of later
+lineup edits. No student Game 6 is simulated.
+
+Each sport family has its own participation and scoring adapter: basketball
+minutes and overtime, soccer positions/minutes and one-way substitutions,
+volleyball sets and role-based participation, football snaps/carries/attempts,
+and baseball/softball plate appearances, pitching outs, changes and permanent
+late batting replacements. Gender variants retain their own roster profiles.
+These are statistical simulations of completed competitions; no possession or
+rally playback controls are exposed.
+
+## Persistence and recovery
+
+`league.season` has its own schema and engine versions. Losslessly packed numeric box-score
+vectors reference stable roster order; expanded API views restore named columns
+and player identities without duplicating saved rosters. Published articles use a
+lossless packed archive; projection restores the exact stored wording and outlet
+snapshots, and older uncompressed archives remain readable. Stored records include
+completed results, opening roles, published stories, decision snapshots and a
+confirmed future usage adjustment.
+
+Advancement computes one bounded opening segment under the shared script lock,
+then commits state, version, request receipt and activity with the existing
+verified journal. Before the journal is written, an interruption leaves the old
+record untouched; retrying its private seed gives identical results. After the
+journal is durable, normal recovery finishes the same complete image before
+reading or writing anything else. No partial season or duplicate event is
+accepted. A stale competing decision receives a conflict. The complete state
+has a 49,000-character preflight guard before journaling.
+
+Future weeks must add bounded, versioned season segments/private chunked storage
+before increasing record size beyond the Sheet cell limit. Preserve all existing
+game events and engine versions. Future controls should feed coaching/usage
+inputs to adapters, leaving event storage, statistical analysis and news
+publication separate. Additional advances need their own durable segment
+markers and must never reuse the Week 3 opening mutation to reroll history.
+
+## Statistics and assignment
+
+Each player has one observation per applicable completed game. A participant
+with zero production records zero; a nonparticipant records an unavailable
+observation. Undefined denominators remain unavailable. Average, extrema, range
+and sample standard deviation use applicable observations only; sample SD uses
+`n-1` and is unavailable with fewer than two. Per-game rate observations are
+calculated from that game's raw numerators/opportunities, with aggregate rates
+calculated from summed raw data rather than sums of rates.
+
+The comparison uses one shared horizontal scale and stacked repeated values.
+Targets count observed performances at or above a threshold, or at or below for
+lower-preferred statistics. These are historical counts, not future probability
+guarantees. Student text uses “Average.”
+
+The backend supplies viable same-position starter/reserve pairs and valid
+statistics from recorded appearances. The assignment saves one choice of more,
+unchanged or less reserve participation. The server derives both players' roles,
+game histories, statistical comparison and the selected statistic snapshot;
+clients cannot supply those facts. Drafts persist, confirmation completes Week
+3, and the saved adjustment takes effect only after the fifth game. There are no
+written explanations, grades, ratings, recommendations or answer keys.
+
+## News and inspection
+
+News dates follow simulated Season Days. Published articles retain their exact
+headlines, previews, outlets, paragraphs and event links. Detectors use only
+completed games and the standings as they existed at the event's round. Coverage
+selection bounds articles per round and repeated player/event coverage. Four
+original outlets provide results, local coverage, broader league news and
+statistical commentary. Future event types and templates extend the registry;
+contracts, trades, injuries and finances are not implemented.
+
+Authenticated instructor detail includes the saved season and decision even
+when relocked. Student preview uses the normal gated projection. Both views are
+strictly read-only and never create a league, simulate a game, count a login or
+change a draft. Private instructor operating documentation remains under
+ignored `.local/docs/`.
+
+Publish the compatible backend first at the existing deployment URL, then only
+`site/` through the existing Pages workflow. No local playable environment or
+additional game website is part of this workflow.

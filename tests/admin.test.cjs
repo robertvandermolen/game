@@ -467,7 +467,7 @@ test('weekly controls migrate legacy access, remain independent, and preserve ev
   let controls = f.send('admin.controls.get');
   assert.equal(controls.weeks.week1, false); assert.equal(controls.weeks.week2, false);
   assert.equal(controls.features.teamStats, true);
-  assert.equal(controls.weekCatalog.length, 16); assert.equal(controls.weekCatalog[2].implemented, false);
+  assert.equal(controls.weekCatalog.length, 16); assert.equal(controls.weekCatalog[2].implemented, true); assert.equal(controls.weekCatalog[3].implemented, false);
   const id = crypto.randomUUID();
   const fields = { week: 'week2', enabled: true, expectedFeatureVersion: controls.featureVersion };
   const changed = f.send('admin.controls.set', fields, id);
@@ -475,7 +475,7 @@ test('weekly controls migrate legacy access, remain independent, and preserve ev
   assert.equal(f.send('admin.controls.set', fields, id).replayed, true);
   assert.deepEqual(f.db.rows, before, 'Class locks must never rewrite student leagues');
   rejects('CONFLICT', () => f.send('admin.controls.set', { ...fields, enabled: false }));
-  rejects('VALIDATION', () => f.send('admin.controls.set', { week: 'week3', enabled: true, expectedFeatureVersion: changed.featureVersion }));
+  rejects('VALIDATION', () => f.send('admin.controls.set', { week: 'week4', enabled: true, expectedFeatureVersion: changed.featureVersion }));
   const individual = f.send('admin.controls.set', { week: 'week2', enabled: false, targets: f.targets(['league-001']) });
   assert.equal(individual.accounts[0].effectiveWeeks.week2, false);
   assert.equal(individual.accounts[0].weekOverrides.week2, false);

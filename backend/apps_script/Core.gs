@@ -12,8 +12,8 @@ var SportsStorage = (function () {
   // New weekly mechanics must register their features and a recorded completion
   // fact. Prerequisites always include every earlier week, not just open weeks.
   var WEEK_RULES = WEEK_KEYS.map(function (key, index) {
-    return { key: key, implemented: index < 2,
-      features: index === 0 ? ['recruiting', 'recruitingHistory'] : index === 1 ? ['statisticalRates', 'playerComparisons', 'startingLineup'] : [] };
+    return { key: key, implemented: index < 3,
+      features: index === 0 ? ['recruiting', 'recruitingHistory'] : index === 1 ? ['statisticalRates', 'playerComparisons', 'startingLineup'] : index === 2 ? ['currentSeason', 'performanceAnalysis', 'playingTime'] : [] };
   });
   // Legacy IDs remain valid so existing records retain their original sport.
   var SPORTS = ['basketball', 'soccer', 'baseball', 'softball', 'volleyball', 'football',
@@ -195,7 +195,8 @@ var SportsStorage = (function () {
 
   function defaultFeatures() {
     return { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true,
-      recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false };
+      recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false,
+      currentSeason: false, performanceAnalysis: false, playingTime: false };
   }
 
   // Old permissions are interpreted without rewriting any league or code. Week 1
@@ -283,6 +284,10 @@ var SportsStorage = (function () {
     var league = null;
     if (state.league && includeLeague !== false) {
       league = LeagueCore.project(state.league, state.organization);
+      // Current-season information never enters a student's projection before
+      // both prerequisites and their own Week 3 unlock are satisfied. Projection
+      // is pure: only the explicit student advancement mutation starts games.
+      if (flags.currentSeason === true) league.season = state.league.season ? LeagueCore.seasonRules().project(state.league.season, league) : null;
       if (typeof Week2Core === 'undefined') throw new Error('Week 2 projection rules are unavailable.');
       league = Week2Core.gateLeague(league, flags.statisticalRates === true);
       if (flags.recruiting !== true || (league.complete === true && flags.startingLineup === true)) {
@@ -532,6 +537,7 @@ var SportsStorage = (function () {
       if (request.selected !== undefined) canonical.selected = request.selected;
       if (request.questionId !== undefined) canonical.questionId = request.questionId;
       if (request.decisions !== undefined) { canonical.decisions = request.decisions; canonical.confirmed = request.confirmed; }
+      if (request.decision !== undefined) { canonical.decision = request.decision; canonical.confirmed = request.confirmed; }
       var fingerprint = dependencies.hash(JSON.stringify(canonical));
       var receipt = state.receipts.filter(function (item) { return item.requestId === request.requestId; })[0];
       if (receipt) {
@@ -540,12 +546,17 @@ var SportsStorage = (function () {
       }
       if (!state.organization) fail('TEAM_REQUIRED', 'Create your team before opening recruiting.', false);
       var isLineup = request.action === 'student.league.lineup';
+      var isSeason = request.action === 'student.league.seasonAdvance';
+      var isPlayingTime = request.action === 'student.league.playingTime';
       var recruitingClosed = current.league && current.league.complete === true && current.features.startingLineup === true;
-      if (request.action !== 'student.league.initialize' && (isLineup ? current.features.startingLineup !== true : current.features.recruiting !== true || recruitingClosed)) {
+      if (request.action !== 'student.league.initialize' && (isLineup ? current.features.startingLineup !== true : isSeason ? current.features.currentSeason !== true : isPlayingTime ? current.features.playingTime !== true : current.features.recruiting !== true || recruitingClosed)) {
         fail('FEATURE_LOCKED', 'This activity is currently locked by your instructor.', false);
       }
       // Already initialized is a read-only idempotent success, including a second device.
       if (request.action === 'student.league.initialize' && state.league) return { record: current, replayed: true };
+      // The committed season is the durable advancement marker, even after an
+      // old request receipt expires or a second browser uses another request ID.
+      if (isSeason && state.league && state.league.season) return { record: current, replayed: true };
       if (request.expectedVersion !== state.version) fail('CONFLICT', 'This game changed elsewhere. Reload it before saving again.', false);
       if (state.version === Number.MAX_SAFE_INTEGER || typeof LeagueCore === 'undefined') throw new Error('League service is unavailable.');
       var league;
@@ -556,13 +567,15 @@ var SportsStorage = (function () {
         if (!state.league) fail('LEAGUE_REQUIRED', 'Open your team home to initialize recruiting first.', false);
         try {
           var action = {
-            type: request.action === 'student.league.lineup' ? 'lineup' : request.action === 'student.league.interview' ? 'interview' : request.action === 'student.league.shortlist' ? 'shortlist' : 'sign',
+            type: isSeason ? 'seasonAdvance' : isPlayingTime ? 'playingTime' : isLineup ? 'lineup' : request.action === 'student.league.interview' ? 'interview' : request.action === 'student.league.shortlist' ? 'shortlist' : 'sign',
             playerId: request.playerId
           };
           if (action.type === 'shortlist') action.selected = request.selected;
           action.recordedAt = timestamp();
           if (action.type === 'interview') action.questionId = request.questionId;
           if (action.type === 'lineup') { delete action.playerId; action.decisions = request.decisions; action.confirm = request.confirmed; }
+          if (isSeason) delete action.playerId;
+          if (isPlayingTime) { delete action.playerId; action.decision = request.decision; action.confirm = request.confirmed; }
           league = LeagueCore.apply(state.league, state.organization, action);
         } catch (error) {
           if (error && ['VALIDATION', 'ALREADY_SIGNED', 'ROSTER_FULL', 'NO_OPENING', 'INSUFFICIENT_FUNDS', 'NO_VALID_COMPLETION', 'INVALID_LINEUP', 'INSUFFICIENT_COVERAGE'].indexOf(error.leagueCode) !== -1) {
@@ -574,6 +587,9 @@ var SportsStorage = (function () {
       var next = Object.assign({}, state, { league: LeagueCore.validate(league, state.organization),
         updatedAt: timestamp(), version: state.version + 1,
         receipts: state.receipts.concat([{ requestId: request.requestId, fingerprint: fingerprint, version: state.version + 1 }]).slice(-MAX_RECEIPTS) });
+      // Games is deliberately compact. Fail before journaling rather than
+      // committing an image that Google Sheets cannot store in a single cell.
+      if (JSON.stringify(next).length > 49000) fail('CAPACITY', 'This season needs a storage update. Your saved progress is unchanged; contact your instructor.', false);
       var response = { record: recordFor({ gameId: row.gameId, state: next }), replayed: false };
       if (dependencies.recordStudentActivity) dependencies.recordStudentActivity(row, request, rows, next);
       else repository.writeState(row, next);
@@ -662,6 +678,8 @@ var SportsStorage = (function () {
         'student.league.sign': ['accessCode', 'expectedVersion', 'playerId'],
         'student.league.interview': ['accessCode', 'expectedVersion', 'playerId', 'questionId'],
         'student.league.lineup': ['accessCode', 'expectedVersion', 'decisions', 'confirmed'],
+        'student.league.seasonAdvance': ['accessCode', 'expectedVersion'],
+        'student.league.playingTime': ['accessCode', 'expectedVersion', 'decision', 'confirmed'],
         'admin.initialize': ['adminToken', 'records'],
         'admin.list': ['adminToken'],
         'admin.save': ['adminToken', 'gameId', 'sport', 'expectedVersion'],
@@ -699,6 +717,8 @@ var SportsStorage = (function () {
         fail('VALIDATION', 'Supply a valid player, selection, and current record version.', false);
       }
       if (request.action === 'student.league.lineup' && (!Array.isArray(request.decisions) || request.decisions.length > 3 || typeof request.confirmed !== 'boolean')) fail('VALIDATION', 'Supply up to three lineup decisions and a confirmation flag.', false);
+      if (request.action === 'student.league.playingTime' && (!plainObject(request.decision) || typeof request.confirmed !== 'boolean')) fail('VALIDATION', 'Supply a playing-time decision and a confirmation flag.', false);
+      if (request.action === 'student.league.playingTime') requireFields(request.decision, ['starterId', 'reserveId', 'statisticId', 'adjustment']);
       if (request.action === 'student.league.interview' && (typeof request.questionId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(request.questionId))) fail('VALIDATION', 'Choose a supported interview question.', false);
       if (request.action === 'admin.features.set' && (FEATURE_NAMES.indexOf(request.feature) === -1 ||
           typeof request.enabled !== 'boolean' || !validVersion(request.expectedFeatureVersion))) {

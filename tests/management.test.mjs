@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 const Week2Core = createRequire(import.meta.url)("../backend/apps_script/Week2.gs");
+const SeasonCore = createRequire(import.meta.url)("../backend/apps_script/Season.gs");
+import { renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "../site/assets/season.js";
 import { statHelp } from "../site/assets/stat-help.js";
 import { athleticText, escapeText } from "../site/assets/athletic-type.js";
 import { parseManagementRoute, routeAllowed, recruitingClosed, featuresForProgress, statValue, money, heightLabel, rawPlayerValue, filterAndSortPlayers, previewLineup } from "../site/assets/management.js";
@@ -256,7 +258,7 @@ function controllerHarness(initialRecord = controllerRecord(), width = 1280) {
     refresh: async () => { record.version++; },
     retry: async () => { session.hasPendingSave = false; record.version++; },
   };
-  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, statHelp, setTimeout, clearTimeout, esc: escapeText, athleticText,
+  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, statHelp, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents, setTimeout, clearTimeout, esc: escapeText, athleticText,
     window: { innerWidth: width, innerHeight: 844, scrollTo() {}, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) },
     history: { replaceState(_state, _title, url) { location.hash = url.startsWith("#") ? url : ""; } },
     createPortraitObserver: () => () => {}, renderLogo: async () => "",
@@ -906,5 +908,80 @@ test('sequential work: refreshed completion releases Week 2 tools and retires We
     assert.ok(env.root.querySelector('[data-route="lineup"]'));
     assert.equal(env.root.querySelector('[data-route="recruiting"]'), null);
     assert.equal(env.root.querySelector('[data-route="recruiting-history"]'), null);
+  } finally { env.controller.dispose(); }
+});
+
+
+function week3ControllerRecord({ redactedLineup = false, completed = false } = {}) {
+  const record = week2Record();
+  record.league.lineup = Week2Core.save(record.league, null, { decisions: chooseThree(record.league), confirm: true, recordedAt: '2026-12-23T18:00:00Z' });
+  const season = SeasonCore.start(record.league, 'fictional-controller-season-0001');
+  record.league.season = SeasonCore.project(season, record.league);
+  if (completed) record.league.season.decision = { confirmed: true };
+  record.features = { ...record.features, currentSeason: true, performanceAnalysis: true, playingTime: true, gameLog: true };
+  const weeks = Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i < 3]));
+  record.weeks = weeks;
+  record.progression = { unlockedWeeks: clone(weeks), availableWeeks: clone(weeks), completedWeeks: Object.fromEntries(Array.from({ length: 16 }, (_, i) => ['week' + (i + 1), i < (completed ? 3 : 2)])), currentWeek: completed ? null : 'week3', behind: false };
+  if (redactedLineup) {
+    record.features.statisticalRates = record.features.playerComparisons = record.features.startingLineup = false;
+    record.weeks.week2 = record.progression.unlockedWeeks.week2 = false;
+    record.league = Week2Core.gateLeague(record.league, false);
+  }
+  return record;
+}
+
+test('Week 3 controller keeps prior-week relocks independent, routes results and saves only one explicit coaching decision', async () => {
+  const record = week3ControllerRecord({ redactedLineup: true });
+  const before = clone(record), env = controllerHarness(record, 375);
+  let sent;
+  env.session.savePlayingTime = async (decision, confirmed) => { sent = { decision: clone(decision), confirmed }; };
+  try {
+    env.navigate('#/home');
+    assert.deepEqual(env.root.querySelectorAll('[data-assignment-week]').map(card => card.dataset.assignmentWeek), ['3']);
+    assert.match(env.root.textContent, /THE SPORTS WIRE/);
+    assert.ok(env.root.querySelector('[data-route="season-analysis"]'));
+    env.navigate('#/season-analysis');
+    assert.equal(env.location.hash, '#/season-analysis');
+    assert.ok(env.root.querySelector('.season-distribution'));
+    const gameButton = env.root.querySelector('[data-season-game]');
+    click(env, gameButton);
+    assert.equal(env.location.hash, '#/results');
+    assert.match(env.root.textContent, /GAME RESULT/);
+    env.navigate('#/playing-time');
+    const pair = record.league.season.pairs[0];
+    for (const [field, value] of Object.entries({ starterId: pair.starterId, reserveId: pair.reserveId, statisticId: pair.statisticIds[0] })) {
+      const select = env.root.querySelector('[data-season-field="' + field + '"]');
+      select.value = value; select.trigger('change');
+    }
+    const radio = env.root.querySelector('[data-season-adjustment][value="same"]');
+    radio.trigger('change');
+    const confirm = env.root.querySelector('[data-save-playing-time="confirm"]');
+    assert.equal(confirm.disabled, false);
+    click(env, confirm);
+    await Promise.resolve(); await Promise.resolve();
+    assert.deepEqual(JSON.parse(JSON.stringify(sent)), { decision: { starterId: pair.starterId, reserveId: pair.reserveId, statisticId: pair.statisticIds[0], adjustment: 'same' }, confirmed: true });
+    assert.deepEqual(env.session.record, before, 'Rendering and fictional transport do not mutate saved fixture progress');
+  } finally { env.controller.dispose(); }
+});
+
+test('Week 3 controller removes the home card after confirmation and never exposes season tools before prerequisites', () => {
+  const complete = week3ControllerRecord({ completed: true }), ready = controllerHarness(complete);
+  try {
+    ready.navigate('#/home');
+    assert.equal(ready.root.querySelector('[data-assignment-week]'), null);
+    assert.match(ready.root.textContent, /THE SPORTS WIRE/);
+  } finally { ready.controller.dispose(); }
+  const behind = week3ControllerRecord(); behind.league.complete = false; behind.progression.completedWeeks.week1 = false; behind.progression.completedWeeks.week2 = false;
+  behind.progression.currentWeek = 'week1'; behind.progression.behind = true;
+  const env = controllerHarness(behind);
+  try {
+    for (const path of ['#/home', '#/season-analysis', '#/playing-time', '#/results']) {
+      env.navigate(path);
+      assert.equal(env.location.hash, '#/home');
+      assert.equal(env.root.querySelector('.season-news'), null);
+      assert.equal(env.root.querySelector('[data-route="season-analysis"]'), null);
+      assert.equal(env.root.querySelector('[data-route="playing-time"]'), null);
+      assert.ok(env.root.querySelector('[data-assignment-week="1"]'));
+    }
   } finally { env.controller.dispose(); }
 });

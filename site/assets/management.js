@@ -3,15 +3,16 @@ import { renderLogo } from "./branding.js?v=20261221-week2";
 import { createPortraitObserver } from "./player-portraits.js?v=20261221-week2";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 
-import { statHelp } from "./stat-help.js?v=20261221-stat-details";
+import { statHelp } from "./stat-help.js?v=20261223-week3";
+import { renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261223-week3";
 
 const LOCK_COPY = "Unlocks later in the semester";
 const ARROW = '<svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 10h19m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 const LOCK = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M5 10V6a5 5 0 0 1 10 0v4M4 10h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M10 14v4" stroke="currentColor" stroke-width="2.4"/></svg>';
 const DISCLAIMER = "Names, interviews, statistics and scouting reports are fictional. Photographs courtesy of SMWC Athletics.";
-const knownPages = new Set(["home", "roster", "recruiting", "team-stats", "recruiting-history", "lineup"]);
+const knownPages = new Set(["home", "roster", "recruiting", "team-stats", "recruiting-history", "lineup", "season-analysis", "playing-time", "results"]);
 const tabs = new Set(["overview", "statistics", "scouting", "game-log", "advanced"]);
-export const FEATURE_ROUTES = Object.freeze({ "team-stats": "teamStats", "game-log": "gameLog", advanced: "advancedAnalytics", "recruiting-history": "recruitingHistory", lineup: "startingLineup" });
+export const FEATURE_ROUTES = Object.freeze({ "team-stats": "teamStats", "game-log": "gameLog", advanced: "advancedAnalytics", "recruiting-history": "recruitingHistory", lineup: "startingLineup", "season-analysis": "performanceAnalysis", "playing-time": "playingTime", results: "currentSeason" });
 
 export function parseManagementRoute(hash) {
   const raw = String(hash || "").replace(/^#\/?/, "");
@@ -24,7 +25,7 @@ export function parseManagementRoute(hash) {
   return { page, playerId, tab: tabs.has(requestedTab) ? requestedTab : (page === "recruiting" && playerId ? "scouting" : "overview") };
 }
 
-export function featuresForProgress(league, features = {}) {
+export function featuresForProgress(league, features = {}, progression = null) {
   const available = { ...features };
   if (league?.complete !== true) {
     available.statisticalRates = false;
@@ -34,6 +35,12 @@ export function featuresForProgress(league, features = {}) {
     available.advancedAnalytics = false;
     available.gameLog = false;
   }
+  if (league?.complete !== true || !(progression?.completedWeeks?.week2 ?? (league?.lineup?.confirmed === true))) {
+    available.currentSeason = false;
+    available.performanceAnalysis = false;
+    available.playingTime = false;
+    available.gameLog = false;
+  }
   return available;
 }
 
@@ -41,8 +48,8 @@ export function recruitingClosed(league, features) {
   return league?.complete === true && features?.startingLineup === true;
 }
 
-export function routeAllowed(route, features, league = undefined) {
-  if (league !== undefined) features = featuresForProgress(league, features);
+export function routeAllowed(route, features, league = undefined, progression = null) {
+  if (league !== undefined) features = featuresForProgress(league, features, progression);
   if (recruitingClosed(league, features) && ["recruiting", "recruiting-history"].includes(route.page)) return false;
   if (route.page === "recruiting" && features?.recruiting === false) return false;
   if (route.playerId && route.tab === "scouting" && features?.recruiting === false) return false;
@@ -172,6 +179,10 @@ export function createManagement({ root, session, onLogout }) {
   const comparisons = { roster: [null, null], history: [null, null] };
   let historyStatus = "";
   let lineupDraft = null;
+  let seasonDraft = null;
+  const seasonAnalysisView = {};
+  let selectedGame = null;
+  let seasonAttemptedVersion = null;
   const dialog = document.createElement("dialog");
   dialog.id = "recruit-signing";
   dialog.className = "management-dialog";
@@ -181,7 +192,7 @@ export function createManagement({ root, session, onLogout }) {
 
   const record = () => session.record;
   const league = () => record()?.league;
-  const features = () => featuresForProgress(league(), record()?.features || {});
+  const features = () => featuresForProgress(league(), record()?.features || {}, record()?.progression);
   const organization = () => record()?.organization;
   const formatMoney = (value) => money(value, league()?.config?.currency || "USD");
   const blocked = () => busy || session.busy || session.hasPendingSave || conflict;
@@ -192,8 +203,8 @@ export function createManagement({ root, session, onLogout }) {
 
   function navigation() {
     return '<header class="management-header"><div class="management-brand"><span>' + athleticText("SM 400", { stretch: true }) + '</span><strong>SPORTS ANALYTICS</strong></div><nav aria-label="Team navigation">' +
-      [["home", "Team home"], ["roster", "Roster"], ["recruiting", "Recruiting"], ["recruiting-history", "Recruiting history"], ["lineup", "Starting lineup"], ["team-stats", "Team stats"]].filter(([key]) => routeAllowed({ page: key }, features(), league())).map(([key, label]) =>
-        !routeAllowed({ page: key }, features(), league()) ? lockButton(label, key, "nav-lock") :
+      [["home", "Team home"], ["roster", "Roster"], ["recruiting", "Recruiting"], ["recruiting-history", "Recruiting history"], ["lineup", "Starting lineup"], ["season-analysis", "Performances"], ["playing-time", "Playing time"], ["results", "Results"], ["team-stats", "Team stats"]].filter(([key]) => routeAllowed({ page: key }, features(), league(), record()?.progression)).map(([key, label]) =>
+        !routeAllowed({ page: key }, features(), league(), record()?.progression) ? lockButton(label, key, "nav-lock") :
           '<button type="button" data-route="' + key + '" class="' + (route.page === key ? "is-current" : "") + '"' + (route.page === key ? ' aria-current="page"' : "") + '>' + label + '</button>'
       ).join("") + '</nav><button type="button" class="management-logout" data-logout' + (busy ? " disabled" : "") + '>Log out</button></header>';
   }
@@ -201,9 +212,10 @@ export function createManagement({ root, session, onLogout }) {
   function banner() {
     const state = league();
     const org = organization();
-    const last = state?.lastSeasonRecord;
+    const current = features().currentSeason && state?.season?.standings.find(team => team.teamId === "student");
+    const last = current || state?.lastSeasonRecord;
     const seasonRecord = last ? last.wins + "–" + last.losses + (last.draws ? "–" + last.draws : "") : "—";
-    return '<section class="team-banner" aria-label="Organization summary"><div class="banner-watermark" data-team-logo></div><div class="banner-identity"><div class="banner-logo" data-team-logo></div><div><p>' + esc(state?.sportLabel || sportLabel(org.sport)) + '</p><h1>' + esc(org.homeCity + " " + org.nickname) + '</h1></div></div><dl class="banner-numbers"><div><dt>Last season</dt><dd>' + seasonRecord + '</dd></div><div><dt>Roster</dt><dd>' + (state ? state.roster.length + " / " + state.totalSpots : "—") + '</dd></div><div><dt>Recruiting budget</dt><dd>' + (state ? formatMoney(state.budget) : "—") + '</dd></div></dl></section>';
+    return '<section class="team-banner" aria-label="Organization summary"><div class="banner-watermark" data-team-logo></div><div class="banner-identity"><div class="banner-logo" data-team-logo></div><div><p>' + esc(state?.sportLabel || sportLabel(org.sport)) + '</p><h1>' + esc(org.homeCity + " " + org.nickname) + '</h1></div></div><dl class="banner-numbers"><div><dt>' + (current ? "Current season" : "Last season") + '</dt><dd>' + seasonRecord + '</dd></div><div><dt>Roster</dt><dd>' + (state ? state.roster.length + " / " + state.totalSpots : "—") + '</dd></div><div><dt>Recruiting budget</dt><dd>' + (state ? formatMoney(state.budget) : "—") + '</dd></div></dl></section>';
   }
 
   function feedback() {
@@ -241,12 +253,16 @@ export function createManagement({ root, session, onLogout }) {
     if (state.complete && lineupOpen && state.lineup?.confirmed !== true) {
       return '<section class="management-panel next-step" data-assignment-week="2"><p class="round-eyebrow">Week 2 · Overrated?</p><h2>CHOOSE YOUR STARTERS</h2><p class="next-copy">' + (state.lineup?.decisions?.length || 0) + ' of 3 starting decisions completed.</p><button type="button" class="management-primary" data-route="lineup">Manage starting lineup ' + ARROW + '</button></section>';
     }
+    if (state.complete && features().playingTime && state.season?.decision?.confirmed !== true) {
+      return notice + '<section class="management-panel next-step" data-assignment-week="3"><p class="round-eyebrow">Week 3 · Boom or Bust?</p><h2>WHO DESERVES MORE PLAYING TIME?</h2><p class="next-copy">Your opening five games are in. Compare a starter and a reserve, then save one playing-time decision.</p><button type="button" class="management-primary" data-route="playing-time">Review performances and decide ' + ARROW + '</button></section>';
+    }
     const waitingForRecruiting = !state.complete;
     return notice + '<section class="management-panel assignment-status"><h2>' + (waitingForRecruiting ? 'YOUR TEAM IS READY' : 'YOU’RE UP TO DATE') + '</h2><p class="next-copy">' + (waitingForRecruiting ? 'Week 1 recruiting is currently locked. ' + (behind ? 'Your instructor needs to reopen it before you can continue.' : 'Your assignment will appear here when it opens.') : lineupOpen ? 'You’ve completed all available game assignments.' : 'Your next assignment will appear here when it opens.') + '</p></section>';
   }
 
   function home() {
     const state = league();
+    if (features().currentSeason) return renderSeasonHome(state, homeAssignment());
     const last = state.lastSeasonRecord;
     return '<main class="management-main home-layout">' + homeAssignment() +
       '<section class="management-panel season-summary"><h2>LAST SEASON</h2><p class="season-record">' + last.wins + '–' + last.losses + (last.draws ? '–' + last.draws : '') + '</p><p>' + esc(state.history?.[0]?.seasonLabel || "Last season") + '</p><dl class="home-totals"><div><dt>Existing annual payroll</dt><dd>' + formatMoney(state.payroll) + '</dd></div><div><dt>Recruiting funds remaining</dt><dd>' + formatMoney(state.budget) + '</dd></div></dl><button type="button" class="management-secondary" data-route="roster">Review current roster ' + ARROW + '</button></section>' +
@@ -353,9 +369,10 @@ export function createManagement({ root, session, onLogout }) {
     const state = league();
     const selectedTab = route.tab;
     const regularTabs = [["overview", "Overview"], ["statistics", "Statistics"], ["scouting", "Scouting report"], ["game-log", "Game log"], ["advanced", "Advanced analytics"]];
-    const tabMarkup = regularTabs.filter(([key]) => routeAllowed({ page: route.page, playerId: player.id, tab: key }, features(), state)).map(([key, label]) => (key === "scouting" && features().recruiting === false || FEATURE_ROUTES[key] && !features()[FEATURE_ROUTES[key]]) ? lockButton(label, key) : '<button type="button" role="tab" data-tab="' + key + '" data-focus-key="profile-tab-' + key + '" aria-selected="' + (selectedTab === key) + '" class="' + (selectedTab === key ? "is-current" : "") + '">' + label + '</button>').join("");
+    const tabMarkup = regularTabs.filter(([key]) => routeAllowed({ page: route.page, playerId: player.id, tab: key }, features(), state, record()?.progression)).map(([key, label]) => (key === "scouting" && features().recruiting === false || FEATURE_ROUTES[key] && !features()[FEATURE_ROUTES[key]]) ? lockButton(label, key) : '<button type="button" role="tab" data-tab="' + key + '" data-focus-key="profile-tab-' + key + '" aria-selected="' + (selectedTab === key) + '" class="' + (selectedTab === key ? "is-current" : "") + '">' + label + '</button>').join("");
     const detail = selectedTab === "scouting" ? report(player, recruitingProfile) :
       selectedTab === "statistics" ? statistics(player, true) :
+      selectedTab === "game-log" && features().currentSeason ? renderPlayerSeason(state, player.id) :
       selectedTab === "game-log" ? '<section class="management-panel"><h2>SEASON HISTORY</h2><p>Last season: ' + player.stats.gp + ' games played.</p><p class="muted">Detailed game-by-game logs have not been added to this milestone.</p></section>' :
       selectedTab === "advanced" ? '<section class="management-panel"><h2>ADVANCED ANALYTICS</h2><p>Your instructor has enabled this section.</p><p class="muted">Analytical tools will be introduced in a later milestone.</p></section>' :
       '<section class="management-panel details-panel"><h2>PLAYER DETAILS</h2><dl class="profile-details">' +
@@ -517,7 +534,7 @@ export function createManagement({ root, session, onLogout }) {
     observer = null;
     const focusKey = (root.contains(document.activeElement) ? document.activeElement.dataset?.focusKey : null) || focusToRestore;
     const state = league();
-    if (recruitingClosed(state, features()) && ['recruiting', 'recruiting-history'].includes(route.page) || state?.complete !== true && route.page === 'lineup') {
+    if (recruitingClosed(state, features()) && ['recruiting', 'recruiting-history'].includes(route.page) || state?.complete !== true && route.page === 'lineup' || ['season-analysis', 'playing-time', 'results'].includes(route.page) && !routeAllowed(route, features(), state, record()?.progression)) {
       route = { page: 'home', playerId: null, tab: 'overview' };
       history.replaceState(null, '', '#/home');
     }
@@ -525,12 +542,17 @@ export function createManagement({ root, session, onLogout }) {
     const ownedProfile = route.page === "roster" && route.playerId && state;
     let content;
     if (!state) content = '<main class="management-main"><section class="management-panel loading-league"><h2>YOUR TEAM</h2><p>' + (busy ? "Loading your league…" : "Your league is waiting to be initialized.") + '</p>' + (!busy ? '<button type="button" class="management-primary" data-initialize' + (blocked() ? " disabled" : "") + '>Load league ' + ARROW + '</button>' : "") + '</section></main>';
-    else if (!routeAllowed(route, features(), state)) content = '<main class="management-main"><section class="management-panel locked-section"><div class="large-lock">' + LOCK + '</div><h2>' + LOCK_COPY + '</h2><button type="button" class="management-secondary" data-route="home">Back to team home</button></section></main>';
+    else if (!routeAllowed(route, features(), state, record()?.progression)) content = '<main class="management-main"><section class="management-panel locked-section"><div class="large-lock">' + LOCK + '</div><h2>' + LOCK_COPY + '</h2><button type="button" class="management-secondary" data-route="home">Back to team home</button></section></main>';
     else if (route.playerId) {
       const source = route.page === "roster" ? state.roster : state.candidates;
       const player = source.find((item) => item.id === route.playerId);
       content = player ? profile(player, route.page === "recruiting") : '<main class="management-main"><section class="management-panel"><h2>PLAYER NO LONGER IN THIS VIEW</h2><p>The saved roster or recruiting board changed.</p><button type="button" class="management-secondary" data-route="' + route.page + '">Back to ' + (route.page === "roster" ? "roster" : "recruiting") + '</button></section></main>';
-    } else content = route.page === "roster" ? roster() : route.page === "recruiting" ? recruiting() : route.page === "team-stats" ? teamStats() : route.page === "recruiting-history" ? recruitingHistory() : route.page === "lineup" ? lineup() : home();
+    } else if (route.page === "season-analysis") content = renderSeasonAnalysis(state, seasonAnalysisView);
+    else if (route.page === "playing-time") {
+      if (!seasonDraft) seasonDraft = state.season?.decision ? { ...state.season.decision } : {};
+      content = renderSeasonAnalysis(state, seasonDraft, { assignment: true, blocked: blocked(), readOnly: typeof session.savePlayingTime !== "function" });
+    } else if (route.page === "results") content = renderSeasonResults(state, selectedGame);
+    else content = route.page === "roster" ? roster() : route.page === "recruiting" ? recruiting() : route.page === "team-stats" ? teamStats() : route.page === "recruiting-history" ? recruitingHistory() : route.page === "lineup" ? lineup() : home();
     clearTimeout(statHelpCloseTimer);
     statHelpAnchor = null; statHelpPinned = false;
     root.innerHTML = '<div class="management-shell">' + (ownedProfile ? "" : navigation() + banner()) + feedback() + content + footer() + '<div id="stat-tooltip" class="stat-tooltip" role="tooltip" hidden></div></div>';
@@ -600,6 +622,12 @@ export function createManagement({ root, session, onLogout }) {
   }
 
   function bind() {
+    if (features().currentSeason && league()?.season) {
+      const view = route.page === 'playing-time' ? seasonDraft : seasonAnalysisView;
+      bindSeasonEvents(root, view || {}, () => render(), (decision, confirmed) => void mutate(() => session.savePlayingTime(decision, confirmed), { type: 'playingTime' }), league().season, route.page === 'playing-time');
+      root.querySelectorAll('[data-season-game]').forEach(button => button.addEventListener('click', () => { selectedGame = button.dataset.seasonGame; navigate('results'); }));
+      root.querySelectorAll('[data-season-player]').forEach(button => button.addEventListener('click', () => navigate('roster', button.dataset.seasonPlayer, 'game-log')));
+    }
     root.querySelectorAll('[data-stat-help]').forEach(trigger => {
       trigger.addEventListener('mouseenter', () => showStatHelp(trigger));
       trigger.addEventListener('focus', () => showStatHelp(trigger));
@@ -705,7 +733,7 @@ export function createManagement({ root, session, onLogout }) {
     focusToRestore = document.activeElement?.dataset?.focusKey || (intent.type === "sign" ? "sign-" + intent.playerId : null);
     busy = true;
     lastIntent = intent;
-    message = intent.type === "sign" ? "Confirming signing…" : intent.type === "lineup" ? "Saving lineup…" : intent.type === "interview" ? "Saving interview selection…" : "Saving shortlist…";
+    message = intent.type === "playingTime" ? "Saving playing-time decision…" : intent.type === "season" ? "Saving the opening five games…" : intent.type === "sign" ? "Confirming signing…" : intent.type === "lineup" ? "Saving lineup…" : intent.type === "interview" ? "Saving interview selection…" : "Saving shortlist…";
     error = false;
     render();
     try {
@@ -716,7 +744,7 @@ export function createManagement({ root, session, onLogout }) {
       if (!disposed) failed(failure);
     } finally {
       busy = false;
-      if (!disposed) { if (dialog.open) dialog.close(); render(); }
+      if (!disposed) { if (dialog.open) dialog.close(); render(); void initializeSeason(); }
     }
   }
 
@@ -725,6 +753,8 @@ export function createManagement({ root, session, onLogout }) {
     error = false;
     message = "Progress saved";
     if (intent?.type === "lineup") lineupDraft = null;
+    if (intent?.type === "playingTime") seasonDraft = null;
+    if (intent?.type === "season") message = "Your opening five games are saved.";
     if (intent?.type === "sign") {
       const signed = league().roster.find((player) => player.id === intent.playerId);
       signingSummary = { name: signed?.name || "The player" };
@@ -755,7 +785,7 @@ export function createManagement({ root, session, onLogout }) {
     busy = true; message = "Confirming save…"; render();
     try { await session.retry(); if (!disposed) saved(intent); }
     catch (failure) { if (!disposed) failed(failure); }
-    finally { busy = false; if (!disposed) render(); }
+    finally { busy = false; if (!disposed) { render(); void initializeSeason(); } }
   }
 
   async function reload() {
@@ -764,10 +794,10 @@ export function createManagement({ root, session, onLogout }) {
     try {
       await session.refresh();
       if (disposed) return;
-      conflict = false; error = false; message = ""; lastIntent = null; lineupDraft = null;
+      conflict = false; error = false; message = ""; lastIntent = null; lineupDraft = null; seasonDraft = null; seasonAttemptedVersion = null;
       if (!record().organization) { busy = false; dispose(); onLogout(); return; }
     } catch (failure) { if (!disposed) failed(failure); }
-    finally { busy = false; if (!disposed) render(); }
+    finally { busy = false; if (!disposed) { render(); void initializeSeason(); } }
   }
 
   async function initialize() {
@@ -776,6 +806,12 @@ export function createManagement({ root, session, onLogout }) {
     try { await session.ensureLeague(); if (!disposed) { message = ""; lastIntent = null; } }
     catch (failure) { if (!disposed) failed(failure); }
     finally { busy = false; if (!disposed) render(); }
+  }
+
+  async function initializeSeason() {
+    if (disposed || blocked() || !features().currentSeason || league()?.season || typeof session.ensureSeason !== 'function' || seasonAttemptedVersion === record()?.version) return;
+    seasonAttemptedVersion = record().version;
+    await mutate(() => session.ensureSeason(), { type: 'season' });
   }
 
   function openSigning(id) {
@@ -819,5 +855,6 @@ export function createManagement({ root, session, onLogout }) {
   window.addEventListener('pointerdown', outsideStatHelp);
   render({ top: true });
   if (!league()) void initialize();
+  else void initializeSeason();
   return Object.freeze({ dispose, get busy() { return busy; } });
 }
