@@ -36,7 +36,10 @@ unchanged. Class settings remain unchanged; Week 3 defaults locked.
 The packed format additionally passed all nine sports with maximal recorded
 interview/shortlist history and 16 outer receipts. The largest tested football
 state is 44,526 characters. Legacy uncompressed statistics and news expand to the
-same public projections. Final Pages publication evidence follows below. Private backup
+same public projections. Source commit `055b988` was published by the existing Pages workflow.
+[Deployment run 51412155209](https://github.com/robertvandermolen/game/actions/runs/51412155209)
+completed successfully; all eleven checked live HTML, JavaScript and CSS files
+match the tested source byte for byte. Only `site/` was uploaded. Private backup
 snapshots, instructor procedures and owner-run acceptance tools stay in ignored
 `.local/`; credentials, access codes, raw records and private documents are
 never published.
