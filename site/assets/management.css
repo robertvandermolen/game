@@ -475,3 +475,10 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
   .roster-workspace .management-panel { padding: 20px; }
 }
 @media (hover: none) { .roster-workspace .stat-info { opacity: .8; } }
+
+/* Keep the growing course navigation compact and reachable at every width. */
+.management-header nav { min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+@media (min-width: 1051px) {
+  .management-header { gap: clamp(16px, 1.6vw, 36px); }
+  .management-header nav { gap: clamp(10px, 1vw, 24px); font-size: .92em; }
+}

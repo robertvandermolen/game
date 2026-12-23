@@ -4,10 +4,10 @@ import { createPortraitObserver } from "./player-portraits.js?v=20261221-week2";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 
 import { statHelp } from "./stat-help.js?v=20261223-week3";
-import { renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261223-aspn";
+import { renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261223-aspn-final";
 
-import { bindSportsCentral } from "./broadcast.js?v=20261223-aspn";
-import { renderPressRow, bindPressRow } from "./press-row.js?v=20261223-aspn";
+import { bindSportsCentral } from "./broadcast.js?v=20261223-aspn-final";
+import { renderPressRow, bindPressRow } from "./press-row.js?v=20261223-aspn-final";
 
 const LOCK_COPY = "Unlocks later in the semester";
 const ARROW = '<svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 10h19m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>';

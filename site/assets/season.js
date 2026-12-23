@@ -1,7 +1,7 @@
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { seasonStatHelp } from "./stat-help.js?v=20261223-week3";
 
-import { renderSportsCentral } from "./broadcast.js?v=20261223-aspn";
+import { renderSportsCentral } from "./broadcast.js?v=20261223-aspn-final";
 
 const number = value => Number.isFinite(value) ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value) : 'Unavailable';
 const teamName = (season, id) => season.teams.find(team => team.id === id)?.name || id;

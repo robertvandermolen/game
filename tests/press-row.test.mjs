@@ -56,6 +56,21 @@ test('featured coverage opens the matching article and safely escapes every edit
   assert.doesNotMatch(html, /<script>|<img|data-press-story="" onfocus=/);
 });
 
+test('opponent performances link to their recorded box score while only owned players open student analysis', () => {
+  const opponents = structuredClone(league);
+  opponents.season.media.stories = [{ id: 'opponent-performance', round: 5, date: 'Season Day 35', category: 'individual',
+    post: 'The Wings reserve recorded 17 kills.', headline: 'A useful contribution', summary: 'Seventeen kills in the completed game.',
+    involvesStudent: false, teamId: 'wings', teamIds: ['wings'], gameId: 'league-final', playerId: 'opponent-player',
+    author: author('lens', 'The Performance Lens'), graphic: { type: 'player', teamIds: ['wings'], playerId: 'opponent-player' } }];
+  const opponentHtml = renderPressRow(opponents);
+  assert.match(opponentHtml, /data-season-game="league-final"/);
+  assert.doesNotMatch(opponentHtml, /data-route="season-analysis"|data-season-player=/);
+  opponents.season.media.stories[0].playerId = 'own-player';
+  const ownHtml = renderPressRow(opponents);
+  assert.match(ownHtml, /data-route="season-analysis"/);
+  assert.match(ownHtml, /data-season-player="own-player"/);
+});
+
 test('legacy saved articles display without a media edition and absent seasons cannot expose news', () => {
   const old = { season: { games: league.season.games, players: [], news: [{ id: 'archive', round: 2, date: 'Season Day 14', category: 'recap', headline: 'Archived title', paragraphs: ['A recorded result.', 'Existing text is preserved.'], outlet: { id: 'courtside', name: 'Homefield Dispatch' }, teamId: 'peaks', gameId: 'own-final' }] } };
   assert.equal(pressRowStories(old, 'your-team').length, 1);
