@@ -252,3 +252,31 @@ records without touching earlier work, and its tests must cover cascading resets
 An implemented week missing reset rules blocks its own reset and every earlier
 reset that could leave unknown dependent progress behind. Unimplemented weeks
 remain unavailable. Instructor operating documentation stays in `.local/docs/`.
+
+
+## ASPN Sports Central and Press Row
+
+Week 3 media belongs to the existing `currentSeason` feature and inherits all
+sequential completion and unlock gates. Team Home contains one compact ASPN
+Sports Central featured story and an independent ticker; complete chronological
+coverage belongs in Press Row. Never restore the oversized Sports Wire grid.
+ASPN means All Sports Programming Network. Keep its original red-and-white
+broadcast identity and the distinct fictional outlet voices. Students cannot
+post or communicate through Press Row.
+
+Derive the versioned media edition from recorded public game facts, actual
+schedule identities and publication-round standings. Reading a new edition must
+never rewrite a saved archive, rerun a simulation, change progress or count a
+login. Retain existing packed and legacy articles losslessly. Upcoming coverage
+contains no outcomes; completed games are Finals, never live. Meaningful local
+stories, rivalries, streaks, rematches and league developments outrank routine
+reserve observations. Prevent repeated player, category and event wording.
+Future mechanics add registered event detectors and outlet templates only when
+those mechanics exist. Do not invent quotes, injuries, controversies or causes.
+
+Use approved team logos, player portraits and existing jersey fallbacks. Keep
+carousel controls, focus and hover pausing, reduced motion, touch gestures and
+independent ticker controls accessible. Dispose all media timers and listeners
+on rerender, navigation, logout and session expiry. Keep instructor inspection
+and View as Student strictly read-only. Verify all nine sports and compatibility
+with already-simulated leagues.

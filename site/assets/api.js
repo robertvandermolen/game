@@ -199,13 +199,50 @@ function seasonDecision(value) {
   }
   return result;
 }
+function seasonMedia(value, season) {
+  object(value);
+  if (value.version !== 1) projectionError();
+  const teamIds = raw => list(raw, 5, id => { const parsed = text(id, 100); if (!season.teams.some(team => team.id === parsed)) projectionError(); return parsed; });
+  const nullableText = (raw, limit = 100) => raw == null ? null : text(raw, limit);
+  const result = { version: 1, editionLabel: text(value.editionLabel, 150),
+    stories: list(value.stories, 80, story => {
+      object(story); object(story.author); object(story.graphic);
+      if (typeof story.involvesStudent !== 'boolean' || !/^#[0-9a-f]{6}$/i.test(story.author.color) ||
+          !['score', 'matchup', 'player', 'streak', 'standings'].includes(story.graphic.type)) projectionError();
+      const round = number(story.round, true);
+      if (round < 1 || round > season.throughRound) projectionError();
+      return { id: text(story.id, 100), eventId: text(story.eventId, 150), round, date: text(story.date, 100),
+        category: text(story.category, 100), priority: number(story.priority), involvesStudent: story.involvesStudent,
+        teamIds: teamIds(story.teamIds), teamId: nullableText(story.teamId), gameId: nullableText(story.gameId), playerId: nullableText(story.playerId),
+        headline: text(story.headline, 500), summary: text(story.summary, 1000), post: text(story.post, 2000),
+        author: { id: text(story.author.id, 80), name: text(story.author.name, 100), handle: text(story.author.handle, 100), color: story.author.color,
+          initials: text(story.author.initials, 8), role: text(story.author.role, 150), ...(story.author.tagline == null ? {} : { tagline: text(story.author.tagline, 250) }) },
+        graphic: { type: story.graphic.type, teamIds: teamIds(story.graphic.teamIds), playerId: nullableText(story.graphic.playerId),
+          value: nullableText(story.graphic.value, 100), label: nullableText(story.graphic.label, 150),
+          records: list(story.graphic.records, 5, record => { object(record); if (!season.teams.some(team => team.id === record.teamId)) projectionError();
+            return { teamId: text(record.teamId, 100), wins: number(record.wins, true), losses: number(record.losses, true), draws: number(record.draws, true) }; }) } };
+    }),
+    featuredIds: list(value.featuredIds, 6, id => text(id, 100)),
+    ticker: list(value.ticker, 80, item => { object(item); if (!['final', 'upcoming', 'story'].includes(item.type)) projectionError();
+      return { id: text(item.id, 100), type: item.type, label: text(item.label, 1000), teamIds: teamIds(item.teamIds), gameId: nullableText(item.gameId), storyId: nullableText(item.storyId) }; }) };
+  const publicPlayers = new Set(season.games.flatMap(game => game.boxScores.flatMap(box => box.players.map(player => player.playerId))));
+  if (new Set(result.stories.map(story => story.id)).size !== result.stories.length || new Set(result.featuredIds).size !== result.featuredIds.length ||
+      result.featuredIds.some(id => !result.stories.some(story => story.id === id)) ||
+      result.stories.some(story => story.teamId && !season.teams.some(team => team.id === story.teamId) ||
+        story.gameId && !season.games.some(game => game.id === story.gameId) || story.playerId && !publicPlayers.has(story.playerId) ||
+        story.graphic.playerId && !publicPlayers.has(story.graphic.playerId)) ||
+      result.ticker.some(item => item.gameId && !season.schedule.some(game => game.id === item.gameId && (item.type !== 'final' || game.status === 'final')) ||
+        item.storyId && !result.stories.some(story => story.id === item.storyId))) projectionError();
+  return result;
+}
+
 export function validateSeason(value) {
   object(value);
   if (value.schemaVersion !== 1 || value.engineVersion !== 1 || value.completedGames !== 5) projectionError();
   const boolean = value => { if (typeof value !== 'boolean') projectionError(); return value; };
   const gameBase = raw => { object(raw); return { id: text(raw.id, 100), round: number(raw.round, true), date: text(raw.date, 100), homeId: text(raw.homeId, 100), awayId: text(raw.awayId, 100) }; };
   const result = { schemaVersion: 1, engineVersion: 1, seasonLabel: text(value.seasonLabel, 100), completedGames: 5, throughRound: number(value.throughRound, true),
-    teams: list(value.teams, 12, team => { object(team); if (!logoIds.includes(team.logoId) || !/^#[0-9a-f]{6}$/i.test(team.primaryColor)) projectionError(); return { id: text(team.id, 100), name: text(team.name, 150), logoId: team.logoId, primaryColor: team.primaryColor }; }),
+    teams: list(value.teams, 12, team => { object(team); if (!logoIds.includes(team.logoId) || !/^#[0-9a-f]{6}$/i.test(team.primaryColor) || team.secondaryColor != null && !/^#[0-9a-f]{6}$/i.test(team.secondaryColor)) projectionError(); return { id: text(team.id, 100), name: text(team.name, 150), logoId: team.logoId, primaryColor: team.primaryColor, ...(team.secondaryColor == null ? {} : { secondaryColor: team.secondaryColor }) }; }),
     standings: list(value.standings, 12, team => { object(team); return { teamId: text(team.teamId, 100), name: text(team.name, 150), played: number(team.played, true), wins: number(team.wins, true), losses: number(team.losses, true), draws: number(team.draws, true), points: number(team.points), for: number(team.for), against: number(team.against), rank: number(team.rank, true) }; }),
     schedule: list(value.schedule, 300, game => { if (!['final', 'scheduled'].includes(game.status)) projectionError(); return { ...gameBase(game), status: game.status, ...(game.status === 'final' ? { homeScore: number(game.homeScore, true), awayScore: number(game.awayScore, true) } : {}) }; }),
     games: list(value.games, 50, game => { object(game); const details = {}; if (game.details?.sets !== undefined) details.sets = list(game.details.sets, 5, set => Array.isArray(set) ? list(set, 2, item => number(item, true)) : { home: number(set.home, true), away: number(set.away, true) });
@@ -222,6 +259,7 @@ export function validateSeason(value) {
     news: list(value.news, 100, story => { object(story); object(story.outlet); if (!/^#[a-f0-9]{6}$/i.test(story.outlet.color)) projectionError(); return { id: text(story.id, 100), outlet: { id: text(story.outlet.id, 80), name: text(story.outlet.name, 100), color: story.outlet.color, tagline: text(story.outlet.tagline, 250) }, date: text(story.date, 100), round: number(story.round, true), category: text(story.category, 100), headline: text(story.headline, 500), preview: text(story.preview, 1000), paragraphs: list(story.paragraphs, 20, paragraph => text(paragraph, 3000)), ...(story.gameId == null ? {} : { gameId: text(story.gameId, 100) }), ...(story.playerId == null ? {} : { playerId: text(story.playerId, 100) }), ...(story.teamId == null ? {} : { teamId: text(story.teamId, 100) }) }; }),
     decision: value.decision == null ? null : seasonDecision(value.decision), teamTotals: seasonStatistics(value.teamTotals) };
   if (!result.teams.some(team => team.id === 'student') || result.players.some(player => player.logs.length !== 5) || result.games.some(game => !result.teams.some(team => team.id === game.homeId) || !result.teams.some(team => team.id === game.awayId))) projectionError();
+  if (value.media !== undefined) result.media = seasonMedia(value.media, result);
   return result;
 }
 

@@ -7,6 +7,7 @@ const Week2Core = createRequire(import.meta.url)("../backend/apps_script/Week2.g
 const SeasonCore = createRequire(import.meta.url)("../backend/apps_script/Season.gs");
 const SportsStorage = createRequire(import.meta.url)("../backend/apps_script/Core.gs");
 import { renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "../site/assets/season.js";
+import { renderPressRow } from "../site/assets/press-row.js";
 import { statHelp } from "../site/assets/stat-help.js";
 import { athleticText, escapeText } from "../site/assets/athletic-type.js";
 import { parseManagementRoute, routeAllowed, recruitingClosed, featuresForProgress, statValue, money, heightLabel, rawPlayerValue, filterAndSortPlayers, previewLineup } from "../site/assets/management.js";
@@ -252,6 +253,7 @@ function controllerHarness(initialRecord = controllerRecord(), width = 1280) {
   document.body.dataset = {};
   const root = document.createElement("div"); document.body.append(root);
   const listeners = new Map();
+  const mediaBindings = { last: null, disposals: 0 };
   const location = { hash: "#/recruiting", pathname: "/game/", search: "" };
   const session = {
     get record() { return clone(record); },
@@ -259,14 +261,14 @@ function controllerHarness(initialRecord = controllerRecord(), width = 1280) {
     refresh: async () => { record.version++; },
     retry: async () => { session.hasPendingSave = false; record.version++; },
   };
-  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, statHelp, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents, setTimeout, clearTimeout, esc: escapeText, athleticText,
+  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, statHelp, renderPressRow, bindSportsCentral: (_root, options) => { mediaBindings.last = options; return () => mediaBindings.disposals++; }, bindPressRow: () => () => {}, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents, setTimeout, clearTimeout, esc: escapeText, athleticText,
     window: { innerWidth: width, innerHeight: 844, scrollTo() {}, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) },
     history: { replaceState(_state, _title, url) { location.hash = url.startsWith("#") ? url : ""; } },
     createPortraitObserver: () => () => {}, renderLogo: async () => "",
   });
   vm.runInContext(controllerSource + "\nglobalThis.controllerFactory = createManagement;", context);
   const controller = context.controllerFactory({ root, session, onLogout() {} });
-  return { root, document, session, controller, location, flushHash() { listeners.get("hashchange")(); }, navigate(hash) { location.hash = hash; listeners.get("hashchange")(); } };
+  return { root, document, session, controller, location, mediaBindings, flushHash() { listeners.get("hashchange")(); }, navigate(hash) { location.hash = hash; listeners.get("hashchange")(); } };
 }
 
 for (const failureCode of ["CONFLICT", "FINALIZED", "ALREADY_SIGNED"]) test(`${failureCode}: failed reload preserves blocking and recovery; successful reload restores controls`, async () => {
@@ -939,7 +941,7 @@ test('Week 3 controller keeps prior-week relocks independent, routes results and
   try {
     env.navigate('#/home');
     assert.deepEqual(env.root.querySelectorAll('[data-assignment-week]').map(card => card.dataset.assignmentWeek), ['3']);
-    assert.match(env.root.textContent, /THE SPORTS WIRE/);
+    assert.match(env.root.textContent, /Sports Central/i);
     assert.ok(env.root.querySelector('[data-route="season-analysis"]'));
     env.navigate('#/season-analysis');
     assert.equal(env.location.hash, '#/season-analysis');
@@ -970,7 +972,7 @@ test('Week 3 controller removes the home card after confirmation and never expos
   try {
     ready.navigate('#/home');
     assert.equal(ready.root.querySelector('[data-assignment-week]'), null);
-    assert.match(ready.root.textContent, /THE SPORTS WIRE/);
+    assert.match(ready.root.textContent, /Sports Central/i);
   } finally { ready.controller.dispose(); }
   const behind = week3ControllerRecord(); behind.league.complete = false; behind.progression.completedWeeks.week1 = false; behind.progression.completedWeeks.week2 = false;
   behind.progression.currentWeek = 'week1'; behind.progression.behind = true;
@@ -1069,4 +1071,27 @@ test('catch-up notice: future week numbers and nonadjacent unlocks use the same 
     assert.equal(env.root.querySelector('[data-assignment-week]'), null, 'a hypothetical future unlock never invents a playable assignment');
     assert.deepEqual(env.session.record, before);
   } finally { env.controller.dispose(); }
+});
+
+
+test('Press Row inherits Week 3 gates, featured coverage navigation and media lifecycle cleanup', () => {
+  const record = week3ControllerRecord(), before = clone(record), env = controllerHarness(record);
+  try {
+    env.navigate('#/home');
+    assert.ok(env.root.querySelector('[data-route="press-row"]'));
+    const storyId = record.league.season.media.featuredIds[0];
+    const previousDisposals = env.mediaBindings.disposals;
+    env.mediaBindings.last.onStory(storyId); env.flushHash();
+    assert.equal(env.location.hash, '#/press-row');
+    assert.ok(env.root.querySelector('[data-press-story="' + storyId + '"]'));
+    assert.ok(env.mediaBindings.disposals > previousDisposals);
+    assert.deepEqual(env.session.record, before);
+  } finally { env.controller.dispose(); }
+  assert.ok(env.mediaBindings.disposals > 0);
+  for (const change of [r => { r.features.currentSeason = false; }, r => { r.progression.completedWeeks.week2 = false; }]) {
+    const locked = clone(record); change(locked);
+    const blocked = controllerHarness(locked);
+    try { blocked.navigate('#/press-row'); assert.equal(blocked.location.hash, '#/home'); assert.equal(blocked.root.querySelector('[data-route="press-row"]'), null); assert.equal(blocked.root.querySelector('[data-press-story]'), null); }
+    finally { blocked.controller.dispose(); }
+  }
 });

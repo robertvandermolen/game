@@ -62,7 +62,7 @@ for (const sport of sports) test(sport + ': public season contracts render home,
   assert.ok(pair, 'every valid roster offers a starter/reserve comparison');
   assert.equal(season.seed, undefined); assert.equal(season.hiddenAttributes, undefined);
   const home = renderSeasonHome(league, '<section data-assignment-week="3">Who deserves more playing time?</section>');
-  assert.match(home, /CURRENT SEASON/); assert.match(home, /THE SPORTS WIRE/); assert.match(home, /LEAGUE STANDINGS/);
+  assert.match(home, /CURRENT SEASON/); assert.match(home, /Sports Central/i); assert.match(home, /LEAGUE STANDINGS/);
   assert.match(home, /Previous seasons and recruiting statistics/);
   assert.doesNotMatch(home, /Season Day Season Day|undefined|NaN/);
   const view = { starterId: pair.starterId, reserveId: pair.reserveId, statisticId: pair.statisticIds[0], adjustment: 'same', target: 9 };
