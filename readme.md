@@ -6,6 +6,12 @@ Development uses the existing source and nonplayable automated tests. See
 The [live-only cleanup manifest](docs/live-only-cleanup.md) lists the removed
 playable copies and the source, assets, live credentials and backups preserved.
 
+**Week 5 — Who’s Number One?** opens after Board Meeting 1 confirmation and
+the Week 5 unlock. Students compare teams through seven games, rank their
+entire league and choose supporting evidence. The optional night off updates
+the ASPN Coaches Poll while the student's team sits out. See the
+[poll, schedule and storage architecture](docs/week5-architecture.md).
+
 **Week 4 — The Board Meeting** adds a two-page Board Meeting 1 report after
 recruiting, lineup confirmation and the playing-time decision. It starts
 locked. Students select evidence, save drafts and confirm a version they can

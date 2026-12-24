@@ -53,6 +53,14 @@ var WeekResetCore = (function () {
         delete league.boardReports.meeting1;
         if (!Object.keys(league.boardReports).length) delete league.boardReports;
       }
+    },
+    week5: {
+      label: "Week 5 · Who's Number One?",
+      description: 'Additional games, results and news, ballot drafts and confirmations, selected evidence and all Coaches Poll editions.',
+      hasProgress: function (league) { return !!league.poll; },
+      // The opening season remains intact in league.season. All later
+      // results, including the optional night off, belong to the poll.
+      clear: function (league) { delete league.poll; }
     }
   };
   function normalizedRules(rules) {

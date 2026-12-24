@@ -1,0 +1,470 @@
+import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
+import { aspnMark } from "./broadcast.js?v=20261223-aspn-final";
+
+// Archive, evidence and statistics are all server-derived. Only navigation
+// and edits to an unpublished ballot live in this view.
+const tabs = { standings: "League standings", compare: "Compare teams", ballot: "My ballot", official: "Coaches Poll" };
+const labels = { winPct: "Winning percentage", sos: "Strength of schedule", qow: "Quality of wins" };
+const team = (p, id) => p.teams.find(t => t.id === id);
+const standing = (p, id) => p.standings.find(s => s.teamId === id);
+const name = (p, id) => esc(team(p, id).name);
+const record = s => `${s.wins}–${s.losses}${s.draws ? "–" + s.draws : ""}`;
+const percent = n => Number.isFinite(n) ? (100 * n).toFixed(1) + "%" : "—";
+const num = n => Number.isFinite(n) ? new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(n) : "—";
+const opponent = (g, id) => g.homeId === id ? g.awayId : g.homeId;
+const schedule = (p, id) => p.schedule.filter(g => g.homeId === id || g.awayId === id);
+const finals = (p, id) => schedule(p, id).filter(g => g.status === "final");
+const result = (g, id) => g.homeScore === g.awayScore ? "D" : (g.homeScore > g.awayScore) === (g.homeId === id) ? "W" : "L";
+const score = (g, id) => result(g, id) + " " + (g.homeId === id ? `${g.homeScore}–${g.awayScore}` : `${g.awayScore}–${g.homeScore}`);
+const disabled = condition => condition ? " disabled" : "";
+const alphabetical = p => [...p.teams].sort((a, b) => a.name.localeCompare(b.name));
+const label = (p, id) => name(p, id) + (id === "student" ? ' <small class="cp-own">You</small>' : "");
+const change = n => n == null ? "—" : n === 0 ? "Even" :
+  `<span class="cp-${n > 0 ? "up" : "down"}"><span aria-hidden="true">${n > 0 ? "▲" : "▼"}</span><span class="sr-only">${n > 0 ? "Up" : "Down"} </span>${Math.abs(n)}</span>`;
+
+function logo(p, id) {
+  const t = team(p, id);
+  return `<span class="cp-logo" aria-hidden="true" data-logo-id="${esc(t.logoId)}" data-logo-primary="${esc(t.primaryColor)}" data-logo-secondary="${esc(t.secondaryColor || "#FFFFFF")}"></span>`;
+}
+function tabButton(key, text, primary = false) {
+  return `<button type="button" data-poll-tab="${key}"${primary ? ' class="cp-primary"' : ""}>${text}</button>`;
+}
+function teamButton(p, id, compareWith = "") {
+  return `<button type="button" class="cp-team" data-poll-team="${esc(id)}" data-versus="${esc(compareWith)}" aria-label="Compare ${name(p, id)}">${logo(p, id)}<span>${label(p, id)}</span></button>`;
+}
+function gameLink(p, g, text) {
+  return p.games && g.status === "final" ? `<button type="button" class="cp-link" data-season-game="${esc(g.id)}" aria-label="${text} · View box score for ${esc(g.date)} · ${name(p, g.awayId)} at ${name(p, g.homeId)}">${text} ↗</button>` : text;
+}
+function explanatoryRecord(row) {
+  return `${row.wins} ${row.wins === 1 ? "win" : "wins"}${row.draws ? " + " + row.draws + " × ½" : ""}`;
+}
+function metric(p, view, id, key) {
+  const s = standing(p, id), value = percent(key === "winPct" ? s.winPct : s[key].value);
+  return `<button type="button" class="cp-metric" data-poll-stat="${key}" data-id="${esc(id)}" data-focus-key="metric-${key}-${esc(id)}" aria-expanded="${view.stat === key && view.focusId === id}" aria-label="Show ${labels[key]} for ${name(p, id)}, ${value === "—" ? "unavailable" : value}">${value}</button>`;
+}
+function calculation(p, view) {
+  const id = view.focusId, key = view.stat;
+  if (!id || !key) return "";
+  const row = standing(p, id), pooled = key !== "winPct", stat = pooled ? row[key] : row;
+  const explanation = !pooled ? "Count all completed games. A draw counts as half a win." :
+    `Remove every game against ${name(p, id)} from each opponent’s record. Count that adjusted record once per ${key === "sos" ? "meeting" : "win over that opponent"}. Add the wins and games before dividing. A draw counts as half a win.`;
+  const table = pooled ? stat.opponents.map(o => {
+    const excluded = o.excluded.map(gameId => p.schedule.find(g => g.id === gameId)).map(g => `${esc(g.date)} · ${score(g, o.teamId)}`).join(" / ");
+    const adjusted = record({ ...o, losses: o.played - o.wins - o.draws });
+    return `<li><div><b>${name(p, o.teamId)} · ${record(standing(p, o.teamId))}</b><small>Excluded from their record — ${excluded}</small></div><div>${adjusted} after exclusions<small>${o.count} × (${explanatoryRecord(o)} in ${o.played} games)</small></div></li>`;
+  }).join("") : finals(p, id).map(g => `<li>${esc(g.date)} · ${name(p, opponent(g, id))}<b>${gameLink(p, g, score(g, id))}</b></li>`).join("");
+  return `<section class="cp-formula" tabindex="-1" aria-label="${labels[key]} calculation">
+    <div class="cp-line"><div><p class="cp-tag">${name(p, id)}</p><h4>${labels[key]}</h4></div><button type="button" data-poll-close>Close</button></div>
+    <p>${explanation}</p>${table ? `<ul>${table}</ul>` : ""}
+    <strong>${stat.played ? `(${explanatoryRecord(stat)}) ÷ ${stat.played} games = ${percent(pooled ? stat.value : stat.winPct)}` : "Unavailable until there are qualifying games to count."}</strong>
+  </section>`;
+}
+function form(p, id) {
+  const games = finals(p, id).slice(-3);
+  return `<span class="cp-form" aria-label="Last ${games.length} results, oldest first">${games.map(g => `<span data-result="${result(g, id)}" title="${esc(g.date)} · ${name(p, opponent(g, id))} · ${score(g, id)}">${result(g, id)}</span>`).join("")}</span>`;
+}
+function standings(p, view) {
+  const soccer = p.sportKey.includes("soccer");
+  return `<section class="cp-panel">
+    <div class="cp-line"><div><p class="cp-tag">Actual results · Round ${p.throughRound}</p><h3>League standings</h3></div>
+    <div class="cp-actions">${p.impact ? '<button type="button" data-poll-impact>My playing-time decision ↓</button>' : ""}
+      ${tabButton("compare", "Compare teams →")}</div></div>
+    <p>${esc(p.standingsRule)} Select a team to see its schedule or a percentage to check the math.</p>
+    <div class="cp-grid cp-standings${soccer ? " cp-soccer" : ""}">
+      <div class="cp-row cp-hd" aria-hidden="true"><span>Rank / Team</span><span>Record</span>${soccer ? "<span>Pts</span>" : ""}<span>Win %</span><span>SOS</span><span>QOW</span><span>Last 3</span></div>
+      ${p.standings.map(s => `<div class="cp-row">
+        <div class="cp-club"><b>${s.rank}</b>${teamButton(p, s.teamId)}</div>
+        <span><small>Record</small>${record(s)}</span>${soccer ? `<span><small>Pts</small>${s.points}</span>` : ""}
+        ${["winPct","sos","qow"].map((key, i) => `<span><small>${["Win %", "SOS", "QOW"][i]}</small>${metric(p, view, s.teamId, key)}</span>`).join("")}
+        <span class="cp-streak"><small>Last 3</small>${form(p, s.teamId)}</span>
+      </div>`).join("")}
+    </div>
+    <p class="cp-hint">SOS = strength of schedule · QOW = quality of wins · Last 3 shows the newest result on the right. A dash means there are no qualifying games.</p>
+    ${calculation(p, view)}
+  </section>${impact(p)}`;
+}
+
+function impact(p) {
+  const info = p.impact;
+  if (!info) return "";
+  const adjustment = { more: "more playing time for the reserve", less: "less playing time for the reserve", same: "the same distribution" }[info.adjustment];
+  const rows = info.players.map(player => `<section><h4>${esc(player.name)}</h4>
+    <p>${esc(player.position)} · ${esc(player.role)}</p>
+    <table><thead><tr><th scope="col">Game</th><th scope="col">${esc(info.unitLabel)}</th><th scope="col">${esc(info.statisticLabel)}</th></tr></thead>
+    <tbody>${player.logs.map((log, i) => {
+      const g = p.schedule.find(g => g.id === log.gameId);
+      return `<tr${i >= 5 ? ' class="cp-new"' : ""}><th scope="row">${gameLink(p, g, String(i + 1))}</th>${log.participated ? `<td>${num(log.usage)}</td><td>${info.statisticFormat === "percent1" && Number.isFinite(log.value) ? log.value.toFixed(1) + "%" : num(log.value)}</td>` : '<td colspan="2">Did not play</td>'}</tr>`;
+    }).join("")}</tbody></table></section>`).join("");
+  return `<details class="cp-panel cp-impact"><summary>Your playing-time decision · Games 6 &amp; 7</summary>
+    <p>Your Week 3 choice called for ${adjustment}. Compare the opening five with the two games in blue. A dash marks an unavailable statistic.</p>
+    <div class="cp-pair">${rows}</div></details>`;
+}
+function scheduleRow(p, id, g) {
+  const other = opponent(g, id);
+  return `<li><span>${esc(g.date)}<b>${g.homeId === id ? "vs." : "at"} ${name(p, other)} (${record(standing(p, other))})</b></span>
+    <strong>${g.status === "final" ? gameLink(p, g, score(g, id)) : "Scheduled"}</strong></li>`;
+}
+function scheduleCard(p, id) {
+  const games = finals(p, id);
+  return `<section><h4>${name(p, id)}</h4><p>Recent results</p>
+    <ul>${games.slice(-3).reverse().map(g => scheduleRow(p, id, g)).join("")}</ul>
+    <details><summary>Full schedule · ${schedule(p, id).length} games</summary>
+    <p>Opponent records are current through round ${p.throughRound}.</p>
+    <ul>${schedule(p, id).map(g => scheduleRow(p, id, g)).join("")}</ul></details>
+  </section>`;
+}
+function compare(p, view) {
+  const ids = view.pair;
+  const row = (title, render) => `<div><span>${render(ids[0])}</span><b>${title}</b><span>${render(ids[1])}</span></div>`;
+  const h2h = finals(p, ids[0]).filter(g => opponent(g, ids[0]) === ids[1]);
+  return `<section class="cp-panel">
+    <div class="cp-line"><div><p class="cp-tag">Through round ${p.throughRound}</p><h3>Compare teams</h3></div>
+      ${tabButton("ballot", "My ballot →")}</div>
+    <div class="cp-pair cp-pickers">${ids.map((id, i) => `<label>${logo(p, id)}<span class="sr-only">Team ${i + 1}</span><span class="cp-mobile-name" aria-hidden="true">${name(p,id)} ▾</span>
+      <select data-poll-pick="${i}" data-focus-key="pick-${i}">${alphabetical(p).map(t => `<option value="${esc(t.id)}"${t.id === id ? " selected" : ""}>${labelForOption(t)}</option>`).join("")}</select></label>`).join("")}</div>
+    <div class="cp-match">
+      ${row("League standing", id => "#" + standing(p, id).rank)}
+      ${row("Record", id => record(standing(p, id)))}
+      ${Object.entries(labels).map(([key, text]) => row(text, id => metric(p, view, id, key))).join("")}
+      ${row("Last 3", id => form(p, id))}
+    </div>
+    <p class="cp-hint">Choose a percentage to see the calculation and exclusions. The newest result is on the right.</p>
+    ${calculation(p, view)}
+    <h4>Head-to-head results</h4><div class="cp-match">${h2h.map(g => row(esc(g.date), id => gameLink(p, g, score(g, id)))).join("") || "<p>These teams haven’t played yet.</p>"}</div>
+    <div class="cp-pair cp-schedules">${ids.map(id => scheduleCard(p, id)).join("")}</div>
+  </section>`;
+}
+function labelForOption(t) { return esc(t.name) + (t.id === "student" ? " (You)" : ""); }
+
+// Insertion is shared by keyboard, touch controls and drag/drop. Dropping
+// onto a later empty slot always adds the next team, without leaving holes.
+export function moveTeam(view, id, index) {
+  if (!view.canEdit || !view.ids.includes(id) || !Number.isInteger(index) || index < -1 || index >= view.ids.length) return;
+  const order = view.order.filter(value => value !== id);
+  if (index >= 0) order.splice(index, 0, id);
+  if (order[0] !== view.order[0]) view.evidenceId = null;
+  view.order = order;
+  view.dirty = true;
+  view.review = false;
+}
+
+function rankingList(p, order, editing, blocked = false) {
+  return `<ol class="cp-order">${p.teams.map((_, index) => {
+    const id = order[index], place = index + 1;
+    const rank = `<span class="cp-rank">${place}</span>`;
+    if (!id) return `<li class="cp-empty" data-drop="${index}">${rank}${editing ? `Add your No. ${place}` : "Unranked"}</li>`;
+    const content = `${rank}${logo(p, id)}<div class="cp-picked"><strong>${label(p, id)}</strong>${editing ? `<small>${record(standing(p, id))}</small>` : ""}</div>`;
+    if (!editing) return `<li>${content}</li>`;
+    const control = (move, title, icon, inactive) =>
+      `<button type="button" data-poll-move="${move}" data-id="${esc(id)}" data-focus-key="${move}-${esc(id)}" aria-label="${title} ${name(p, id)}, currently No. ${place}"${disabled(blocked || inactive)}>${icon}</button>`;
+    return `<li data-drag="${esc(id)}" draggable="${!blocked}" data-drop="${index}">
+      <span aria-hidden="true" class="cp-grip">⠿</span>${content}
+      <div class="cp-controls">${control("up", "Move up", "↑", index === 0)}${control("down", "Move down", "↓", index === order.length - 1)}${control("remove", "Remove", "×", false)}</div>
+    </li>`;
+  }).join("")}</ol>`;
+}
+function evidenceCard(evidence) {
+  return evidence ? `<div class="cp-evidence"><b>${esc(evidence.label)}</b><p>${esc(evidence.detail)}</p></div>` : "";
+}
+function firstPick(p, id) {
+  const s = standing(p, id);
+  return `<div class="cp-first"><div>${logo(p, id)}<b>${name(p, id)}</b></div>
+    <dl>${[["Record", record(s)], ["Win %", percent(s.winPct)], ["SOS", percent(s.sos.value)], ["QOW", percent(s.qow.value)]].map(([text, value]) =>
+      `<div><dt>${text}</dt><dd>${value}</dd></div>`).join("")}</dl></div>`;
+}
+function ballotCard(p, choice) {
+  return `<div class="cp-ballot-card">${rankingList(p, choice.order, false)}
+    <h4>Evidence for No. 1</h4>${evidenceCard(choice.evidence) || "<p>No evidence selected.</p>"}</div>`;
+}
+function ballot(p, view) {
+  const { order, review, readOnly, blocked } = view;
+  const leader = order[0];
+  const options = p.evidence.filter(item => item.teamId === leader);
+  const evidence = options.find(item => item.id === view.evidenceId);
+  const all = order.length === p.teams.length;
+  const valid = all && evidence;
+  if (p.ballot?.confirmed || readOnly) {
+    return `<section class="cp-panel"><p class="cp-tag">${p.ballot?.confirmed ? "Submitted" : "Draft"}</p><h3>My ballot</h3>
+      ${p.ballot ? ballotCard(p, p.ballot) : "<p>No ballot saved yet.</p>"}
+      ${p.editions.length ? tabButton("official", "See Coaches Poll →", true) : ""}</section>`;
+  }
+  if (review && valid) return `<section class="cp-panel" tabindex="-1" data-ballot-review>
+    <p class="cp-tag">Final check</p><h3>Review my ballot</h3>
+    <p>Submitting locks this ballot, finishes Week 5 and reveals the ASPN Coaches Poll.</p>
+    ${ballotCard(p, { order, evidence })}
+    <div class="cp-actions"><button type="button" data-poll-edit${disabled(blocked)}>Edit ballot</button>
+      <button type="button" class="cp-primary" data-save-ballot="confirm"${disabled(blocked)}>Confirm and submit ballot →</button></div>
+  </section>`;
+  const available = alphabetical(p).filter(t => !order.includes(t.id));
+  return `<section class="cp-panel">
+    <div class="cp-line"><div><p class="cp-tag">Step 1 of 3</p><h3>Rank all ${p.teams.length} teams</h3></div>
+      <span class="cp-progress" role="status">${order.length} of ${p.teams.length} ranked · ${view.dirty ? "Unsaved" : p.ballot ? "Draft saved" : "New ballot"}</span></div>
+    <p>Choose teams in order, starting with No. 1. Drag a team into position or use the arrows. Changing No. 1 clears your evidence.</p>
+    <div class="cp-pair cp-workspace">
+      <section><h4>${all ? "Your No. 1" : "Available teams"}</h4>
+        <div class="cp-pool">${available.map(t => `<button type="button" draggable="${!blocked}" data-drag="${esc(t.id)}" data-poll-add="${esc(t.id)}" data-focus-key="add-${esc(t.id)}" aria-label="Add ${name(p, t.id)} at No. ${order.length + 1}"${disabled(blocked)}>
+          ${logo(p, t.id)}<span>${label(p, t.id)}</span><small>${record(standing(p, t.id))}</small><b>+</b>
+        </button>`).join("") || firstPick(p, leader) + `<p>All teams ranked. ${evidence ? "Check your order and evidence before submitting." : "Choose one piece of evidence below."}</p>`}</div>
+        ${tabButton("compare", "Compare teams ↗")}</section>
+      <section><h4>My ballot</h4>${rankingList(p, order, true, blocked)}</section>
+    </div>
+    <div class="cp-select-proof"><p class="cp-tag">Step 2 of 3</p><h3>Evidence for ${leader ? name(p, leader) : "No. 1"}</h3>
+    ${leader ? `<label>Choose one statistic or result
+      <select data-poll-proof data-focus-key="proof"${disabled(blocked)}><option value="">Select evidence…</option>
+        ${options.map(e => `<option value="${esc(e.id)}"${e === evidence ? " selected" : ""}>${esc(e.label)} · ${esc(e.detail)}</option>`).join("")}
+      </select></label>${evidenceCard(evidence)}` : "<p>Rank one team first to see its evidence.</p>"}</div>
+    <div class="cp-actions">
+      <button type="button" data-save-ballot="draft" data-focus-key="save-ballot"${disabled(blocked || !order.length && !p.ballot)}>Save draft</button>
+      <button type="button" class="cp-primary" data-poll-review${disabled(blocked || !valid)}>Step 3 · Review ballot →</button>
+    </div>
+  </section>`;
+}
+
+const editionTitle = e => `Poll ${e.number} · Round ${e.round}${e.checkpoint === "nightOff" ? " · Night off" : ""}`;
+function official(p, view) {
+  const edition = p.editions.find(e => e.number === view.edition) || p.editions.at(-1);
+  if (!edition) return `<section class="cp-panel"><p class="cp-tag">Awaiting ballots</p><h3>ASPN Coaches Poll</h3>
+    <p>Every team has one vote. After you submit your ballot, see how your ranking compares with the other coaches’ votes.</p>
+    ${tabButton("ballot", "My ballot →", true)}</section>`;
+  const { ballot: choice, rankings } = edition;
+  const total = p.teams.length;
+  const points = Array.from({length: total}, (_, i) => total - i).join(", ");
+  return `<section class="cp-panel cp-official" tabindex="-1">
+    <div class="cp-line">
+      <div><p class="cp-tag">Official rankings · ${total} ballots</p><h3>ASPN Coaches Poll</h3></div>
+      <label>Poll history
+        <select data-poll-edition data-focus-key="poll-edition">${[...p.editions].reverse().map(e => `<option value="${e.number}"${e === edition ? " selected" : ""}>${editionTitle(e)}</option>`).join("")}</select>
+      </label>
+    </div>
+    <p>Every coach awards ${points} points from first to last. Each ballot counts equally.</p>
+    <div class="cp-grid cp-rankings">
+      <div class="cp-row cp-hd" aria-hidden="true"><span>Poll / Team</span><span>Record</span><span>Points</span><span>1st place votes</span><span>Change</span><span>My ballot</span></div>
+      ${rankings.map(r => {
+        const myRank = choice.order.indexOf(r.teamId) + 1;
+        const other = myRank !== r.rank ? choice.order[r.rank - 1] : "";
+        return `<div class="cp-row">
+          <div class="cp-club"><b>${r.rank}</b>${teamButton(p, r.teamId, other)}</div>
+          <span><small>Record</small>${record(r)}</span>
+          <span><small>Points</small><b>${r.points}</b></span>
+          <span><small>1st votes</small>${r.firstPlaceVotes}</span>
+          <span><small>Change</small>${change(r.movement)}</span>
+          <span${other ? ' class="cp-diff"' : ""}><small>My ballot</small>#${myRank}</span>
+        </div>`;
+      }).join("")}
+    </div>
+    <p class="cp-hint">Gold marks a difference from your ballot. Select a team to compare it with your pick at that rank using current results. Change shows movement since the previous poll.</p>
+    <details><summary>How ties work</summary><p>Tied points go to the team with more first-place votes, then more second-place votes, and so on. A fixed team ID breaks an exact tie.</p></details>
+    <details><summary>My ballot and evidence for Poll ${edition.number}</summary>${ballotCard(p, choice)}</details>
+  </section>${nightOff(p, view, edition)}`;
+}
+function nightOff(p, view, edition) {
+  if (p.checkpoint === "opening") {
+    const upcoming = p.schedule.filter(g => g.round === p.throughRound + 1);
+    return `<section class="cp-panel cp-night" tabindex="-1"><div class="cp-line"><div><p class="cp-tag">Day 2 · Optional</p><h3>The night off</h3></div>
+      ${view.readOnly ? "" : `<button type="button" class="cp-primary" data-poll-night${disabled(view.blocked)}>Play the night’s games →</button>`}</div>
+      <p>Your team sits out. The league plays these games and the coaches vote again. Your ballot stays the same. What could change?</p>
+      <ul>${upcoming.map(g => `<li>${name(p, g.awayId)} at ${name(p, g.homeId)}</li>`).join("")}</ul>
+    </section>`;
+  }
+  if (edition.checkpoint !== "nightOff") return "";
+  const previous = p.editions.find(e => e.number === edition.number - 1);
+  const rows = [previous, edition].map(e => e.rankings.find(s => s.teamId === "student"));
+  const games = p.schedule.filter(g => g.round > previous.round && g.round <= edition.round && g.status === "final");
+  const self = standing(p, "student");
+  const weight = (key, id) => self[key].opponents.find(o => o.teamId === id)?.count ?? 0;
+  const describe = id => `<div>${name(p, id)}<small>SOS × ${weight("sos", id)} · QOW × ${weight("qow", id)}</small></div>`;
+  return `<section class="cp-panel cp-night" tabindex="-1">
+    <p class="cp-tag">Day 2 · Final</p><h3>What changed on your night off?</h3>
+    <p>${name(p, "student")} sat out. Your ballot stayed the same. Compare the two polls, then follow the results below.</p>
+    <table>
+      <thead><tr><th>My team</th><th>Before · Poll ${previous.number}</th><th>After · Poll ${edition.number}</th></tr></thead>
+      <tbody>${[["Record", record], ["Strength of schedule", r => percent(r.sos)], ["Quality of wins", r => percent(r.qow)], ["Poll rank", r => "#" + r.rank], ["Poll points", r => r.points]].map(([title, value]) =>
+        `<tr><th scope="row">${title}</th>${rows.map(r => `<td>${value(r)}</td>`).join("")}</tr>`).join("")}
+      </tbody>
+    </table>
+    <h4>Other teams’ results</h4><p>The multipliers show how often each opponent’s adjusted record counts toward your SOS and QOW.</p>
+    <div class="cp-match">${games.map(g => `<div>${describe(g.awayId)}<b>${gameLink(p, g, `${g.awayScore}–${g.homeScore}`)}</b>${describe(g.homeId)}</div>`).join("")}</div>
+    <div class="cp-actions">${["sos","qow"].map(key => `<button type="button" data-poll-stat="${key}" data-id="student" data-focus-key="metric-${key}-student">My ${key.toUpperCase()} math</button>`).join("")}</div>
+    ${calculation(p, view)}
+  </section>`;
+}
+
+function reveal(p) {
+  const edition = p.editions.at(-1);
+  return `<section class="cp-reveal" tabindex="-1" aria-label="ASPN Coaches Poll reveal">
+    <div class="cp-line">${aspnMark()}<button type="button" data-skip-reveal>Skip reveal →</button></div>
+    <h3>Coaches Poll · Edition ${edition.number}</h3>
+    <div aria-live="polite">${[...edition.rankings].reverse().map((r, i) =>
+      `<div class="cp-spotlight" data-reveal-team${i ? " hidden" : ""}><span>#${r.rank}</span>${logo(p, r.teamId)}
+        <div><h4>${name(p, r.teamId)}</h4><p>${record(r)} · ${r.points} poll points</p></div></div>`).join("")}</div>
+  </section>`;
+}
+export function renderPoll(league, view = {}, { readOnly = false, blocked = false, busy = false } = {}) {
+  const p = league.poll;
+  view.readOnly = readOnly;
+  view.blocked = blocked;
+  if (!p) return `<main class="management-main coaches-poll"><section class="cp-panel"><h2>ASPN Coaches Poll</h2>
+    ${readOnly ? "<p>Games 6 and 7 have yet to be played. Student preview cannot advance the league.</p>" :
+      `<p>Games 6 and 7 use your Week 3 playing-time decision.</p>
+        <button type="button" class="cp-primary" data-poll-open${disabled(blocked)}>${busy ? "Playing games…" : "Play games 6 and 7"}</button>`}
+    </section></main>`;
+  view.ids = alphabetical(p).map(t => t.id);
+  view.canEdit = !readOnly && !blocked && !p.ballot?.confirmed;
+  if (!view.order || p.ballot?.confirmed) {
+    view.order = [...(p.ballot?.order || [])];
+    view.evidenceId = p.ballot?.evidence?.id ?? null;
+  }
+  view.pair ??= ["student", view.ids.find(id => id !== "student")];
+  view.tab ??= p.ballot?.confirmed ? "official" : p.ballot ? "ballot" : "standings";
+  const published = p.editions.length > 0;
+  const voting = !p.ballot?.confirmed;
+  if (view.reveal && published && !readOnly && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    return `<main class="management-main coaches-poll">${reveal(p)}</main>`;
+  }
+  view.reveal = false;
+  const section = { standings, compare, ballot, official }[view.tab];
+  return `<main class="management-main coaches-poll">
+    <header class="cp-header">
+      <div class="cp-mast">${aspnMark()}<h2>Coaches Poll</h2>
+        <span>${readOnly ? "Read-only preview · " : ""}${published ? "Week 5 complete ✓" : "Week 5 · Who’s Number One?"}</span>
+      </div>
+      <div class="cp-line"><div><b>If everybody played tomorrow, who would you pick to win?</b>
+        <p>${voting ? `Rank all ${p.teams.length} teams including yours, choose one fact for No. 1 and submit. There’s no single right ballot.` :
+          "League standings reflect results. The poll reflects how all five coaches voted."}</p></div>
+        ${voting && view.tab !== "ballot" ? tabButton("ballot", view.order.length ? "Continue ballot →" : "Build my ballot →", true) : ""}
+        ${!voting && view.tab === "official" && (!view.edition || view.edition === p.editions.at(-1)?.number) ? '<button type="button" data-jump-night>Day 2 · The night off ↓</button>' : ""}
+      </div>
+    </header>
+    <nav aria-label="Coaches Poll sections" tabindex="-1" class="cp-tabs">
+      ${Object.entries(tabs).map(([key, text]) => `<button type="button" aria-pressed="${view.tab === key}" data-focus-key="poll-tab-${key}" data-poll-tab="${key}">${text}</button>`).join("")}
+    </nav>
+    ${section(p, view)}
+  </main>`;
+}
+
+export function bindPoll(root, view, render, { save, advance } = {}) {
+  const area = root.querySelector(".coaches-poll");
+  if (!area) return;
+  const on = (selector, event, fn) => area.querySelectorAll(selector).forEach(el =>
+    el.addEventListener(event, e => fn(el, e)));
+  const click = (selector, fn) => on(selector, "click", fn);
+  const refresh = selector => {
+    render();
+    const el = selector && root.querySelector(selector);
+    if (el) { el.focus({ preventScroll: true }); el.scrollIntoView?.({block: "nearest"}); }
+  };
+  const switchTo = key => {
+    view.tab = key;
+    view.stat = null;
+    refresh(`.cp-tabs [data-poll-tab="${key}"]`);
+    root.querySelector(".cp-tabs")?.scrollIntoView?.({block: "start"});
+  };
+  const slides = [...area.querySelectorAll("[data-reveal-team]")];
+  if (slides.length) {
+    let index = 0;
+    const finish = () => {
+      if (!view.reveal) return;
+      view.reveal = false;
+      refresh(".cp-official");
+    };
+    click("[data-skip-reveal]", finish);
+    const timer = setInterval(() => {
+      if (index === slides.length - 1) { clearInterval(timer); finish(); return; }
+      slides[index].hidden = true;
+      slides[++index].hidden = false;
+    }, 950);
+    return () => clearInterval(timer);
+  }
+  click("[data-poll-tab]", el => switchTo(el.dataset.pollTab));
+  click("[data-jump-night]", () => {
+    const night = area.querySelector(".cp-night");
+    night.focus({ preventScroll: true });
+    night.scrollIntoView?.({ block: "start" });
+  });
+  click("[data-poll-impact]", () => {
+    const section = area.querySelector(".cp-impact");
+    section.open = true;
+    section.querySelector("summary").focus({ preventScroll: true });
+    section.scrollIntoView?.({ block: "start" });
+  });
+  click("[data-poll-team]", el => {
+    const id = el.dataset.pollTeam;
+    view.pair = [id, el.dataset.versus || (id === "student" ? view.ids.find(t => t !== id) : "student")];
+    switchTo("compare");
+  });
+  on("[data-poll-pick]", "change", el => {
+    const i = Number(el.dataset.pollPick);
+    if (view.pair[1 - i] === el.value) view.pair.reverse();
+    else view.pair[i] = el.value;
+    view.stat = null;
+    refresh();
+  });
+  on("[data-poll-edition]", "change", el => {
+    view.edition = Number(el.value);
+    view.stat = null;
+    refresh();
+  });
+  click("[data-poll-stat]", el => {
+    const { pollStat, id } = el.dataset;
+    view.stat = view.stat === pollStat && id === view.focusId ? null : pollStat;
+    view.focusId = id;
+    refresh(".cp-formula");
+  });
+  click("[data-poll-close]", () => {
+    const key = `metric-${view.stat}-${view.focusId}`;
+    view.stat = null;
+    refresh(`[data-focus-key="${key}"]`);
+  });
+
+  if (view.readOnly || view.blocked) return;
+  click("[data-poll-night]", () => advance("nightOff"));
+  click("[data-poll-open]", () => advance("opening"));
+  if (!view.canEdit) return;
+  click("[data-poll-add]", el => {
+    moveTeam(view, el.dataset.pollAdd, view.order.length);
+    refresh(view.order.length === view.ids.length ? "[data-poll-proof]" : "[data-poll-add]");
+  });
+  click("[data-poll-move]", el => {
+    const { id, pollMove } = el.dataset;
+    const i = view.order.indexOf(id);
+    moveTeam(view, id, pollMove === "remove" ? -1 : i + (pollMove === "up" ? -1 : 1));
+    const index = view.order.indexOf(id);
+    const key = index < 0 ? "add" : !index ? "down" : index === view.order.length - 1 ? "up" : pollMove;
+    refresh(`[data-focus-key="${key}-${id}"]`);
+  });
+  on("[data-poll-proof]", "change", el => {
+    view.evidenceId = el.value || null;
+    view.dirty = true;
+    refresh("[data-poll-proof]");
+  });
+  click("[data-poll-review]", () => { view.review = true; refresh("[data-ballot-review]"); });
+  click("[data-poll-edit]", () => { view.review = false; refresh(".cp-tabs"); });
+  click("[data-save-ballot]", el => save([...view.order], view.evidenceId, el.dataset.saveBallot === "confirm" && !!view.review));
+
+  let dragged = null;
+  on("[data-drag]", "dragstart", (el, e) => {
+    dragged = el.dataset.drag;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", dragged);
+  });
+  on("[data-drag]", "dragend", () => {
+    dragged = null;
+    area.querySelectorAll("[data-drop]").forEach(el => el.classList.remove("cp-target"));
+  });
+  on("[data-drop]", "dragover", (el, e) => {
+    if (!dragged) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    el.classList.add("cp-target");
+  });
+  on("[data-drop]", "dragleave", (el, e) => {
+    if (!el.contains(e.relatedTarget)) el.classList.remove("cp-target");
+  });
+  on("[data-drop]", "drop", (el, e) => {
+    if (!dragged) return;
+    e.preventDefault();
+    moveTeam(view, dragged, Number(el.dataset.drop));
+    dragged = null;
+    refresh();
+  });
+}

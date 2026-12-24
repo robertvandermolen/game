@@ -1,5 +1,9 @@
 # Persistent storage assessment
 
+The [Week 5 storage extension](week5-architecture.md#persistence) covers
+segmented saves and recovery for growing seasons. The initial assessment
+below describes the earlier storage prototype.
+
 Assessed 2026-12-19. **Viable for this classroom application.** The original
 storage-only Pages browser gate passed in normal and Incognito Chrome.
 Onboarding backend deployment version 2 now uses the same API URL; migration

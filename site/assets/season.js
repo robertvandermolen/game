@@ -50,6 +50,25 @@ function resultLabel(season, game) {
   return teamName(season, game.awayId) + ' ' + game.awayScore + ' · ' + teamName(season, game.homeId) + ' ' + game.homeScore;
 }
 
+// Only results, news and team totals move with the calendar. Week 3
+// analyses and Board Meeting 1 still read the original opening sample.
+export function currentLeague(league) {
+  const { season, poll } = league;
+  if (!season || !poll?.games || !poll.media || season.throughRound >= poll.throughRound) return league;
+  const teamTotals = { ...season.teamTotals };
+  for (const game of poll.games) {
+    const box = game.boxScores.find(b => b.teamId === "student");
+    if (box) for (const [key, value] of Object.entries(box.totals)) teamTotals[key] = (teamTotals[key] || 0) + value;
+  }
+  const media = { ...poll.media };
+  const ids = new Set(media.stories.map(item => item.id));
+  const archive = (season.media?.stories || []).filter(item => !ids.has(item.id));
+  media.stories = [...media.stories, ...archive];
+  return { ...league, season: { ...season, teamTotals, media, standings: poll.standings,
+    throughRound: poll.throughRound, completedGames: poll.completedGames,
+    schedule: poll.schedule, games: [...season.games, ...poll.games] } };
+}
+
 export function renderSeasonHome(league, assignmentMarkup = '') {
   const season = league.season;
   if (!season) return '<main class="management-main"><section class="management-panel season-loading"><p class="round-eyebrow">Current season</p><h2>YOUR SEASON IS GETTING UNDERWAY</h2><p>The opening five games will appear after they are saved.</p></section></main>';
@@ -58,7 +77,7 @@ export function renderSeasonHome(league, assignmentMarkup = '') {
   const upcoming = season.schedule.filter(game => game.status === 'scheduled' && [game.homeId, game.awayId].includes('student')).slice(0, 3);
   const totals = Object.entries(season.teamTotals || {}).filter(([key]) => !['gp', 'minutes', 'snaps', 'sets', 'outs', 'ab'].includes(key)).slice(0, 6);
   return '<main class="management-main season-home">' + assignmentMarkup +
-    '<section class="management-panel season-scoreboard"><div><p class="round-eyebrow">' + esc(season.seasonLabel) + ' · Opening five</p><h2>CURRENT SEASON</h2><p class="season-record">' + esc(recordText(record)) + '</p><p class="muted">' + (record?.rank ? 'League position ' + record.rank + ' · ' : '') + season.completedGames + ' games completed</p></div><div class="season-team-stats"><h3>TEAM PRODUCTION</h3><dl>' + totals.map(([key, value]) => '<div><dt class="stat-heading">' + seasonStatHeading(key, league.sportKey) + '</dt><dd>' + esc(number(value)) + '</dd></div>').join('') + '</dl><button type="button" class="management-secondary" data-route="season-analysis">Explore player performances →</button></div></section>' +
+    '<section class="management-panel season-scoreboard"><div><p class="round-eyebrow">' + esc(season.seasonLabel) + (season.completedGames === 5 ? ' · Opening five' : ' · Round ' + season.throughRound) + '</p><h2>CURRENT SEASON</h2><p class="season-record">' + esc(recordText(record)) + '</p><p class="muted">' + (record?.rank ? 'League position ' + record.rank + ' · ' : '') + season.completedGames + ' games completed</p>' + (league.poll ? '<button type="button" class="text-button" data-route="coaches-poll">ASPN Coaches Poll →</button>' : '') + '</div><div class="season-team-stats"><h3>TEAM PRODUCTION</h3><dl>' + totals.map(([key, value]) => '<div><dt class="stat-heading">' + seasonStatHeading(key, league.sportKey) + '</dt><dd>' + esc(number(value)) + '</dd></div>').join('') + '</dl><button type="button" class="management-secondary" data-route="season-analysis">Explore opening five performances →</button></div></section>' +
     renderSportsCentral(league) +
     '<section class="management-panel season-standings"><p class="round-eyebrow">Through round ' + season.throughRound + '</p><h2>LEAGUE STANDINGS</h2><div class="table-scroll" tabindex="0" role="region" aria-label="Current league standings"><table class="season-table"><thead><tr><th scope="col">Rank / Team</th><th scope="col">Played</th><th scope="col">W</th><th scope="col">L</th>' + (league.sportKey.includes('soccer') ? '<th scope="col">D</th><th scope="col">Pts</th>' : '') + '<th scope="col">For</th><th scope="col">Against</th></tr></thead><tbody>' + season.standings.map(team => '<tr' + (team.teamId === 'student' ? ' class="is-your-team"' : '') + '><th scope="row"><span class="standings-rank">' + team.rank + '</span>' + esc(team.name) + (team.teamId === 'student' ? '<small>Your team</small>' : '') + '</th><td>' + team.played + '</td><td>' + team.wins + '</td><td>' + team.losses + '</td>' + (league.sportKey.includes('soccer') ? '<td>' + team.draws + '</td><td>' + team.points + '</td>' : '') + '<td>' + team.for + '</td><td>' + team.against + '</td></tr>').join('') + '</tbody></table></div></section>' +
     '<section class="management-panel season-results"><h2>RECENT RESULTS</h2><div class="season-result-list">' + recent.map(game => '<button type="button" data-season-game="' + esc(game.id) + '"><span>' + esc(game.date) + '</span><strong>' + esc(resultLabel(season, game)) + '</strong><small>Final · Box score →</small></button>').join('') + '</div>' + (upcoming.length ? '<h3 class="upcoming-heading">UPCOMING SCHEDULE</h3><p class="muted">Additional games begin in a later course week.</p><ul class="season-upcoming">' + upcoming.map(game => '<li><span>' + esc(game.date) + '</span><strong>' + esc(teamName(season, game.awayId) + ' at ' + teamName(season, game.homeId)) + '</strong></li>').join('') + '</ul>' : '') + '</section>' +
@@ -123,7 +142,13 @@ export function renderPlayerSeason(league, playerId) {
   const season = league.season, player = season?.players.find(player => player.id === playerId);
   if (!player) return '<section class="management-panel"><h2>CURRENT-SEASON GAME LOG</h2><p>No saved performances are available.</p></section>';
   const relevant = season.statistics.filter(statistic => statistic.positions.includes(player.position) && player.analyses[statistic.id]);
-  return '<section class="management-panel"><p class="round-eyebrow">' + esc(season.seasonLabel) + '</p><h2>CURRENT-SEASON PERFORMANCES</h2><p class="muted">Original recruiting statistics remain in the Statistics tab.</p><div class="season-single-analyses">' + relevant.map(statistic => '<details><summary>' + esc(statistic.label) + '</summary>' + (statistic.formula ? '<p>' + esc(statistic.formula.replace(/[A-Za-z][A-Za-z0-9]*/g, key => seasonStatHelp({ key }, league.sportKey)?.name || key)) + '</p>' : '') + analysisCard(player, statistic) + '</details>').join('') + '</div><button type="button" class="management-secondary" data-route="season-analysis">Compare current-season players →</button></section>';
+  const subsequent = (league.poll?.games || []).filter(g => [g.homeId, g.awayId].includes("student"));
+  const followUp = subsequent.length ? '<div class="season-result-list"><h3>After the opening five</h3>' + subsequent.map(g => {
+    const row = g.boxScores.find(b => b.teamId === "student").players.find(r => r.playerId === playerId);
+    return '<button type="button" data-season-game="' + esc(g.id) + '"><strong>' + esc(g.date + " · " + resultLabel(season, g)) + '</strong><small>' +
+      (row?.participated ? "Played" : "Did not play") + ' · View box score →</small></button>';
+  }).join("") + '</div><h3>Opening five</h3>' : "";
+  return '<section class="management-panel"><p class="round-eyebrow">' + esc(season.seasonLabel) + '</p><h2>CURRENT-SEASON PERFORMANCES</h2><p class="muted">Original recruiting statistics remain in the Statistics tab.</p>' + followUp + '<div class="season-single-analyses">' + relevant.map(statistic => '<details><summary>' + esc(statistic.label) + '</summary>' + (statistic.formula ? '<p>' + esc(statistic.formula.replace(/[A-Za-z][A-Za-z0-9]*/g, key => seasonStatHelp({ key }, league.sportKey)?.name || key)) + '</p>' : '') + analysisCard(player, statistic) + '</details>').join('') + '</div><button type="button" class="management-secondary" data-route="season-analysis">Compare current-season players →</button></section>';
 }
 
 export function bindSeasonEvents(root, view, onchange, onsave, season = null, assignment = false) {

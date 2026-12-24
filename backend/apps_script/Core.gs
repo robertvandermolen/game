@@ -15,7 +15,8 @@ var SportsStorage = (function () {
     week1: ['recruiting', 'recruitingHistory'],
     week2: ['statisticalRates', 'playerComparisons', 'startingLineup'],
     week3: ['currentSeason', 'performanceAnalysis', 'playingTime'],
-    week4: ['boardReports']
+    week4: ['boardReports'],
+    week5: ['coachesPoll']
   };
   var WEEK_RULES = WEEK_KEYS.map(function (key) {
     return { key: key, implemented: !!WEEK_FEATURES[key], features: WEEK_FEATURES[key] || [] };
@@ -201,7 +202,7 @@ var SportsStorage = (function () {
   function defaultFeatures() {
     return { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true,
       recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false,
-      currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false };
+      currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false };
   }
 
   // Old permissions are interpreted without rewriting any league or code. Week 1
@@ -296,6 +297,11 @@ var SportsStorage = (function () {
       // Project only bounded historical evidence, independently of earlier
       // weeks' interactive screens. Never attach stored reports directly.
       if (flags.boardReports === true) league.boardReports = LeagueCore.boardRules().project(state.league, league, league.season);
+      if (flags.coachesPoll === true && state.league.poll) {
+        league.poll = LeagueCore.projectPoll(state.league, league);
+        // No Week 3 media feed or detailed game logs through a relocked tool.
+        if (!flags.currentSeason) { delete league.poll.media; delete league.poll.games; }
+      }
       if (typeof Week2Core === 'undefined') throw new Error('Week 2 projection rules are unavailable.');
       league = Week2Core.gateLeague(league, flags.statisticalRates === true);
       if (flags.recruiting !== true || (league.complete === true && flags.startingLineup === true)) {
@@ -540,8 +546,10 @@ var SportsStorage = (function () {
     function leagueSave(row, request, rows) {
       var state = normalizeState(row.state);
       var isReport = request.action === 'student.league.boardReport';
-      // Avoid expanding the entire season and news twice on report saves.
-      var current = recordFor(row, !isReport);
+      var isAdvance = request.action === 'student.league.pollAdvance';
+      var isBallot = request.action === 'student.league.ballot';
+      var compact = isReport || isAdvance || isBallot;
+      var current = recordFor(row, !compact);
       var canonical = { action: request.action, gameId: row.gameId, expectedVersion: request.expectedVersion };
       if (request.playerId !== undefined) canonical.playerId = request.playerId;
       if (request.selected !== undefined) canonical.selected = request.selected;
@@ -549,18 +557,20 @@ var SportsStorage = (function () {
       if (request.decisions !== undefined) { canonical.decisions = request.decisions; canonical.confirmed = request.confirmed; }
       if (request.decision !== undefined) { canonical.decision = request.decision; canonical.confirmed = request.confirmed; }
       if (isReport) { canonical.meeting = request.meeting; canonical.selection = request.selection; canonical.confirmed = request.confirmed; }
+      if (isAdvance) canonical.checkpoint = request.checkpoint;
+      if (isBallot) { canonical.order = request.order; canonical.evidenceId = request.evidenceId; canonical.confirmed = request.confirmed; }
       var fingerprint = dependencies.hash(JSON.stringify(canonical));
       var receipt = state.receipts.filter(function (item) { return item.requestId === request.requestId; })[0];
       if (receipt) {
         if (!constantEqual(receipt.fingerprint, fingerprint)) fail('VALIDATION', 'A save request ID cannot be reused for a different change.', false);
-        return { record: isReport ? recordFor(row) : current, replayed: true };
+        return { record: compact ? recordFor(row) : current, replayed: true };
       }
       if (!state.organization) fail('TEAM_REQUIRED', 'Create your team before opening recruiting.', false);
       var isLineup = request.action === 'student.league.lineup';
       var isSeason = request.action === 'student.league.seasonAdvance';
       var isPlayingTime = request.action === 'student.league.playingTime';
       var recruitingClosed = current.league && current.league.complete === true && current.features.startingLineup === true;
-      var required = isReport ? 'boardReports' : isLineup ? 'startingLineup' : isSeason ? 'currentSeason' : isPlayingTime ? 'playingTime' : 'recruiting';
+      var required = isAdvance || isBallot ? 'coachesPoll' : isReport ? 'boardReports' : isLineup ? 'startingLineup' : isSeason ? 'currentSeason' : isPlayingTime ? 'playingTime' : 'recruiting';
       if (request.action !== 'student.league.initialize' && (!current.features[required] || (required === 'recruiting' && recruitingClosed))) {
         fail('FEATURE_LOCKED', 'This activity is currently locked by your instructor.', false);
       }
@@ -569,6 +579,8 @@ var SportsStorage = (function () {
       // The committed season is the durable advancement marker, even after an
       // old request receipt expires or a second browser uses another request ID.
       if (isSeason && state.league && state.league.season) return { record: current, replayed: true };
+      if (isAdvance && state.league && state.league.poll &&
+          (request.checkpoint === 'opening' || state.league.poll.checkpoint === request.checkpoint)) return { record: recordFor(row), replayed: true };
       if (request.expectedVersion !== state.version) fail('CONFLICT', 'This game changed elsewhere. Reload it before saving again.', false);
       if (state.version === Number.MAX_SAFE_INTEGER || typeof LeagueCore === 'undefined') throw new Error('League service is unavailable.');
       var league;
@@ -589,6 +601,8 @@ var SportsStorage = (function () {
           if (isSeason) delete action.playerId;
           if (isPlayingTime) { delete action.playerId; action.decision = request.decision; action.confirm = request.confirmed; }
           if (isReport) action = { type: 'boardReport', meetingId: request.meeting, selection: request.selection, confirm: request.confirmed, recordedAt: action.recordedAt };
+          if (isAdvance) action = { type: 'pollAdvance', checkpoint: request.checkpoint };
+          if (isBallot) action = { type: 'ballot', order: request.order, evidenceId: request.evidenceId, confirm: request.confirmed };
           league = LeagueCore.apply(state.league, state.organization, action);
         } catch (error) {
           if (error && ['VALIDATION', 'ALREADY_SIGNED', 'ROSTER_FULL', 'NO_OPENING', 'INSUFFICIENT_FUNDS', 'NO_VALID_COMPLETION', 'INVALID_LINEUP', 'INSUFFICIENT_COVERAGE'].indexOf(error.leagueCode) !== -1) {
@@ -597,12 +611,15 @@ var SportsStorage = (function () {
           throw error;
         }
       }
+      // A fresh request ID must not duplicate a confirmation or its activity.
+      if (isBallot && state.league.poll && JSON.stringify(league.poll) === JSON.stringify(state.league.poll))
+        return { record: recordFor(row), replayed: true };
       var next = Object.assign({}, state, { league: LeagueCore.validate(league, state.organization),
         updatedAt: timestamp(), version: state.version + 1,
         receipts: state.receipts.concat([{ requestId: request.requestId, fingerprint: fingerprint, version: state.version + 1 }]).slice(-MAX_RECEIPTS) });
-      // Games is deliberately compact. Fail before journaling rather than
-      // committing an image that Google Sheets cannot store in a single cell.
-      if (JSON.stringify(next).length > 49000) fail('CAPACITY', 'This season needs a storage update. Your saved progress is unchanged; contact your instructor.', false);
+      // The Sheets adapter validates segmented images before journaling.
+      if (JSON.stringify(next).length > (repository.maxStateLength || (league.poll ? 480000 : 49000)))
+        fail('CAPACITY', 'This season needs a storage update. Your saved progress is unchanged. Contact your instructor.', false);
       var response = { record: recordFor({ gameId: row.gameId, state: next }), replayed: false };
       if (dependencies.recordStudentActivity) dependencies.recordStudentActivity(row, request, rows, next);
       else repository.writeState(row, next);
@@ -694,6 +711,8 @@ var SportsStorage = (function () {
         'student.league.seasonAdvance': ['accessCode', 'expectedVersion'],
         'student.league.playingTime': ['accessCode', 'expectedVersion', 'decision', 'confirmed'],
         'student.league.boardReport': ['accessCode', 'expectedVersion', 'meeting', 'selection', 'confirmed'],
+        'student.league.pollAdvance': ['accessCode', 'expectedVersion', 'checkpoint'],
+        'student.league.ballot': ['accessCode', 'expectedVersion', 'order', 'evidenceId', 'confirmed'],
         'admin.initialize': ['adminToken', 'records'],
         'admin.list': ['adminToken'],
         'admin.save': ['adminToken', 'gameId', 'sport', 'expectedVersion'],
@@ -734,6 +753,12 @@ var SportsStorage = (function () {
       if (request.action === 'student.league.playingTime' && (!plainObject(request.decision) || typeof request.confirmed !== 'boolean')) fail('VALIDATION', 'Supply a playing-time decision and a confirmation flag.', false);
       if (request.action === 'student.league.playingTime') requireFields(request.decision, ['starterId', 'reserveId', 'statisticId', 'adjustment']);
       if (request.action === 'student.league.boardReport' && (request.meeting !== 'meeting1' || !plainObject(request.selection) || typeof request.confirmed !== 'boolean')) fail('VALIDATION', 'Supply a supported board meeting, report selections and confirmation flag.', false);
+      if (request.action === 'student.league.pollAdvance' && ['opening', 'nightOff'].indexOf(request.checkpoint) < 0)
+        fail('VALIDATION', 'Choose a scheduled poll checkpoint.', false);
+      if (request.action === 'student.league.ballot' && (!Array.isArray(request.order) || request.order.length > 5 ||
+          request.order.some(function (id) { return typeof id !== 'string' || id.length > 100; }) ||
+          (request.evidenceId !== null && (typeof request.evidenceId !== 'string' || request.evidenceId.length > 200)) || typeof request.confirmed !== 'boolean'))
+        fail('VALIDATION', 'Supply a ballot, evidence selection and confirmation flag.', false);
       if (request.action === 'student.league.interview' && (typeof request.questionId !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(request.questionId))) fail('VALIDATION', 'Choose a supported interview question.', false);
       if (request.action === 'admin.features.set' && (FEATURE_NAMES.indexOf(request.feature) === -1 ||
           typeof request.enabled !== 'boolean' || !validVersion(request.expectedFeatureVersion))) {

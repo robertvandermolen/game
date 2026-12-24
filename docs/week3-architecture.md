@@ -11,7 +11,7 @@ season data until an eligible student advances; deployment never rewrites them.
 and `playingTime` under Week 3. All three default false. Configured class access
 and anonymous league overrides remain independent. Student access requires the
 Week 3 unlock, full recruiting and saved Week 2 lineup confirmation. Earlier
-locks do not erase earlier completion facts. Week 4 adds [Board Meeting 1](week4-architecture.md). Weeks 5–16 fail closed.
+locks do not erase earlier completion facts. Week 4 adds [Board Meeting 1](week4-architecture.md). Week 5 adds the [Coaches Poll](week5-architecture.md). Weeks 6–16 fail closed.
 
 `LeagueCore.completion()` reads Week 3 completion only from a confirmed saved
 season decision. Home retains one assignment card for the earliest unfinished
@@ -51,7 +51,7 @@ rounds run only through the student's fifth played game; other teams can have a
 different played count because of byes. Standings derive entirely from recorded
 results. Upcoming fixtures contain identities and dates, with no outcomes.
 Scores and player lines are permanent historical events, independent of later
-lineup edits. No student Game 6 is simulated.
+lineup edits. Only the Week 5 entry checkpoint plays games 6 and 7.
 
 Each sport family has its own participation and scoring adapter: basketball
 minutes and overtime, soccer positions/minutes and one-way substitutions,
@@ -77,11 +77,9 @@ verified journal. Before the journal is written, an interruption leaves the old
 record untouched; retrying its private seed gives identical results. After the
 journal is durable, normal recovery finishes the same complete image before
 reading or writing anything else. No partial season or duplicate event is
-accepted. A stale competing decision receives a conflict. The complete state
-has a 49,000-character preflight guard before journaling.
-
-Future weeks must add bounded, versioned season segments/private chunked storage
-before increasing record size beyond the Sheet cell limit. Preserve all existing
+accepted. A stale competing decision receives a conflict. The [segmented storage adapter](week5-architecture.md#persistence)
+handles growing records under the same journal.
+ Preserve all existing
 game events and engine versions. Future controls should feed coaching/usage
 inputs to adapters, leaving event storage, statistical analysis and news
 publication separate. Additional advances need their own durable segment

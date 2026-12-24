@@ -41,3 +41,13 @@
 
 .admin-wait{display:inline-flex;align-items:center;color:#174b78;font-weight:600}
 .report-sheets .admin-wait{margin:1rem}
+/* The week assignment and the official poll are independently archived. */
+.poll-inspection-order{display:grid;gap:8px;padding-left:24px}
+.poll-inspection-order li::marker{color:var(--blue);font-weight:700}
+.poll-inspection-edition{font-variant-numeric:tabular-nums}
+.poll-inspection-edition .table-wrap{margin-top:12px}
+.poll-inspection-edition .admin-table tbody th{background:transparent;color:var(--ink);font-size:13px}
+.poll-inspection-edition .admin-table .poll-inspection-home{background:#e6f3ff;box-shadow:inset 4px 0 0 #2275b2}
+.poll-inspection-edition details{margin-top:14px}
+.poll-inspection-edition summary{color:var(--blue);cursor:pointer;font-weight:600}
+.poll-inspection-edition details[open] summary{margin-bottom:10px}

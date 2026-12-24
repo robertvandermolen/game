@@ -6,7 +6,8 @@ import { createRequire } from "node:module";
 const Week2Core = createRequire(import.meta.url)("../backend/apps_script/Week2.gs");
 const SeasonCore = createRequire(import.meta.url)("../backend/apps_script/Season.gs");
 const SportsStorage = createRequire(import.meta.url)("../backend/apps_script/Core.gs");
-import { renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "../site/assets/season.js";
+import { renderPoll, bindPoll } from "../site/assets/poll.js";
+import { currentLeague, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "../site/assets/season.js";
 import { workingButton, workingNotice } from "../site/assets/working.js";
 import { bindBoardReport, renderBoardReport } from "../site/assets/board-report.js";
 import { meeting1, reportSelection, selectedEvidence } from "../site/assets/board-data.js";
@@ -270,7 +271,7 @@ function controllerHarness(initialRecord = controllerRecord(), width = 1280) {
     refresh: async () => { record.version++; },
     retry: async () => { session.hasPendingSave = false; record.version++; },
   };
-  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, statHelp, workingButton, workingNotice, renderBoardReport, bindBoardReport, renderPressRow, bindSportsCentral: (_root, options) => { mediaBindings.last = options; return () => mediaBindings.disposals++; }, bindPressRow: () => () => {}, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents, setTimeout, clearTimeout, esc: escapeText, athleticText,
+  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, statHelp, renderPoll, bindPoll, currentLeague, workingButton, workingNotice, renderBoardReport, bindBoardReport, renderPressRow, bindSportsCentral: (_root, options) => { mediaBindings.last = options; return () => mediaBindings.disposals++; }, bindPressRow: () => () => {}, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents, setTimeout, clearTimeout, esc: escapeText, athleticText,
     window: { innerWidth: width, innerHeight: 844, scrollTo() {}, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) },
     history: { replaceState(_state, _title, url) { location.hash = url.startsWith("#") ? url : ""; } },
     createPortraitObserver: () => () => {}, renderLogo: async () => "",
@@ -1314,5 +1315,77 @@ test("a pending save keeps a visible status across navigation and clears it afte
     await next;
     assert.equal(env.root.querySelector(".working-notice"), null);
     assert.match(env.root.textContent, /Test failure/);
+  } finally { env.controller.dispose(); }
+});
+
+test('Week 5 only plays on entry, keeps the assignment until submit and requires an explicit optional night off', async () => {
+  const record = week3ControllerRecord({completed: true});
+  const f = boardFixtures.fixture('womens-basketball');
+  const Poll = createRequire(import.meta.url)('../backend/apps_script/Poll.gs');
+  const world = { ...f.league, season: f.state.season };
+  record.league = { ...f.league, season: SeasonCore.project(f.state.season, f.league) };
+  record.progression.completedWeeks.week4 = true;
+  record.progression.currentWeek = 'week5';
+  record.weeks.week5 = record.progression.unlockedWeeks.week5 = record.progression.availableWeeks.week5 = true;
+  record.features.coachesPoll = true;
+  const env = controllerHarness(record), calls = [];
+  const find = key => env.root.querySelector(key);
+  const settled = () => new Promise(resolve => setImmediate(resolve));
+  let archive = null;
+  Object.defineProperty(env.session, 'record', {get: () => clone(record)});
+  env.session.advancePoll = async checkpoint => {
+    calls.push(checkpoint);
+    archive = Poll.advance(world, archive, checkpoint);
+    record.league.poll = Poll.project(world, archive);
+    record.version++;
+  };
+  env.session.saveBallot = async (order, evidenceId, confirmed) => {
+    calls.push(confirmed ? 'submit' : 'draft');
+    archive = Poll.save(world, archive, order, evidenceId, confirmed);
+    record.league.poll = Poll.project(world, archive);
+    record.version++;
+    if (confirmed) {
+      record.progression.currentWeek = null;
+      record.progression.completedWeeks.week5 = true;
+    }
+  };
+  try {
+    env.navigate('#/home');
+    assert.deepEqual(calls, []);
+    assert.deepEqual(env.root.querySelectorAll('[data-assignment-week]').map(card => card.dataset.assignmentWeek), ['5']);
+    click(env, find('[data-route="coaches-poll"]'));
+    assert.match(find('.working-notice').textContent, /Playing games 6 and 7/);
+    await settled();
+    click(env, find('[data-poll-tab="ballot"]'));
+    for (let i = 0; i < 5; i++) click(env, find('[data-poll-add]'));
+    click(env, find('[data-poll-move="down"]'));
+    assert.ok(find('[data-poll-review]').disabled);
+    const proof = find('[data-poll-proof]');
+    proof.value = proof.querySelectorAll('option')[1].value;
+    proof.trigger('change');
+    assert.equal(find('[data-poll-review]').disabled, false);
+    click(env, find('[data-save-ballot="draft"]'));
+    assert.match(find('.working-notice').textContent, /Saving your ballot draft/);
+    await settled();
+    env.navigate('#/home');
+    assert.ok(find('[data-assignment-week="5"]'));
+    env.navigate('#/coaches-poll');
+    click(env, find('[data-poll-review]'));
+    click(env, find('[data-save-ballot="confirm"]'));
+    assert.match(find('.working-notice').textContent, /Submitting your ballot/);
+    await settled();
+    click(env, find('[data-skip-reveal]'));
+    assert.ok(find('[data-poll-night]'));
+    env.navigate('#/home');
+    assert.equal(find('[data-assignment-week]'), null);
+    assert.equal(env.root.querySelectorAll('.sports-central').length, 1);
+    env.navigate('#/coaches-poll');
+    assert.deepEqual(calls, ['opening', 'draft', 'submit']);
+    click(env, find('[data-poll-night]'));
+    assert.match(find('.working-notice').textContent, /counting votes/);
+    await settled();
+    assert.match(find('.cp-night').textContent, /Before · Poll 1/);
+    assert.equal(find('[data-poll-night]'), null);
+    assert.deepEqual(calls, ['opening', 'draft', 'submit', 'nightOff']);
   } finally { env.controller.dispose(); }
 });

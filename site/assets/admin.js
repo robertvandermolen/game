@@ -1,18 +1,19 @@
-import { SPORT_IDS, sportLabel } from "./catalog.js?v=20261221-week2";
-import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261223-board";
-import { workingButton, workingNotice } from "./working.js?v=20261223-progress";
-import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { renderLogo, createAssetLoader } from "./branding.js?v=20261221-week2";
-import { createPortraitObserver } from "./player-portraits.js?v=20261221-week2";
-import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261223-slides";
-import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261223-slides";
-import { meeting1 } from "./board-data.js?v=20261223-board";
-import { activeReport } from "./board-report.js?v=20261223-slides";
+import { SPORT_IDS, sportLabel } from "./catalog.js?v=20261224-poll";
+import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261224-poll";
+import { workingButton, workingNotice } from "./working.js?v=20261224-poll";
+import { escapeText as esc } from "./athletic-type.js?v=20261224-poll";
+import { renderLogo, createAssetLoader } from "./branding.js?v=20261224-poll";
+import { createPortraitObserver } from "./player-portraits.js?v=20261224-poll";
+import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261224-poll";
+import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261224-poll";
+import { meeting1 } from "./board-data.js?v=20261224-poll";
+import { activeReport } from "./board-report.js?v=20261224-poll";
 
-import { renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261223-aspn-final";
+import { renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents, currentLeague } from "./season.js?v=20261224-poll";
+import { renderPoll, bindPoll } from "./poll.js?v=20261224-poll";
 
-import { bindSportsCentral } from "./broadcast.js?v=20261223-aspn-final";
-import { renderPressRow, bindPressRow } from "./press-row.js?v=20261223-aspn-final";
+import { bindSportsCentral } from "./broadcast.js?v=20261224-poll";
+import { renderPressRow, bindPressRow } from "./press-row.js?v=20261224-poll";
 
 const NAV = [["dashboard", "Dashboard", "▦"], ["accounts", "Accounts", "▤"], ["activity", "Activity History", "◷"], ["controls", "Game Controls", "⚑"], ["backups", "Backups", "▱"], ["settings", "Settings", "⚙"]];
 const FEATURES = [{ key: "recruiting", label: "Recruiting" }, { key: "teamStats", label: "Team statistics" }, { key: "advancedAnalytics", label: "Advanced analytics" }, { key: "gameLog", label: "Game log" }];
@@ -21,8 +22,9 @@ const WEEKS = [
   { key: "week2", label: "Week 2 · Overrated?", description: "Statistical rates, player comparisons and three starting lineup decisions.", implemented: true },
   { key: "week3", label: "Week 3 · Boom or Bust?", description: "Opening five games, current-season performance, league news and one playing-time decision.", implemented: true },
   { key: "week4", label: "Week 4 · The Board Meeting", description: "Select evidence from Weeks 1–3 and confirm a two-page report for Board Meeting 1.", implemented: true },
+  { key: "week5", label: "Week 5 · Who's Number One?", description: "Compare the teams, rank the full league and confirm a Coaches Poll ballot with evidence for the top choice. The night off is optional.", implemented: true },
 ];
-const weekFlags = (value = {}) => value.weeks || { week1: value.features?.recruiting !== false, week2: false, week3: false, week4: false };
+const weekFlags = (value = {}) => value.weeks || { week1: value.features?.recruiting !== false, week2: false, week3: false, week4: false, week5: false };
 const weekCatalog = () => (controls.weekCatalog || WEEKS).filter(week => week.implemented);
 const SPORTS = SPORT_IDS;
 const root = document.getElementById("admin-app");
@@ -34,6 +36,7 @@ let selected = new Set(), issued = [], issuanceVisible = new Set();
 let authInfo = {}, accountCursor = null, activityCursor = null, activityMeta = {}, adminVersion = 0;
 let previewPlayerTab = "overview", previewQuestion = "", seasonGameId = null;
 const seasonView = {};
+let pollView = {};
 const pressRowView = { filter: "for-you", storyId: null };
 let mediaCleanup = null;
 let inspectedGameId = null, readEpoch = 0, requestQueue = Promise.resolve(), resetWeekDialog = null;
@@ -41,7 +44,7 @@ let lastVerifiedAt = 0, pendingVerification = null;
 const READ_TTL = 60 * 1000, readCache = new Map(), pendingReads = new Map();
 const GOOGLE_AUTO_KEY = "sm400-instructor-google-auto";
 const previewBoards = { roster: { position: "", sortKey: null, direction: "asc" }, recruiting: { position: "", sortKey: null, direction: "asc" } };
-const accountFilter = { search: "", status: "", sport: "", boardReport: "", sortKey: "gameId", direction: "asc" };
+const accountFilter = { search: "", status: "", sport: "", boardReport: "", poll: "", sortKey: "gameId", direction: "asc" };
 const activityFilter = { gameId: "", eventType: "", sport: "", from: "", to: "" };
 const button = (text, data, style = "") => '<button type="button" class="button ' + style + '" ' + data + (busy || session?.hasPending && /data-(?:create-accounts|change-code|rename-team|reset-week|bulk|account-operation|global-feature|global-week|override|create-backup)(?:[=\s]|$)/.test(data) ? " disabled" : "") + '>' + esc(text) + '</button>';
 const badge = status => '<span class="badge ' + esc(status || "") + '">' + esc(status || "Unknown") + '</span>';
@@ -50,6 +53,7 @@ const title = key => NAV.find(item => item[0] === key)?.[1] || "Account inspecti
 const selectOptions = (values, chosen, all = "All") => '<option value="">' + all + '</option>' + values.map(value => { const key = typeof value === "string" ? value : value.key ?? value.batchId; const label = typeof value === "string" ? value : value.label ?? value.name ?? key; return '<option value="' + esc(key) + '"' + (chosen === key ? " selected" : "") + '>' + esc(label) + '</option>'; }).join("");
 
 function clearPrivateState() {
+  pollView = {};
   mediaCleanup?.(); mediaCleanup = null;
   observer?.(); observer = null; revision++; clearTimeout(expiresTimer); clearWeekResetReview();
   for (const dialog of document.querySelectorAll(".admin-dialog")) dialog.remove();
@@ -57,7 +61,7 @@ function clearPrivateState() {
   invalidateReads();
   lastVerifiedAt = 0; pendingVerification = null;
   activityMeta = {}; accountCursor = null; activityCursor = null; adminVersion = 0;
-  Object.assign(accountFilter, { search: "", status: "", sport: "", boardReport: "", sortKey: "gameId", direction: "asc" });
+  Object.assign(accountFilter, { search: "", status: "", sport: "", boardReport: "", poll: "", sortKey: "gameId", direction: "asc" });
   for (const key of Object.keys(activityFilter)) activityFilter[key] = "";
 }
 function inlineWait(label) {
@@ -135,7 +139,8 @@ function dashboardPage() {
   const cards = [
     ["Total accounts", summary.total ?? accounts.length], ["Active", summary.active], ["Disabled", summary.disabled],
     ["Never logged in", summary.neverLoggedIn], ["Team creation complete", summary.teamsCreated], ["Recruiting complete", summary.recruitingComplete],
-    ["Week 2 lineups confirmed", summary.lineupsConfirmed], ["Week 3 decisions confirmed", summary.playingTimeConfirmed], ["Week 4 reports confirmed", summary.boardReportsConfirmed]
+    ["Week 2 lineups confirmed", summary.lineupsConfirmed], ["Week 3 decisions confirmed", summary.playingTimeConfirmed], ["Week 4 reports confirmed", summary.boardReportsConfirmed],
+    ["Week 5 ballots confirmed", summary.pollsConfirmed]
   ];
   const unknown = summary.unknownLoginHistory ?? 0;
   const historyNote = '<p class="table-note">Login recording began ' + esc(localDate(overview.historyAvailableFrom)) + '. “Never logged in” excludes ' + esc(unknown) + ' existing account' + (unknown === 1 ? '' : 's') + ' with unknown earlier login history; their earlier use cannot be determined.</p>';
@@ -153,9 +158,12 @@ function issuancePanel() {
 function accountPage() {
   const rows = filteredAccounts(accounts, accountFilter);
   const columns = [["gameId", "League ID"], ["status", "Status"], ["sport", "Sport"], ["teamName", "Team"], ["lastLoginAt", "Latest login"], ["loginCount", "Recorded logins"], ["stage", "Progress"]];
-  return '<div class="page-intro"><div><h2>Student accounts</h2><p>Existing access codes remain hashed. Choose a code when creating an account, or change an existing account’s code without resetting progress.</p></div><div class="action-row">' + button("Export accounts", "data-accounts-csv") + button("Create accounts", "data-create-accounts", "primary") + '</div></div>' + issuancePanel() + '<section class="panel"><div class="table-toolbar"><label class="field grow">Search<input data-account-filter="search" data-focus="account-search" type="search" value="' + esc(accountFilter.search) + '" placeholder="League ID or fictional team"></label><label class="field">Status<select data-account-filter="status">' + selectOptions(["active", "disabled", "archived"], accountFilter.status) + '</select></label><label class="field">Sport<select data-account-filter="sport">' + selectOptions(SPORTS.map(key => ({key, label: sportLabel(key)})), accountFilter.sport) + '</select></label><label class="field">Week 4 report<select data-account-filter="boardReport">' + selectOptions([{ key: "confirmed", label: "Confirmed" }, { key: "pending", label: "Not confirmed" }, { key: "draft", label: "Has a draft" }], accountFilter.boardReport) + '</select></label></div><div class="action-row panel-heading"><span>' + rows.length + ' accounts · ' + selected.size + ' selected</span><select class="control" id="bulk-operation" aria-label="Bulk operation"><option value="">Choose action</option>' + ["disable", "reactivate", "archive", "restore", "reset", "regenerate", "delete"].map(value => '<option>' + value + '</option>').join("") + '</select>' + button("Apply to selected", "data-bulk") + '</div><div class="table-wrap" tabindex="0" role="region" aria-label="Student accounts"><table class="admin-table"><thead><tr><th><input type="checkbox" data-select-all aria-label="Select all visible accounts"' + (rows.length && rows.every(item => selected.has(item.gameId)) ? " checked" : "") + '></th>' + columns.map(([key, label]) => '<th scope="col" aria-sort="' + (accountFilter.sortKey === key ? accountFilter.direction === "asc" ? "ascending" : "descending" : "none") + '"><button type="button" data-account-sort="' + key + '">' + label + (accountFilter.sortKey === key ? accountFilter.direction === "asc" ? " ↑" : " ↓" : "") + '</button></th>').join("") + '<th>Access code</th></tr></thead><tbody>' + rows.map(account => '<tr><td><input type="checkbox" data-select-account="' + esc(account.gameId) + '" aria-label="Select ' + esc(account.gameId) + '"' + (selected.has(account.gameId) ? " checked" : "") + '></td><td><button type="button" class="account-link" data-account="' + esc(account.gameId) + '">' + esc(account.gameId) + '</button></td><td>' + badge(account.status) + '</td><td>' + esc(account.sport ? sportLabel(account.sport) : "Not selected") + '</td><td class="wrap"><span class="account-avatar" data-logo="' + esc(account.gameId) + '"></span>' + esc(account.teamName || "Not created") + (account.organization ? '<div class="team-name-action">' + button("Edit team name", 'data-rename-team="' + esc(account.gameId) + '"', "small") + '</div>' : '') + '</td><td>' + esc(localDate(account.lastLoginAt)) + '</td><td>' + esc(account.loginCount ?? 0) + '</td><td>' + esc(progress(account)) + '</td><td>' + button("Change access code", 'data-change-code="' + esc(account.gameId) + '"', "small") + '</td></tr>').join("") + '</tbody></table></div>' + (!rows.length ? unavailable("No matching accounts.") : "") + (accountCursor ? button("Load more accounts", "data-more-accounts") : "") + '<p class="table-note">Login history predating activity recording is unavailable. A missing timestamp does not establish that an account was never used.</p></section>';
+  return '<div class="page-intro"><div><h2>Student accounts</h2><p>Existing access codes remain hashed. Choose a code when creating an account, or change an existing account’s code without resetting progress.</p></div><div class="action-row">' + button("Export accounts", "data-accounts-csv") + button("Create accounts", "data-create-accounts", "primary") + '</div></div>' + issuancePanel() + '<section class="panel"><div class="table-toolbar"><label class="field grow">Search<input data-account-filter="search" data-focus="account-search" type="search" value="' + esc(accountFilter.search) + '" placeholder="League ID or fictional team"></label><label class="field">Status<select data-account-filter="status">' + selectOptions(["active", "disabled", "archived"], accountFilter.status) + '</select></label><label class="field">Sport<select data-account-filter="sport">' + selectOptions(SPORTS.map(key => ({key, label: sportLabel(key)})), accountFilter.sport) + '</select></label><label class="field">Week 4 report<select data-account-filter="boardReport">' + selectOptions([{ key: "confirmed", label: "Confirmed" }, { key: "pending", label: "Not confirmed" }, { key: "draft", label: "Has a draft" }], accountFilter.boardReport) + '</select></label><label class="field">Week 5 ballot<select data-account-filter="poll">' + selectOptions([{ key: "confirmed", label: "Confirmed" }, { key: "pending", label: "Not confirmed" }, { key: "draft", label: "Has a draft" }], accountFilter.poll) + '</select></label></div><div class="action-row panel-heading"><span>' + rows.length + ' accounts · ' + selected.size + ' selected</span><select class="control" id="bulk-operation" aria-label="Bulk operation"><option value="">Choose action</option>' + ["disable", "reactivate", "archive", "restore", "reset", "regenerate", "delete"].map(value => '<option>' + value + '</option>').join("") + '</select>' + button("Apply to selected", "data-bulk") + '</div><div class="table-wrap" tabindex="0" role="region" aria-label="Student accounts"><table class="admin-table"><thead><tr><th><input type="checkbox" data-select-all aria-label="Select all visible accounts"' + (rows.length && rows.every(item => selected.has(item.gameId)) ? " checked" : "") + '></th>' + columns.map(([key, label]) => '<th scope="col" aria-sort="' + (accountFilter.sortKey === key ? accountFilter.direction === "asc" ? "ascending" : "descending" : "none") + '"><button type="button" data-account-sort="' + key + '">' + label + (accountFilter.sortKey === key ? accountFilter.direction === "asc" ? " ↑" : " ↓" : "") + '</button></th>').join("") + '<th>Access code</th></tr></thead><tbody>' + rows.map(account => '<tr><td><input type="checkbox" data-select-account="' + esc(account.gameId) + '" aria-label="Select ' + esc(account.gameId) + '"' + (selected.has(account.gameId) ? " checked" : "") + '></td><td><button type="button" class="account-link" data-account="' + esc(account.gameId) + '">' + esc(account.gameId) + '</button></td><td>' + badge(account.status) + '</td><td>' + esc(account.sport ? sportLabel(account.sport) : "Not selected") + '</td><td class="wrap"><span class="account-avatar" data-logo="' + esc(account.gameId) + '"></span>' + esc(account.teamName || "Not created") + (account.organization ? '<div class="team-name-action">' + button("Edit team name", 'data-rename-team="' + esc(account.gameId) + '"', "small") + '</div>' : '') + '</td><td>' + esc(localDate(account.lastLoginAt)) + '</td><td>' + esc(account.loginCount ?? 0) + '</td><td>' + esc(progress(account)) + '</td><td>' + button("Change access code", 'data-change-code="' + esc(account.gameId) + '"', "small") + '</td></tr>').join("") + '</tbody></table></div>' + (!rows.length ? unavailable("No matching accounts.") : "") + (accountCursor ? button("Load more accounts", "data-more-accounts") : "") + '<p class="table-note">Login history predating activity recording is unavailable. A missing timestamp does not establish that an account was never used.</p></section>';
 }
 function progress(account) {
+  if (account.pollConfirmed) return "Week 5 ballot confirmed";
+  if (account.pollDraft) return "Week 5 ballot in draft";
+  if (account.pollStarted) return "Week 5 in progress";
   if (account.boardReportConfirmed) return account.boardReportDraft ? "Week 4 confirmed · Revision in draft" : "Week 4 report confirmed";
   if (account.boardReportDraft) return "Week 4 report in draft";
   if (account.playingTimeConfirmed) return "Week 3 confirmed";
@@ -174,7 +182,7 @@ function activityPage() {
 }
 function controlsPage() {
   const weeks = weekFlags(controls), catalog = weekCatalog();
-  return '<section class="panel"><div class="panel-heading"><h2>Weekly progression</h2></div><p>Class unlocks are set independently. Students finish earlier weeks before using the next week’s tools. Locking preserves saved progress and decisions.</p><p class="table-note">Always available: login, sport selection, team creation and customization, team home and basic roster access.</p><div class="feature-grid">' + catalog.map(week => '<div class="feature-row"><div><strong>' + esc(week.label) + '</strong><p>' + esc(week.description) + '</p><small>Class default: ' + (weeks[week.key] ? 'Unlocked' : 'Locked') + '</small></div>' + button('Unlock', 'data-global-week="' + esc(week.key) + '" data-enabled="true" aria-label="Unlock ' + esc(week.label) + '"', 'small') + button('Lock', 'data-global-week="' + esc(week.key) + '" data-enabled="false" aria-label="Lock ' + esc(week.label) + '"', 'small') + '</div>').join('') + '</div><p class="table-note">Week 4 starts locked. A student needs completed recruiting, a confirmed lineup and a confirmed playing-time decision to open the report. Weeks 5–16 remain locked until their features are implemented.</p></section><section class="panel"><div class="panel-heading"><h2>Individual league overrides</h2></div><div class="table-toolbar"><label class="field grow">League or selected group<select id="override-target"><option value="selected">Selected accounts (' + selected.size + ')</option>' + accounts.map(account => '<option value="' + esc(account.gameId) + '">' + esc(account.gameId + ' · ' + (account.teamName || account.status)) + '</option>').join('') + '</select></label><label class="field">Week<select id="override-week">' + catalog.map(week => '<option value="' + esc(week.key) + '">' + esc(week.label) + '</option>').join('') + '</select></label><label class="field">Availability<select id="override-value"><option value="true">Unlocked</option><option value="false">Locked</option><option value="default">Use class default</option></select></label>' + button('Apply override', 'data-override', 'primary') + '</div><div class="table-wrap"><table class="admin-table"><thead><tr><th>League</th>' + catalog.map(week => '<th>' + esc(week.label) + '</th>').join('') + '</tr></thead><tbody>' + accounts.map(account => '<tr><td>' + esc(account.gameId) + '</td>' + catalog.map(week => { const flags = account.effectiveWeeks || weeks, overrides = account.weekOverrides || {}; return '<td>' + (flags[week.key] ? 'Unlocked' : 'Locked') + '<br><small>' + (Object.hasOwn(overrides, week.key) ? 'Individual override' : week.key === 'week1' && Object.hasOwn(account.featureOverrides || {}, 'recruiting') ? 'Preserved recruiting override' : 'Class default') + '</small>' + (flags[week.key] && account.availableWeeks?.[week.key] === false ? '<br><small>Waiting for earlier work</small>' : '') + '</td>'; }).join('') + '</tr>').join('') + '</tbody></table></div></section>';
+  return '<section class="panel"><div class="panel-heading"><h2>Weekly progression</h2></div><p>Class unlocks are set independently. Students finish earlier weeks before using the next week’s tools. Locking preserves saved progress and decisions.</p><p class="table-note">Always available: login, sport selection, team creation and customization, team home and basic roster access.</p><div class="feature-grid">' + catalog.map(week => '<div class="feature-row"><div><strong>' + esc(week.label) + '</strong><p>' + esc(week.description) + '</p><small>Class default: ' + (weeks[week.key] ? 'Unlocked' : 'Locked') + '</small></div>' + button('Unlock', 'data-global-week="' + esc(week.key) + '" data-enabled="true" aria-label="Unlock ' + esc(week.label) + '"', 'small') + button('Lock', 'data-global-week="' + esc(week.key) + '" data-enabled="false" aria-label="Lock ' + esc(week.label) + '"', 'small') + '</div>').join('') + '</div><p class="table-note">Week 4 starts locked. A student needs completed recruiting, a confirmed lineup and a confirmed playing-time decision to open the report. Week 5 starts locked and requires all four earlier assignments, including a confirmed Board Report. Weeks 6–16 remain locked until their features are implemented.</p></section><section class="panel"><div class="panel-heading"><h2>Individual league overrides</h2></div><div class="table-toolbar"><label class="field grow">League or selected group<select id="override-target"><option value="selected">Selected accounts (' + selected.size + ')</option>' + accounts.map(account => '<option value="' + esc(account.gameId) + '">' + esc(account.gameId + ' · ' + (account.teamName || account.status)) + '</option>').join('') + '</select></label><label class="field">Week<select id="override-week">' + catalog.map(week => '<option value="' + esc(week.key) + '">' + esc(week.label) + '</option>').join('') + '</select></label><label class="field">Availability<select id="override-value"><option value="true">Unlocked</option><option value="false">Locked</option><option value="default">Use class default</option></select></label>' + button('Apply override', 'data-override', 'primary') + '</div><div class="table-wrap"><table class="admin-table"><thead><tr><th>League</th>' + catalog.map(week => '<th>' + esc(week.label) + '</th>').join('') + '</tr></thead><tbody>' + accounts.map(account => '<tr><td>' + esc(account.gameId) + '</td>' + catalog.map(week => { const flags = account.effectiveWeeks || weeks, overrides = account.weekOverrides || {}; return '<td>' + (flags[week.key] ? 'Unlocked' : 'Locked') + '<br><small>' + (Object.hasOwn(overrides, week.key) ? 'Individual override' : week.key === 'week1' && Object.hasOwn(account.featureOverrides || {}, 'recruiting') ? 'Preserved recruiting override' : 'Class default') + '</small>' + (flags[week.key] && account.availableWeeks?.[week.key] === false ? '<br><small>Waiting for earlier work</small>' : '') + '</td>'; }).join('') + '</tr>').join('') + '</tbody></table></div></section>';
 }
 
 function backupsPage() {
@@ -186,25 +194,76 @@ function settingsPage() {
 function accountDetail() {
   if (!detail) return pendingReads.has(readKey()) ? "" : unavailable("Choose an account to inspect.");
   if (preview) return studentPreview(detail.record || {});
-  const account = detail.account, record = detail.record || {}, league = record.league, org = record.organization;
+  const account = detail.account, record = detail.record || {}, org = record.organization;
+  const league = inspectionLeague(detail);
+  const reviewingAssignment = ["board-report", "coaches-poll"].includes(detailTab);
   const inspectCandidates = detail.progress?.recruitingHistory?.filter(entry => entry.status !== 'signed').map(entry => entry.player) || league?.candidates || [];
-  const tabs = [["overview", "Overview"], ["roster", "Roster"], ["recruiting", "Recruiting"], ["lineup", "Week 2 lineup"], ["season", "Current season"], ["performance", "Week 3 decision"], ["board-report", "Week 4 report"], ["press-row", "Press Row"], ["decisions", "Decisions & activity"], ["instructor", "Instructor only"]];
-  const intro = '<div class="page-intro"><div class="account-brand"><div class="account-logo" data-logo="' + esc(account.gameId) + '"></div><div><h2>' + esc(account.teamName || account.gameId) + '</h2><p>' + esc(account.gameId + " · " + (account.sport || "Sport not selected")) + ' ' + badge(account.status) + '</p></div></div>' + '<div class="action-row">' + (org && detailTab !== "board-report" ? button("Edit team name", 'data-rename-team="' + esc(account.gameId) + '"') : '') + button("View as Student", "data-preview") + '</div></div>';
+  const tabs = [["overview", "Overview"], ["roster", "Roster"], ["recruiting", "Recruiting"], ["lineup", "Week 2 lineup"], ["season", "Current season"], ["performance", "Week 3 decision"], ["board-report", "Week 4 report"], ["coaches-poll", "Week 5 poll"], ["press-row", "Press Row"], ["decisions", "Decisions & activity"], ["instructor", "Instructor only"]];
+  const intro = '<div class="page-intro"><div class="account-brand"><div class="account-logo" data-logo="' + esc(account.gameId) + '"></div><div><h2>' + esc(account.teamName || account.gameId) + '</h2><p>' + esc(account.gameId + " · " + (account.sport || "Sport not selected")) + ' ' + badge(account.status) + '</p></div></div>' + '<div class="action-row">' + (org && !reviewingAssignment ? button("Edit team name", 'data-rename-team="' + esc(account.gameId) + '"') : '') + button("View as Student", "data-preview") + '</div></div>';
   let body;
   if (playerId && league) {
     const player = [...league.roster, ...inspectCandidates].find(item => item.id === playerId);
     body = player ? inspectedPlayer(player, league) : unavailable("This player is no longer in the current projection.");
   } else if (["roster", "recruiting"].includes(detailTab)) body = league ? inspectedPlayers(detailTab === "roster" ? league.roster : inspectCandidates, league) : unavailable("No league has been initialized. Instructor inspection does not initialize or advance it.");
   else if (detailTab === "board-report") body = reportInspection(detail.progress?.boardReports?.meeting1);
+  else if (detailTab === "coaches-poll") body = pollInspection(league?.poll, account.pollConfirmed);
   else if (detailTab === "lineup") body = lineupProgress(league, detail.progress?.lineup);
-  else if (detailTab === "press-row") body = seasonPresentation(renderPressRow({ ...league, season: detail.progress?.season || league?.season }, pressRowView));
+  else if (detailTab === "press-row") body = seasonPresentation(renderPressRow(currentResults(league), pressRowView));
   else if (detailTab === "season" || detailTab === "performance") body = seasonInspection(league, detail.progress?.season, detailTab === "performance");
   else if (detailTab === "decisions") body = '<section class="panel"><h2>Recorded decisions</h2><h3>Signed recruits</h3><p>' + esc((detail.decisionHistory?.signedPlayerIds || []).map(id => league?.roster.find(player => player.id === id)?.name || id).join(", ") || "None") + '</p><h3>Current shortlist</h3><p>' + esc((detail.decisionHistory?.shortlistedPlayerIds || []).map(id => inspectCandidates.find(player => player.id === id)?.name || id).join(", ") || "None") + '</p><p class="table-note">' + esc(detail.decisionHistory?.historicalEventsBeforeTracking || "Earlier events were not recorded.") + '</p><h3>Account activity</h3>' + activityTable(detail.activity || []) + '</section>';
   else if (detailTab === "instructor") body = '<section class="panel"><h2>Instructor-only information</h2><p>' + esc(detail.instructorOnly?.note || "Underlying teaching mechanics are not implemented in this milestone.") + '</p></section>';
   else body = '<section class="panel"><h2>Organization overview</h2><dl class="detail-grid">' + [["Team", account.teamName || "Not created"], ["Sport", account.sport || "Not selected"], ["Progress", progress(account)], ["Created", localDate(account.createdAt)], ["First login", localDate(account.firstLoginAt)], ["Latest login", localDate(account.lastLoginAt)], ["Recorded logins", account.loginCount ?? 0], ["League", league?.leagueId || "Not initialized"], ["Last season", league ? league.lastSeasonRecord.wins + "–" + league.lastSeasonRecord.losses + (league.lastSeasonRecord.draws != null ? "–" + league.lastSeasonRecord.draws : "") : "Not available"], ["Recruiting funds", league ? money(league.budget, league.config.currency) : "Not initialized"], ["Annual payroll", league ? money(league.payroll, league.config.currency) : "Not initialized"], ["Roster", league ? league.roster.length + " / " + league.totalSpots : "Not initialized"]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' + (league ? '<h3>Open roster positions</h3><p>' + esc(league.openings.map(item => item.position + " × " + item.count).join(", ") || "Roster complete") + '</p><h3>Shortlisted recruits</h3><p>' + esc(league.candidates.filter(player => league.shortlistIds.includes(player.id)).map(player => player.name).join(", ") || "None") + '</p>' : "") + '<p class="table-note">Viewing this account does not count as a login or change student progress. Earlier activity and hidden attributes are not reconstructed.</p></section>';
   const inspection = intro + '<nav class="detail-tabs" aria-label="Account inspection">' + tabs.map(([key, label]) => '<button type="button" data-detail-tab="' + key + '" class="' + (detailTab === key ? "is-current" : "") + '">' + label + '</button>').join("") + '</nav>' + body;
-  if (detailTab === 'board-report') return inspection;
+  if (reviewingAssignment) return inspection;
   return inspection + weekResetPanel(detail) + '<section class="panel"><h2>Account actions</h2><div class="action-row">' + button("Change access code", 'data-change-code="' + esc(account.gameId) + '"') + ["disable", "reactivate", "archive", "restore", "reset", "regenerate", "delete"].map(operation => button(operation, 'data-account-operation="' + operation + '" data-game="' + esc(account.gameId) + '"', operation === "delete" ? "danger" : "")).join("") + '</div></section>';
+}
+// Inspector-only projections can contain saved work from a relocked week.
+// Student preview always starts from the separate, access-checked record.
+function inspectionLeague(value) {
+  const league = value.record?.league;
+  if (!league) return null;
+  return { ...league, season: value.progress?.season || league.season, poll: value.progress?.poll || league.poll };
+}
+function currentResults(league) {
+  return league?.poll ? currentLeague(league) : league;
+}
+function pollInspection(poll, complete) {
+  const heading = '<div class="panel-heading"><div><h2>Week 5 · Who’s Number One?</h2><p class="table-note">ASPN Coaches Poll · Read only</p></div>' +
+    '<span class="badge ' + (complete ? 'active' : 'locked') + '">' + (complete ? 'Complete' : 'Not confirmed') + '</span></div>';
+  if (!poll) return '<section class="panel">' + heading + '<p>No Week 5 games or ballots have been saved. Inspection never advances the season.</p></section>';
+  const team = id => {
+    const item = poll.teams.find(value => value.id === id);
+    if (!item) return 'Unavailable';
+    return '<span class="account-avatar" aria-hidden="true" data-logo-id="' + esc(item.logoId) + '" data-logo-primary="' +
+      esc(item.primaryColor) + '" data-logo-secondary="' + esc(item.secondaryColor) + '"></span>' + esc(item.name);
+  };
+  const evidence = ballot => ballot?.evidence ? '<strong>' + esc(ballot.evidence.label) + '</strong><p>' + esc(ballot.evidence.detail) + '</p>' : 'No evidence selected.';
+  // Use the submitted first ballot for Week 5 even after a later edition.
+  const ballot = poll.editions[0]?.ballot || poll.ballot;
+  const ballotPanel = !ballot ? '<p>No ballot saved.</p>' :
+    '<div class="report-columns"><div><h3>' + (ballot.confirmed ? 'Submitted ballot' : 'Saved draft') + '</h3>' +
+    (ballot.order.length ? '<ol class="poll-inspection-order">' + ballot.order.map(id => '<li>' + team(id) + '</li>').join('') + '</ol>' : '<p>No teams ranked.</p>') +
+    '</div><div><h3>Evidence for No. 1</h3>' + evidence(ballot) + '</div></div>';
+  const percent = value => Number.isFinite(value) ? (100 * value).toFixed(1) + '%' : 'Unavailable';
+  const movement = value => value == null ? 'First poll' : value > 0 ? '↑ ' + value : value < 0 ? '↓ ' + Math.abs(value) : 'No change';
+  const editionPanels = poll.editions.slice().reverse().map(edition => {
+    const label = 'Edition ' + edition.number + (edition.checkpoint === 'nightOff' ? ' · Night off' : '') + ' · Round ' + edition.round;
+    const rows = edition.rankings.map(row => {
+      const rank = edition.ballot?.order.indexOf(row.teamId) ?? -1;
+      const record = row.wins + '–' + row.losses + (row.draws || poll.sportKey.endsWith('soccer') ? '–' + row.draws : '');
+      return '<tr' + (row.teamId === 'student' ? ' class="poll-inspection-home"' : '') + '><th scope="row">' + team(row.teamId) + '</th>' +
+        [row.rank, movement(row.movement), rank < 0 ? 'Unavailable' : rank + 1, row.points, row.firstPlaceVotes, record, percent(row.sos), percent(row.qow)]
+          .map(value => '<td>' + esc(value) + '</td>').join('') + '</tr>';
+    }).join('');
+    return '<section class="panel poll-inspection-edition"><h3>' + esc(label) + '</h3><div class="table-wrap" tabindex="0" role="region" aria-label="' +
+      esc('Official Coaches Poll ' + label) + '"><table class="admin-table"><thead><tr>' +
+      ['Team', 'Poll rank', 'Movement', 'Ballot rank', 'Points', '1st-place votes', 'Record', 'Schedule strength', 'Quality of wins']
+        .map(value => '<th scope="col">' + value + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      (edition.number > 1 ? '<details><summary>Ballot evidence for this edition</summary>' + evidence(edition.ballot) + '</details>' : '') + '</section>';
+  }).join('');
+  return '<section class="panel">' + heading + ballotPanel + '</section>' + (editionPanels ?
+    '<h2>Official Coaches Poll history</h2><p class="table-note">Newest first. Movement compares each team with its rank in the previous edition. The student’s team is highlighted.</p>' + editionPanels :
+    '<section class="panel"><h3>Official Coaches Poll</h3><p>No edition has been published.</p></section>');
 }
 function reportInspection(meeting, definition = meeting1) {
   const versions = ['confirmed', 'draft'].filter(key => meeting?.[key]);
@@ -329,7 +388,8 @@ function seasonInspection(league, savedSeason, performance = false) {
   const projected = { ...league, season };
   const banner = '<div class="inspection-banner">Saved season · Read only. Viewing results and comparisons never advances games or changes a decision.</div>';
   if (performance) return banner + seasonPresentation(renderSeasonAnalysis(projected, seasonView, { readOnly: true })) + playingTimeSnapshot(season.decision);
-  return banner + seasonPresentation(renderSeasonHome(projected) + renderSeasonResults(projected, seasonGameId));
+  const current = currentResults(projected);
+  return banner + seasonPresentation(renderSeasonHome(current) + renderSeasonResults(current, seasonGameId));
 }
 function seasonPresentation(content) { return '<div class="admin-season-view management-shell">' + content.replace(/<main\b/g, '<div').replaceAll('</main>', '</div>') + '</div>'; }
 function playingTimeSnapshot(decision) {
@@ -358,13 +418,14 @@ function studentPreview(record) {
   if (stage === "team-creation") return intro + '<section class="panel"><h2>Create your team</h2><dl class="detail-grid">' + [["Home city", draft.homeCity || "Not entered"], ["Nickname", draft.nickname || "Not entered"], ["Primary color", draft.primaryColor || "Not selected"], ["Secondary color", draft.secondaryColor || "Not selected"]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + esc(value) + '</dd></div>').join('') + '</dl><p class="table-note">Team setup is in progress. This preview does not create a team or save draft changes.</p></section>';
   if (!league) return intro + '<section class="panel"><h2>Your team</h2><p>The fictional league has not been initialized.</p><p class="table-note">Read-only inspection does not initialize a league or advance progress.</p></section>';
   const studentFeatures = featuresForProgress(league, record.features || {}, record.progression);
+  const current = studentFeatures.coachesPoll ? currentResults(league) : { ...league, poll: undefined };
   const recruitingFinished = league.complete === true && studentFeatures?.startingLineup === true;
   const pages = [
     ['overview', 'Team home'], ['roster', 'Roster'], ['team-stats', 'Team stats', 'teamStats'],
     ['recruiting', 'Recruiting', 'recruiting'], ['lineup', 'Starting lineup', 'startingLineup'],
     ['season', 'Results', 'currentSeason'], ['performance', 'Performance', 'performanceAnalysis'],
     ['press-row', 'Press Row', 'currentSeason'], ['playing-time', 'Playing-time decision', 'playingTime'],
-    ['board-report', 'Board Report', 'boardReports']
+    ['board-report', 'Board Report', 'boardReports'], ['coaches-poll', 'Coaches Poll', 'coachesPoll']
   ].filter(([key]) => !recruitingFinished || key !== 'recruiting');
   const canOpen = ([, , feature]) => !feature || (feature === 'recruiting' ? studentFeatures[feature] !== false : studentFeatures[feature] === true);
   const active = pages.find(([key]) => key === detailTab) || pages[0];
@@ -374,14 +435,15 @@ function studentPreview(record) {
   ).join('') + '</nav>';
   let content;
   if (locked) content = '<section class="panel"><h2>Unlocks later in the semester</h2><p>This section is currently locked.</p></section>';
-  else if (page === "press-row") content = seasonPresentation(renderPressRow(league, pressRowView));
+  else if (page === "press-row") content = seasonPresentation(renderPressRow(current, pressRowView));
+  else if (page === "coaches-poll") content = seasonPresentation(renderPoll(league, pollView, { readOnly: true }));
   else if (page === "board-report") content = reportInspection(league.boardReports?.meeting1);
   else if (page === "lineup") content = lineupProgress(league);
-  else if (page === "season") content = seasonPresentation(renderSeasonResults(league, seasonGameId));
+  else if (page === "season") content = seasonPresentation(renderSeasonResults(current, seasonGameId));
   else if (page === "performance" || page === "playing-time") content = seasonPresentation(renderSeasonAnalysis(league, seasonView, { assignment: page === "playing-time", readOnly: true }));
   else if (playerId && ["roster", "recruiting"].includes(page)) {
     const player = (page === "roster" ? league.roster : league.candidates).find(item => item.id === playerId);
-    content = player ? studentPlayer(player, league, studentFeatures, page === "recruiting") : unavailable("Player not found in this view.");
+    content = player ? studentPlayer(player, current, studentFeatures, page === "recruiting") : unavailable("Player not found in this view.");
   } else if (["roster", "recruiting", "team-stats"].includes(page)) {
     const board = page === "recruiting" ? "recruiting" : "roster", players = board === "roster" ? league.roster : league.candidates, state = previewBoards[board];
     const columns = [{ key: "number", label: "Number" }, { key: "name", label: "Player" }, { key: "position", label: "Position" }, { key: "age", label: "Age" }, ...league.config.rosterColumns, { key: "salary", label: board === "roster" ? "Salary" : "Signing cost" }];
@@ -396,12 +458,14 @@ function studentPreview(record) {
     const week1Done = league.complete === true, week2Done = record.progression?.completedWeeks?.week2 ?? (league.lineup?.confirmed === true);
     const week3Done = record.progression?.completedWeeks?.week3 ?? (league.season?.decision?.confirmed === true);
     const week4Done = record.progression?.completedWeeks?.week4 ?? !!league.boardReports?.meeting1?.confirmed;
+    const week5Done = record.progression?.completedWeeks?.week5 === true;
+    const week5Open = week1Done && week2Done && week3Done && week4Done && studentFeatures.coachesPoll === true;
     const week4Open = week1Done && week2Done && week3Done && studentFeatures.boardReports === true;
     const week3Open = week1Done && week2Done && studentFeatures.currentSeason === true;
     const week2Unlocked = record.progression?.unlockedWeeks?.week2 ?? record.weeks?.week2 ?? (record.features?.startingLineup === true);
     const unlockedWeeks = record.progression?.unlockedWeeks || record.weeks || { week2: week2Unlocked };
     const currentWeek = record.progression ? record.progression.currentWeek :
-      !week1Done ? 'week1' : !week2Done ? 'week2' : !week3Done ? 'week3' : !week4Done ? 'week4' : null;
+      !week1Done ? 'week1' : !week2Done ? 'week2' : !week3Done ? 'week3' : !week4Done ? 'week4' : !week5Done ? 'week5' : null;
     const currentNumber = Number(currentWeek?.replace('week', ''));
     const laterNumber = Object.entries(unlockedWeeks).filter(([key, open]) => open && Number(key.replace('week', '')) > currentNumber).map(([key]) => Number(key.replace('week', ''))).sort((a, b) => a - b)[0];
     const behind = currentNumber > 0 && laterNumber !== undefined;
@@ -412,8 +476,10 @@ function studentPreview(record) {
     else if (week1Done && week2Open && !week2Done) assignment = '<section class="panel preview-assignment" data-week-assignment="week2"><p class="table-note">Week 2 · Overrated?</p><h2>Choose your starters</h2><p>' + (league.lineup?.decisions?.length || 0) + ' of 3 starting decisions completed. Confirm and save the lineup to finish Week 2.</p>' + button('Manage starting lineup', 'data-detail-tab="lineup"') + '</section>';
     else if (week3Open && !week3Done) assignment = '<section class="panel preview-assignment" data-week-assignment="week3"><p class="table-note">Week 3 · Boom or Bust?</p><h2>Who Deserves More Playing Time?</h2><p>Compare a starter and a reserve across your opening five games, then confirm one playing-time decision.</p>' + button('Review playing time', 'data-detail-tab="playing-time"') + '</section>';
     else if (week4Open && !week4Done) assignment = '<section class="panel preview-assignment" data-week-assignment="week4"><p class="table-note">Week 4 · The Board Meeting</p><h2>Prepare Your Board Report</h2><p>Choose evidence for one signing, one starter comparison and your playing-time decision. Complete all three sections, then confirm your report to finish Week 4.</p>' + button('View Board Report', 'data-detail-tab="board-report"') + '</section>';
+    else if (week5Open && !week5Done) assignment = '<section class="panel preview-assignment" data-week-assignment="week5"><p class="table-note">Week 5 · Who’s Number One?</p><h2>If everybody played tomorrow, who would you pick to win?</h2><p>' +
+      (league.poll ? '' : 'The student plays games 6 and 7 by opening the poll. ') + 'Rank all five teams, choose one piece of evidence for your No. 1 and submit your ballot.</p>' + button('View Coaches Poll', 'data-detail-tab="coaches-poll"') + '</section>';
     else assignment = '<section class="panel" role="status"><h2>' + (behind ? 'Assignment waiting' : week1Done ? 'You’re up to date' : 'Your team is ready') + '</h2><p>' + (!week1Done && !week1Open && week2Open ? 'Ask your instructor to reopen Week 1 so you can finish recruiting.' : !behind && week1Done && week2Open && week2Done ? 'All currently available assignments are complete.' : 'Your next assignment will appear here when it opens.') + '</p></section>';
-    content = week3Open && league.season ? notice + seasonPresentation(renderSeasonHome(league, assignment)) : notice + assignment + '<section class="panel"><h2>Team overview</h2><dl class="detail-grid">' + [["Last season", last.wins + "–" + last.losses + (last.draws != null ? "–" + last.draws : "")], ["Roster", league.roster.length + " / " + league.totalSpots], ["Recruiting funds", money(league.budget, league.config.currency)], ["Existing annual payroll", money(league.payroll, league.config.currency)]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + esc(value) + '</dd></div>').join('') + '</dl>' + button('View your roster', 'data-detail-tab="roster"') + '</section>';
+    content = week3Open && league.season ? notice + seasonPresentation(renderSeasonHome(current, assignment)) : notice + assignment + '<section class="panel"><h2>Team overview</h2><dl class="detail-grid">' + [["Last season", last.wins + "–" + last.losses + (last.draws != null ? "–" + last.draws : "")], ["Roster", league.roster.length + " / " + league.totalSpots], ["Recruiting funds", money(league.budget, league.config.currency)], ["Existing annual payroll", money(league.payroll, league.config.currency)]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + esc(value) + '</dd></div>').join('') + '</dl>' + button('View your roster', 'data-detail-tab="roster"') + '</section>';
   }
   return intro + tabs + content + footer;
 }
@@ -476,7 +542,7 @@ function applySectionData(next, data) {
   else if (next === "activity") { activity = data.activity || []; activityCursor = data.nextCursor; activityMeta = data; }
   else if (next === "controls") { controls = data.controls; accounts = data.accounts; }
   else if (next === "backups") backups = data.backups;
-  else if (next === "account") { clearWeekResetReview(); detail = data; rememberResult({ accounts: [data.account] }); }
+  else if (next === "account") { clearWeekResetReview(); pollView = {}; detail = data; rememberResult({ accounts: [data.account] }); }
 }
 async function fetchAllAccounts() {
   const all = []; let cursor = null, version;
@@ -626,17 +692,22 @@ function bind() {
     const reports = preview ? detail?.record?.league?.boardReports : detail?.progress?.boardReports;
     bindReportInspection(report, reports?.meeting1);
   }
-  if (detail?.progress?.season || detail?.record?.league?.season) {
+  const shownLeague = preview ? detail?.record?.league : detail && inspectionLeague(detail);
+  if (preview && detailTab === 'coaches-poll' && shownLeague?.poll && detail.record.features?.coachesPoll) {
+    mediaCleanup = bindPoll(root, pollView, () => render());
+  }
+  if (shownLeague?.season) {
     const broadcastCleanup = bindSportsCentral(root, {
       onStory: id => { pressRowView.filter = 'for-you'; pressRowView.storyId = id; detailTab = 'press-row'; playerId = null; render(); },
-      onGame: id => { if ((detail.progress?.season || detail.record?.league?.season)?.games.some(game => game.id === id)) { seasonGameId = id; detailTab = 'season'; playerId = null; render(); } }
+      onGame: id => { if (currentResults(shownLeague).season?.games.some(game => game.id === id)) { seasonGameId = id; detailTab = 'season'; playerId = null; render(); } }
     });
     const feedCleanup = bindPressRow(root, pressRowView, () => render());
-    mediaCleanup = () => { broadcastCleanup?.(); feedCleanup?.(); };
+    const pollCleanup = mediaCleanup;
+    mediaCleanup = () => { broadcastCleanup?.(); feedCleanup?.(); pollCleanup?.(); };
     bindSeasonEvents(root, seasonView, () => render());
     for (const element of root.querySelectorAll('[data-season-game]')) element.addEventListener('click', () => { seasonGameId = element.dataset.seasonGame; detailTab = 'season'; playerId = null; render(); });
     for (const element of root.querySelectorAll('[data-season-player]')) element.addEventListener('click', () => { detailTab = 'roster'; playerId = element.dataset.seasonPlayer; previewPlayerTab = 'game-log'; render(); });
-    for (const element of root.querySelectorAll('[data-route]')) element.addEventListener('click', () => { detailTab = { 'season-analysis': 'performance', 'playing-time': preview ? 'playing-time' : 'performance', 'season-results': 'season', 'press-row': 'press-row', roster: 'roster', home: 'overview' }[element.dataset.route] || 'overview'; playerId = null; render(); });
+    for (const element of root.querySelectorAll('[data-route]')) element.addEventListener('click', () => { detailTab = { 'season-analysis': 'performance', 'playing-time': preview ? 'playing-time' : 'performance', 'season-results': 'season', 'press-row': 'press-row', 'coaches-poll': 'coaches-poll', roster: 'roster', home: 'overview' }[element.dataset.route] || 'overview'; playerId = null; render(); });
   }
   root.querySelector(".mobile-nav-toggle")?.addEventListener("click", event => { const open = root.querySelector(".admin-sidebar").classList.toggle("is-open"); event.currentTarget.setAttribute("aria-expanded", String(open)); });
   for (const element of root.querySelectorAll("[data-nav]")) element.addEventListener("click", () => navigate(element.dataset.nav));
@@ -666,7 +737,7 @@ function bind() {
     for (const board of Object.values(previewBoards)) Object.assign(board, { position: "", sortKey: null, direction: "asc" });
     void loadSection("account").catch(readFailure);
   });
-  root.querySelector("[data-preview]")?.addEventListener("click", () => { clearWeekResetReview(); preview = !preview; detailTab = "overview"; playerId = null; render(); });
+  root.querySelector("[data-preview]")?.addEventListener("click", () => { clearWeekResetReview(); pollView = {}; preview = !preview; detailTab = "overview"; playerId = null; render(); });
   for (const element of root.querySelectorAll("[data-detail-tab]")) element.addEventListener("click", () => { detailTab = element.dataset.detailTab; playerId = null; render(); });
   for (const element of root.querySelectorAll("[data-player]")) element.addEventListener("click", () => { playerId = element.dataset.player; previewPlayerTab = detailTab === "recruiting" ? "scouting" : "overview"; previewQuestion = ""; render(); });
   for (const element of root.querySelectorAll("[data-preview-player-tab]")) element.addEventListener("click", () => { previewPlayerTab = element.dataset.previewPlayerTab; render(); });

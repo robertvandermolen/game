@@ -104,7 +104,7 @@ and prevent duplicate submissions. Clear the indicator on success or failure
 and keep recovery controls usable. Never indicate completion before the
 server confirms a save. Immediate local navigation needs no artificial delay.
 
-## Weekly course progression (Weeks 1–4)
+## Weekly course progression (Weeks 1–5)
 
 Team creation and customization, sport selection, login, team home and the basic
 roster are always available. Week 1 governs recruiting, reports, interviews,
@@ -113,7 +113,7 @@ governs rates, enhanced comparisons and starting lineup decisions. Instructor
 unlocks remain independently configurable; student availability requires all
 earlier weeks to be complete. Week 3 governs the opening five games, current-season
 news, performance variability and playing-time decisions. Week 3 defaults locked.
-Week 4 controls Board Meeting 1 and defaults locked. Weeks 5–16 remain locked until their mechanics are implemented. Class defaults and league
+Week 4 controls Board Meeting 1 and defaults locked. Week 5 controls the ASPN Coaches Poll and defaults locked. Weeks 6–16 remain locked until their mechanics are implemented. Class defaults and league
 overrides must preserve legacy permissions. Locking never removes progress or
 invalidates saved choices. Enforce access in backend projections and mutations,
 not merely through navigation.
@@ -176,7 +176,7 @@ Sequential access applies to all present and future course features. Register
 each implemented week’s feature membership in `SportsStorage.weekRules` and
 its authoritative completion fact in `LeagueCore.completion`. Week 1 completes with a full recruited roster; Week 2
 completes with saved lineup confirmation; Week 3 completes with a saved, confirmed
-playing-time decision. Week 4 completes when Board Meeting 1 has a saved confirmation. Later weeks require every earlier
+playing-time decision. Week 4 completes when Board Meeting 1 has a saved confirmation. Week 5 completes with the first confirmed ballot and its evidence. Later weeks require every earlier
 completion, even if the instructor opens several weeks ahead. Unimplemented
 weeks and unregistered future features fail closed. Enforce this in projections
 and saves, and hide unavailable student tools and navigation. Preserve class
@@ -223,7 +223,7 @@ direction. Historical frequency is not a guaranteed future probability.
 One Week 3 coaching decision saves a persistent draft or confirmation with
 server-derived player histories, roles, statistic and comparison snapshots.
 Confirmed usage adjustments affect future games through sport adapters, never
-past results; Game 6 remains unsimulated. Do not require purchases, recruiting,
+past results; Game 6 remains unsimulated until the Week 5 student entry checkpoint. Do not require purchases, recruiting,
 written explanations, manual calculations or a revised Week 2 lineup. Preserve
 confirmed choices during relocking and backend schema upgrades. Instructor
 season and assignment inspection is strictly read-only, including locked saves.
@@ -243,7 +243,7 @@ preserve earlier work, team identity, sport, the access code, account status,
 private league seed, generator version, portraits, unlock settings and unrelated
 private fields. Week 1 restores recruiting choices and its original budget;
 Week 2 clears lineup decisions and dependent season records; Week 3 clears its
-season games, news and coaching decisions. Week 4 clears the draft and confirmed report, including its archive. A subsequent eligible student visit
+season games, news and coaching decisions. Week 4 clears the draft and confirmed report, including its archive. Week 5 clears the extension segments, ballots and poll history. A subsequent eligible student visit
 uses the retained seed and lineup, so an unchanged setup reproduces the same
 opening results. This explicit instructor action is an exception to permanent
 season retention, never an effect of reading, relocking or changing a lineup.
@@ -295,8 +295,7 @@ with already-simulated leagues.
 ## Week 4 — The Board Meeting
 
 Board Meeting 1 requires its own unlock and all three previous completions.
-It does not advance the season. Only the report may show bounded historical
-extracts of earlier work when a completed week is subsequently relocked.
+It does not advance the season. The report may show bounded historical extracts of earlier work when a completed week is subsequently relocked.
 Keep those extracts separate from the interactive tools and full projections.
 Report choices are student-selected. Never generate arguments or recommendations.
 Revisions leave the last confirmed edition in place until reconfirmation.
@@ -308,3 +307,23 @@ browser-generated PDF. Never store PDFs, session data or private record fields
 in a report. No student identity, assessment text or grade belongs in it.
 Register future meetings separately when implemented and preserve existing
 formats. Add bounded storage before expanding beyond the current cell limit.
+
+
+## Week 5 — Who’s Number One?
+
+Require the Week 5 unlock and all four previous completion facts. Only an
+eligible student entering Coaches Poll can start games 6 and 7. Apply the
+confirmed Week 3 adjustment. Preserve the opening five observations and
+Board Meeting 1. Keep the optional night off separate from completion.
+
+Rank every team once and require server-derived evidence for the first team
+to publish. Never prefill votes or expose coach formulas. Keep each edition,
+its ballot, evidence and voting totals. Later polling never reopens Week 5.
+Use recorded games for standings, pooled schedule and win quality
+calculations, head-to-head comparisons and media. Never force movement.
+Keep poll access independent of earlier relocks while withholding detailed
+game logs and media when currentSeason is locked.
+
+Keep additional season and poll history in bounded versioned segments under
+the shared transaction journal. Preserve legacy rows, private columns and
+complete backup and reset behavior. See docs/week5-architecture.md.

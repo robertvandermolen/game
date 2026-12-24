@@ -14,7 +14,7 @@ function fixture(featuresForProgress) {
   const record = { stage: 'team-home', sport: 'mens-basketball', organization: { homeCity: 'Fixture', nickname: 'Foxes', logoId: 'foxes' }, features: { recruiting: true, startingLineup: true, statisticalRates: true, currentSeason: true, performanceAnalysis: true, playingTime: true, gameLog: true }, weeks: { week1: true, week2: true, week3: true },
     league: { sportKey: 'mens-basketball', sportLabel: "Men's Basketball", complete: true, roster: [], candidates: [], shortlistIds: [], openings: [], totalSpots: 12, budget: 1, payroll: 1, lastSeasonRecord: { wins: 10, losses: 10 }, config: { currency: 'USD' }, lineup: { confirmed: true }, season: fakeSeason } };
   const render = name => (...args) => { renderCalls.push({ name, args }); return '<section>' + name + ' PRIVATE-SEASON-NEWS</section>'; };
-  const context = vm.createContext({ featuresForProgress, document: { getElementById: () => ({}) }, SPORT_IDS: ['mens-basketball'], sportLabel: value => value,
+  const context = vm.createContext({ currentLeague: league => league, featuresForProgress, document: { getElementById: () => ({}) }, SPORT_IDS: ['mens-basketball'], sportLabel: value => value,
     createAssetLoader: () => () => {}, ADMIN_URL: 'https://robertvandermolen.github.io/game/admin/', esc: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'),
     localDate: value => value || 'Not recorded', money: value => String(value), renderSeasonHome: render('seasonHome'), renderSeasonResults: render('seasonResults'), renderSeasonAnalysis: render('seasonAnalysis'), renderPlayerSeason: render('playerSeason'),
     fixtureRecord: record, fakeSeason, renderCalls, calls, meeting1: { title: 'Board Meeting 1' } });
@@ -27,11 +27,11 @@ test('instructor weekly controls include locked-by-default Week 3 with future we
   const f = fixture(featuresForProgress), html = f.context.weekControls();
   assert.match(html, /Week 3 · Boom or Bust\?/);
   assert.match(html, /data-global-week="week3"/);
-  assert.match(html, /Weeks 5–16 remain locked/);
+  assert.match(html, /Weeks 6–16 remain locked/);
   assert.match(html, /data-global-week="week4"/);
   assert.match(html, /Week 4 · The Board Meeting/);
   assert.match(html, /aria-label="Unlock Week 4/);
-  assert.doesNotMatch(html, /data-global-week="week5"/);
+  assert.match(html, /data-global-week="week5"/); assert.doesNotMatch(html, /data-global-week="week6"/);
   assert.deepEqual(f.calls, []);
 });
 

@@ -53,8 +53,14 @@ function instructorInfrastructure_(dependencies, initialProperties) {
       var last = text.charCodeAt(end - 1);
       // Keep a Unicode surrogate pair together when Sheets stores each chunk.
       if (end < text.length && last >= 0xd800 && last <= 0xdbff) end--;
+      // Keep a leading '=' away from the start of a Sheets text cell.
+      while (end > offset && text.charAt(end) === '=') end--;
+      if (end === offset) throw new Error('Private storage chunk is invalid.');
+      last = text.charCodeAt(end - 1);
+      if (end < text.length && last >= 0xd800 && last <= 0xdbff) end--;
       chunks.push(text.slice(offset, end)); offset = end;
     }
+    if (chunks.length > 5000) SportsStorage.fail('CAPACITY', 'The private storage limit has been reached.', false);
     var cells = [['private-json-v1', JSON.stringify({ chunks: chunks.length, hash: hashToken_(text) })]];
     chunks.forEach(function (chunk, index) { cells.push([String(index), chunk]); });
     var count = Math.max(cells.length, target.getLastRow());
@@ -77,13 +83,18 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     var extras = Object.create(null);
     old.forEach(function (cells, index) {
       extras[cells[0]] = cells.map(function (cell, column) { return formulas[index][column] || cell; }).slice(4);
+      var manifest = gameManifest_(cells[3]);
+      if (manifest) extras[cells[0]].fill('', manifest.start - 4, manifest.start - 4 + manifest.count);
     });
-    return { width: width, headers: target.getRange(1, 1, 1, width).getValues()[0], previousCount: oldCount, values: rows.map(function (row) {
-      var cells = [row.gameId, row.codeHash, row.enabled, JSON.stringify(row.state)];
-      var tail = extras[row.gameId] || [];
-      while (tail.length < width - 4) tail.push('');
-      return cells.concat(tail);
-    }) };
+    var headers = target.getRange(1, 1, 1, width).getValues()[0], reserved = width;
+    while (reserved > 4 && headers[reserved - 1] === '') reserved--;
+    var values = rows.map(function (row) {
+      var cells = gameCells_(row, extras[row.gameId], reserved);
+      width = Math.max(width, cells.length);
+      return cells;
+    });
+    [headers].concat(values).forEach(function (cells) { while (cells.length < width) cells.push(''); });
+    return { width: width, headers: headers, previousCount: oldCount, values: values };
   }
   function applyPlan(plan) {
     if (!plan || plan.complete === true) return;
@@ -98,6 +109,8 @@ function instructorInfrastructure_(dependencies, initialProperties) {
       while (values.length < count) values.push(Array(plan.image.width).fill(''));
       var maxRows = target.getMaxRows();
       if (maxRows < count + 1) target.insertRowsAfter(maxRows, count + 1 - maxRows);
+      var maxColumns = target.getMaxColumns();
+      if (maxColumns < plan.image.width) target.insertColumnsAfter(maxColumns, plan.image.width - maxColumns);
       // Invalidate before writing: a partial Sheets failure must not leave a
       // repository snapshot available to a later read in this execution.
       if (repository.invalidate) repository.invalidate();
@@ -111,7 +124,7 @@ function instructorInfrastructure_(dependencies, initialProperties) {
       var verified = repository.readAll();
       if (verified.length !== plan.image.values.length || verified.some(function (row, index) {
         var cells = plan.image.values[index];
-        return row.gameId !== cells[0] || row.codeHash !== cells[1] || row.enabled !== cells[2] || JSON.stringify(row.state) !== cells[3];
+        return row.gameId !== cells[0] || row.codeHash !== cells[1] || row.enabled !== cells[2] || JSON.stringify(row.state) !== JSON.stringify(readGameState_(cells));
       })) throw new Error('Instructor transaction verification failed.');
     }
     if (JSON.stringify(readJson('_InstructorState')) !== JSON.stringify(plan.nextMeta)) throw new Error('Instructor metadata verification failed.');

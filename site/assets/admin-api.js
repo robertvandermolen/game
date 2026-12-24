@@ -1,4 +1,4 @@
-import { createApi, ApiError } from "./api.js?v=20261223-board";
+import { createApi, ApiError, validatePoll } from "./api.js?v=20261224-poll";
 
 export const ADMIN_URL = "https://robertvandermolen.github.io/game/admin/";
 export const ADMIN_TIME_ZONE = "America/Indiana/Indianapolis";
@@ -42,10 +42,11 @@ export function activityRequest(filters) {
   if (result.to) result.to = new Date(midnight(result.to, true) - 1).toISOString();
   return result;
 }
-export function filteredAccounts(accounts, { search = "", status = "", sport = "", batchId = "", boardReport = "", sortKey = "gameId", direction = "asc" } = {}) {
+export function filteredAccounts(accounts, { search = "", status = "", sport = "", batchId = "", boardReport = "", poll = "", sortKey = "gameId", direction = "asc" } = {}) {
   const needle = search.trim().toLocaleLowerCase("en-US");
   const collator = new Intl.Collator("en-US", { numeric: true, sensitivity: "base" });
   return accounts.filter(account => (!status || account.status === status) && (!sport || account.sport === sport) && (!batchId || account.batchId === batchId) &&
+    (!poll || (poll === "confirmed" ? account.pollConfirmed : poll === "draft" ? account.pollDraft : !account.pollConfirmed)) &&
     (!boardReport || (boardReport === "confirmed" ? account.boardReportConfirmed : boardReport === "draft" ? account.boardReportDraft : !account.boardReportConfirmed)) &&
     (!needle || [account.gameId, account.teamName, account.sport, account.batchId].some(value => String(value || "").toLocaleLowerCase("en-US").includes(needle))))
     .map((account, index) => ({ account, index })).sort((a, b) => {
@@ -91,7 +92,18 @@ export function createAdminSession(endpoint, { transport = createApi(endpoint), 
       if (WRITES.has(action) && pending) throw new ApiError("PENDING", "Retry the unconfirmed operation before making another change.");
       const request = transport.makeRequest(action, { ...structuredClone(fields), sessionToken });
       if (WRITES.has(action)) { pending = request; return sendPending(); }
-      try { return await transport.send(request); }
+      try {
+        const result = await transport.send(request);
+        if (action === "admin.accounts.detail") {
+          const league = result.record?.league;
+          const progress = result.progress;
+          // Validate these independently. A relocked student's record must
+          // never inherit the instructor's poll, games or news.
+          if (league?.poll) league.poll = validatePoll(league.poll, league.sportKey, league.season);
+          if (progress?.poll) progress.poll = validatePoll(progress.poll, league?.sportKey, progress.season);
+        }
+        return result;
+      }
       catch (error) { if (["AUTH", "AUTH_EXPIRED", "SESSION_EXPIRED", "FORBIDDEN"].includes(error.code)) clear(); throw error; }
     }); },
     retry() { return exclusive(async () => { if (!live()) { clear(); throw new ApiError("SESSION_EXPIRED", "Sign in again to inspect the saved outcome."); } if (!pending) throw new ApiError("PENDING", "There is no unconfirmed operation."); return sendPending(); }); },

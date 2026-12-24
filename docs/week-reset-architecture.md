@@ -9,7 +9,9 @@ shared lock, revisions, verified backups and redo journal remain in use.
 Cascades run newest to oldest and validate the final consistent state. Week 1
 clears recruiting choices and activity, restores the computed budget, and marks
 earlier cleared history unavailable. Week 2 clears lineup decisions and snapshots.
-Week 3 clears season games, news, statistics and coaching adjustments. Earlier
+Week 3 clears season games, news, statistics and coaching adjustments. Week 4 clears
+Board Meeting 1 and all its selections. Week 5 clears subsequent game
+segments, ballots and editions, restoring the five-game state. Earlier
 work, original players, generator versions, portraits, league identity and seed,
 team identity, access code, account status and unrelated private fields survive.
 Recreated games use the retained seed and lineup; an unchanged setup reproduces

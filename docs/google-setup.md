@@ -189,8 +189,9 @@ lost updates.
 
 ## Updating and revoking access
 
-The existing deployment stores all six modules concatenated in `Code.gs`:
-`League`, `Core`, `Admin`, `Auth`, `InstructorAdapter`, then `Code`. The repository
+The existing deployment combines all modules in `Code.gs`. The order is
+`League`, `Week2`, `News`, `Season`, `Board`, `Poll`, `WeekReset`, `Core`,
+`Admin`, `Auth`, `InstructorAdapter`, then `Code`. The repository
 keeps them separate for testing and maintenance. Replace the whole combined file
 with the current source-only private bundle; preserve the current manifest,
 Script Properties, project and deployment URL. Do not omit the instructor modules

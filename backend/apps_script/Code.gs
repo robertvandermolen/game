@@ -2,6 +2,61 @@
 var STORAGE_HEADERS_ = ['game_id', 'access_code_hash', 'enabled', 'state_json'];
 var STORAGE_SHEET_NAME_ = 'Games';
 
+var GAME_SEGMENT_SIZE_ = 40000;
+var GAME_MAX_SEGMENTS_ = 12;
+
+// Large histories stay in their own Games row. Column D holds either the
+// original JSON or a versioned index into the same journaled row image.
+// Offsets are zero-based and skip private extra columns, including formulas.
+function gameManifest_(value) {
+  if (typeof value !== 'string' || value.indexOf('{"format":"sm400-segments-') !== 0) return null;
+  var manifest = JSON.parse(value);
+  if (manifest.format !== 'sm400-segments-v1' ||
+      !Number.isSafeInteger(manifest.start) || manifest.start < 4 || manifest.start > 18000 ||
+      !Number.isSafeInteger(manifest.count) || manifest.count < 1 || manifest.count > GAME_MAX_SEGMENTS_ ||
+      !Number.isSafeInteger(manifest.length) || manifest.length < 1 || manifest.length > GAME_SEGMENT_SIZE_ * GAME_MAX_SEGMENTS_)
+    throw new Error('Invalid game segment manifest.');
+  return manifest;
+}
+
+function readGameState_(cells) {
+  var manifest = gameManifest_(cells[3]);
+  if (!manifest) return JSON.parse(cells[3]);
+  var parts = cells.slice(manifest.start, manifest.start + manifest.count);
+  var value = parts.map(function (part, i) {
+    var prefix = 'sm400:' + i + ':';
+    if (typeof part !== 'string' || part.indexOf(prefix) !== 0 || part.length > GAME_SEGMENT_SIZE_ + prefix.length)
+      throw new Error('Invalid game segment order.');
+    return part.slice(prefix.length);
+  }).join('');
+  if (parts.length !== manifest.count || value.length !== manifest.length || hashToken_(cells[0] + '|' + value) !== manifest.hash)
+    throw new Error('Incomplete game history.');
+  return JSON.parse(value);
+}
+
+function gameCells_(row, extras, reservedWidth) {
+  var value = JSON.stringify(row.state);
+  var cells = [row.gameId, row.codeHash, row.enabled, value].concat(extras || []);
+  if (value.length <= 49000 && !(row.state.league && row.state.league.poll)) return cells;
+  var start = cells.length;
+  while (start > 4 && cells[start - 1] === '') start--;
+  start = Math.max(start, reservedWidth || 4);
+  while (cells.length < start) cells.push('');
+  var count = 0;
+  for (var offset = 0; offset < value.length; count++) {
+    if (count >= GAME_MAX_SEGMENTS_) SportsStorage.fail('CAPACITY', 'This season has reached its storage limit. Your progress is unchanged.', false);
+    var end = Math.min(offset + GAME_SEGMENT_SIZE_, value.length);
+    var last = value.charCodeAt(end - 1);
+    if (end < value.length && last >= 0xd800 && last <= 0xdbff) end--;
+    // Never let a segment beginning with "=" become a Sheets formula.
+    cells[start + count] = 'sm400:' + count + ':' + value.slice(offset, end);
+    offset = end;
+  }
+  cells[3] = JSON.stringify({ format: 'sm400-segments-v1', start: start, count: count, length: value.length,
+    hash: hashToken_(row.gameId + '|' + value) });
+  return cells;
+}
+
 function jsonOutput_(value) {
   return ContentService.createTextOutput(JSON.stringify(value))
     .setMimeType(ContentService.MimeType.JSON);
@@ -40,6 +95,7 @@ function sheetRepository_(spreadsheetId, lock) {
     return memoReady;
   }
   return {
+    maxStateLength: (GAME_SEGMENT_SIZE_ - 1) * GAME_MAX_SEGMENTS_,
     isReady: function () { return hasHeaders(sheet()); },
     readAll: function () {
       var target = sheet();
@@ -48,14 +104,20 @@ function sheetRepository_(spreadsheetId, lock) {
       var count = lastRow(target) - 1;
       if (count < 1) return [];
       if (count > 999) throw new Error('Storage exceeds the account capacity.');
-      memoRows = target.getRange(2, 1, count, STORAGE_HEADERS_.length).getValues()
-        .map(function (cells, index) {
+      var values = target.getRange(2, 1, count, STORAGE_HEADERS_.length).getValues();
+      var width = 4;
+      values.forEach(function (cells) {
+        var manifest = gameManifest_(cells[3]);
+        if (manifest) width = Math.max(width, manifest.start + manifest.count);
+      });
+      var tails = width > 4 ? target.getRange(2, 5, count, width - 4).getValues() : null;
+      memoRows = values.map(function (cells, index) {
           return {
             rowIndex: index + 2,
             gameId: cells[0],
             codeHash: cells[1],
             enabled: cells[2],
-            state: JSON.parse(cells[3])
+            state: readGameState_(tails ? cells.concat(tails[index]) : cells)
           };
         });
       return JSON.parse(JSON.stringify(memoRows));
@@ -72,7 +134,10 @@ function sheetRepository_(spreadsheetId, lock) {
     getBook: book,
     invalidate: invalidate,
     writeState: function (row, state) {
-      // State, version, timestamp and idempotency receipts change in one cell write.
+      // Only the legacy, non-journal adapter uses this path.
+      if (row.state.league && row.state.league.poll || JSON.stringify(row.state).length > 49000 ||
+          state.league && state.league.poll || JSON.stringify(state).length > 49000)
+        throw new Error('Segmented saves require the transaction journal.');
       invalidate();
       sheet().getRange(row.rowIndex, 4, 1, 1).setValues([[JSON.stringify(state)]]);
     }
@@ -264,6 +329,8 @@ function backupAndMigrateRecruiting() {
       return JSON.stringify(row.state) !== JSON.stringify(migrated[index]);
     }).length;
     if (rows.length && changed) {
+      if (migrated.some(function (state) { return state.league && state.league.poll || JSON.stringify(state).length > 49000; }))
+        throw new Error('The legacy migration cannot rewrite segmented histories. The original data is unchanged.');
       repository.invalidate();
       sheet.getRange(2, 4, rows.length, 1).setValues(migrated.map(function (state) {
         return [JSON.stringify(state)];

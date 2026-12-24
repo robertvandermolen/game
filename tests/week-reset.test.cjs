@@ -41,26 +41,26 @@ function fixture(sport='mens-basketball', version=2) {
 test('each implemented week exposes reset metadata; unimplemented and unregistered future resets fail closed', () => {
   const rules = Storage.weekRules(), catalog = Reset.catalog(rules);
   assert.equal(catalog.length,16);
-  assert.deepEqual(catalog.filter(w => w.resettable).map(w => w.key),['week1','week2','week3','week4']);
-  assert.ok(catalog.slice(4).every(w => !w.resettable && !w.implemented));
-  const future = clone(rules); future[4].implemented = true;
+  assert.deepEqual(catalog.filter(w => w.resettable).map(w => w.key),['week1','week2','week3','week4','week5']);
+  assert.ok(catalog.slice(5).every(w => !w.resettable && !w.implemented));
+  const future = clone(rules); future[5].implemented = true;
   const futureCatalog = Reset.catalog(future);
-  assert.ok(futureCatalog.slice(0,5).every(w => !w.resettable));
-  assert.match(futureCatalog[0].unavailableReason,/Week 5/);
+  assert.ok(futureCatalog.slice(0,6).every(w => !w.resettable));
+  assert.match(futureCatalog[0].unavailableReason,/Week 6/);
   const f = fixture(), before = clone(f.league);
-  for (const week of ['week1','week2','week3','week4','week5']) assert.throws(() => Reset.resetFrom(f.league,f.org,week,future),e => e.code === 'VALIDATION');
-  for (const week of ['week0','week5','week16','week17','Week 2',null]) assert.throws(() => Reset.resetFrom(f.league,f.org,week),e => e.code === 'VALIDATION');
+  for (const week of ['week1','week2','week3','week4','week5','week6']) assert.throws(() => Reset.resetFrom(f.league,f.org,week,future),e => e.code === 'VALIDATION');
+  for (const week of ['week0','week6','week16','week17','Week 2',null]) assert.throws(() => Reset.resetFrom(f.league,f.org,week),e => e.code === 'VALIDATION');
   assert.deepEqual(f.league,before); assert.deepEqual(rules,Storage.weekRules());
 });
 
 for (const sport of sports) test(`${sport}: reset selected week and later progress while retaining earlier records and league identity`, () => {
   const f = fixture(sport), before = clone(f.league);
   const plan = Reset.plan(f.league,f.org,'week2');
-  assert.deepEqual(plan.affectedWeeks,['week2','week3','week4']); assert.deepEqual(plan.laterProgressWeeks,['week3']); assert.ok(plan.changed);
+  assert.deepEqual(plan.affectedWeeks,['week2','week3','week4','week5']); assert.deepEqual(plan.laterProgressWeeks,['week3']); assert.ok(plan.changed);
   assert.deepEqual(f.league,before,'planning and projection must be read-only');
   const week3 = Reset.resetFrom(f.league,f.org,'week3');
   const expected3 = clone(before); delete expected3.season;
-  assert.deepEqual(week3.league,expected3); assert.deepEqual(League.completion(week3.league),{week1:true,week2:true,week3:false,week4:false});
+  assert.deepEqual(week3.league,expected3); assert.deepEqual(League.completion(week3.league),{week1:true,week2:true,week3:false,week4:false,week5:false});
   assert.equal(week3.plan.preservesOpeningGames,false); assert.deepEqual(week3.plan.laterProgressWeeks,[]);
   const replayed = League.apply(week3.league,f.org,{type:'seasonAdvance',recordedAt:at});
   const projected = League.seasonRules().project(replayed.season,League.project(replayed,f.org));
@@ -69,14 +69,14 @@ for (const sport of sports) test(`${sport}: reset selected week and later progre
   assert.deepEqual(projected.news,original.news); assert.equal(projected.decision,null);
   const week2 = Reset.resetFrom(f.league,f.org,'week2');
   const expected2 = clone(before); delete expected2.week2; delete expected2.season;
-  assert.deepEqual(week2.league,expected2); assert.deepEqual(League.completion(week2.league),{week1:true,week2:false,week3:false,week4:false});
+  assert.deepEqual(week2.league,expected2); assert.deepEqual(League.completion(week2.league),{week1:true,week2:false,week3:false,week4:false,week5:false});
   assert.equal(League.project(week2.league,f.org).complete,true);
   assert.throws(() => League.apply(week2.league,f.org,{type:'seasonAdvance',recordedAt:at}),e => e.code === 'VALIDATION');
   const week1 = Reset.resetFrom(f.league,f.org,'week1');
   assert.deepEqual(week1.league.signedIds,[]); assert.deepEqual(week1.league.shortlistIds,[]); assert.deepEqual(week1.league.recruitingEvents,[]);
   assert.equal(week1.league.recruitingHistoryComplete,false,'cleared earlier interview activity must not be fabricated as complete history');
   assert.ok(!Object.hasOwn(week1.league,'week2') && !Object.hasOwn(week1.league,'season'));
-  assert.deepEqual(League.completion(week1.league),{week1:false,week2:false,week3:false,week4:false});
+  assert.deepEqual(League.completion(week1.league),{week1:false,week2:false,week3:false,week4:false,week5:false});
   const restarted = League.project(week1.league,f.org);
   assert.deepEqual(restarted.roster,f.initial.roster); assert.equal(restarted.budget,f.initial.startingBudget);
   assert.deepEqual(restarted.recruitingHistory.map(x => x.player),f.initial.recruitingHistory.map(x => x.player));
@@ -110,7 +110,7 @@ for (const sport of sports) test(`${sport}: Week 4 resets preserve the opening f
   const week4 = Reset.resetFrom(revision, org, 'week4');
   assert.equal(week4.plan.changed, true);
   assert.equal(week4.plan.preservesOpeningGames, true);
-  assert.deepEqual(week4.plan.affectedWeeks, ['week4']);
+  assert.deepEqual(week4.plan.affectedWeeks, ['week4','week5']);
   assert.deepEqual(week4.league, league);
   assert.equal(League.completion(week4.league).week4, false);
   assert.equal(Reset.plan(week4.league, org, 'week4').changed, false);

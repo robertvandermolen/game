@@ -527,6 +527,11 @@ var LeagueCore = (function () {
       seasonRules().validate(state.season, { sportKey: state.sportKey, roster: seasonRoster, opponents: generated.opponents, lineup: state.week2 || null });
     }
     if (state.boardReports !== undefined) boardRules().validate(state.boardReports);
+    if (state.poll !== undefined) {
+      if (!state.season) fail('VALIDATION', 'The Coaches Poll needs a recorded opening season.');
+      pollRules().validate(state.poll, { sportKey: state.sportKey, season: state.season, roster: seasonRoster,
+        opponents: generated.opponents, lineup: state.week2 || null });
+    }
     return copy(state);
   }
   function create(options) {
@@ -583,6 +588,19 @@ var LeagueCore = (function () {
   }
   function apply(state, organization, action) {
     validate(state, organization);
+    if (object(action) && (action.type === 'pollAdvance' || action.type === 'ballot')) {
+      var previous = completion(state);
+      if (!previous.week1 || !previous.week2 || !previous.week3 || !previous.week4)
+        fail('VALIDATION', 'Confirm your first Board Report and complete Weeks 1–3 before entering the Coaches Poll.');
+      var advance = action.type === 'pollAdvance';
+      var fields = advance ? ['type', 'checkpoint', 'recordedAt'] : ['type', 'order', 'evidenceId', 'confirm', 'recordedAt'];
+      if (Object.keys(action).some(function (key) { return fields.indexOf(key) < 0; })) fail('VALIDATION', 'Choose a supported poll action.');
+      var pollNext = copy(state), world = project(state, organization);
+      world.season = state.season;
+      pollNext.poll = advance ? pollRules().advance(world, state.poll || null, action.checkpoint) :
+        pollRules().save(world, state.poll || null, action.order, action.evidenceId, action.confirm);
+      return validate(pollNext, organization);
+    }
     if (object(action) && action.type === 'boardReport') {
       var facts = completion(state);
       if (!facts.week1 || !facts.week2 || !facts.week3) fail('VALIDATION', 'Complete the first three weeks before preparing a board report.');
@@ -651,7 +669,19 @@ var LeagueCore = (function () {
     return { week1: state.signedIds.length === configFor(state).needs.length,
       week2: !!(state.week2 && state.week2.confirmed === true),
       week3: !!(state.season && state.season.decision && state.season.decision.confirmed === true),
-      week4: !!(state.boardReports && state.boardReports.meeting1 && state.boardReports.meeting1.confirmed) };
+      week4: !!(state.boardReports && state.boardReports.meeting1 && state.boardReports.meeting1.confirmed),
+      week5: !!state.poll && pollRules().complete(state.poll) };
+  }
+
+  function pollRules() {
+    if (typeof PollCore !== 'undefined') return PollCore;
+    if (typeof require === 'function') return require('./Poll.gs');
+    fail('VALIDATION', 'Coaches Poll rules are unavailable.');
+  }
+
+  function projectPoll(state, league) {
+    if (!state.poll) return null;
+    return pollRules().project(Object.assign({}, league, { season: state.season }), state.poll);
   }
 
   function boardRules() {
@@ -672,6 +702,7 @@ var LeagueCore = (function () {
     fail('VALIDATION', 'Current-season rules are unavailable.');
   }
 
-  return { create: create, validate: validate, project: project, apply: apply, completion: completion, sportKeyFor: sportKeyFor, seasonRules: seasonRules, boardRules: boardRules };
+  return { create: create, validate: validate, project: project, apply: apply, completion: completion, sportKeyFor: sportKeyFor,
+    seasonRules: seasonRules, boardRules: boardRules, pollRules: pollRules, projectPoll: projectPoll };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = LeagueCore;

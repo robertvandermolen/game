@@ -35,7 +35,7 @@ var SeasonNews = (function () {
     // Standings changes use only games through that round, never final-season
     // standings applied retroactively to an earlier publication date.
     var oldLeader=null;
-    for(var round=1;round<=view.throughRound;round++){var tallies=view.teams.map(function(t){var games=view.games.filter(function(g){return g.round<=round&&(g.homeId===t.id||g.awayId===t.id);}),wins=games.filter(function(g){return record(g,t.id).won;}).length,draws=games.filter(function(g){return record(g,t.id).draw;}).length;return {id:t.id,wins:wins,points:f==='soccer'?wins*3+draws:wins*2,difference:games.reduce(function(n,g){var r=record(g,t.id);return n+r.for-r.against;},0)};}).sort(function(a,b){return b.points-a.points||b.difference-a.difference||a.id.localeCompare(b.id);});
+    for(var round=1;round<=view.throughRound;round++){var tallies=view.teams.map(function(t){var games=view.games.filter(function(g){return g.round<=round&&(g.homeId===t.id||g.awayId===t.id);}),wins=games.filter(function(g){return record(g,t.id).won;}).length,draws=games.filter(function(g){return record(g,t.id).draw;}).length;return {id:t.id,wins:wins,points:f==='soccer'?wins*3+draws:round>7?(wins+draws/2)/games.length:wins*2,difference:games.reduce(function(n,g){var r=record(g,t.id);return n+r.for-r.against;},0)};}).sort(function(a,b){return b.points-a.points||b.difference-a.difference||a.id.localeCompare(b.id);});
       if(oldLeader&&oldLeader!==tallies[0].id)events.push({type:'standings',priority:66,round:round,date:'Season Day '+round*7,teamId:tallies[0].id,wins:tallies[0].wins});oldLeader=tallies[0].id;
     }
     view.players.forEach(function(p){var m=metric(view.sportKey||view._sportKey,p),a=p.analyses[m[0]];if(a&&a.n>=4&&a.range>0&&a.sampleSD>a.average*0.65&&a.highest>0){var last=p.logs[p.logs.length-1];events.push({type:'variation',priority:64,round:last.round,date:last.date,teamId:'student',playerId:p.id,playerName:p.name,metric:m[1],low:a.lowest,high:a.highest,n:a.n});}});
@@ -76,14 +76,14 @@ var SeasonNews = (function () {
   function unit(s,n){var f=family(s),u=f==='volleyball'?'set':f==='soccer'?'goal':['baseball','softball'].indexOf(f)!==-1?'run':'point';return u+(n===1?'':'s');}
   function mediaEvents(v){var priorities={recap:30,close:73,dominant:64,defense:72,winningStreak:83,losingStreak:77,upset:96,individual:62,reserve:57,emerging:69,standings:79};
     var events=detect(v).filter(function(e){if(['individual','reserve','emerging'].indexOf(e.type)===-1)return e.type!=='variation'&&e.type!=='quiet';var g=v.games.filter(function(g){return g.id===e.gameId;})[0],b=g.boxScores.filter(function(b){return b.teamId===e.teamId;})[0],p=b.players.filter(function(p){return p.playerId===e.playerId;})[0];return e.metricKey!=='sacksAllowed'&&e.value>=minimum(v.sportKey,p.position)*(e.type==='emerging'?0.8:1);}).map(function(e){var x=Object.assign({},e,{priority:priorities[e.type]||e.priority,involvesStudent:own(e)});if(e.type==='winningStreak'||e.type==='losingStreak'){var count=0;gamesFor(v,e.teamId,e.round).reverse().some(function(g){var r=record(g,e.teamId);if(r.draw||r.won!==(e.type==='winningStreak'))return true;count++;return false;});x.count=count;x.priority+=Math.min(8,(count-3)*3);}if(x.involvesStudent)x.priority+=12;return x;});
-    v.games.forEach(function(g){var before=v.games.filter(function(p){return p.round<g.round&&((p.homeId===g.homeId&&p.awayId===g.awayId)||(p.homeId===g.awayId&&p.awayId===g.homeId));});if(!before.length)return;var series=before.concat([g]),first=record(before[0],g.homeId),last=record(g,g.homeId),o=own(g);events.push({type:'rematch',priority:o?91:70,gameId:g.id,round:g.round,date:g.date,homeId:g.homeId,awayId:g.awayId,homeScore:g.homeScore,awayScore:g.awayScore,teamId:o?'student':g.homeId,involvesStudent:o,split:!first.draw&&!last.draw&&first.won!==last.won,seriesGames:series.length,homeWins:series.filter(function(p){return record(p,g.homeId).won;}).length,awayWins:series.filter(function(p){return record(p,g.awayId).won;}).length});});
+    v.games.forEach(function(g){var before=v.games.filter(function(p){return p.round<g.round&&((p.homeId===g.homeId&&p.awayId===g.awayId)||(p.homeId===g.awayId&&p.awayId===g.homeId));});if(!before.length)return;var series=before.concat([g]),first=record(before[0],g.homeId),last=record(g,g.homeId),o=own(g);events.push({type:'rematch',priority:o?91:70,gameId:g.id,round:g.round,date:g.date,homeId:g.homeId,awayId:g.awayId,homeScore:g.homeScore,awayScore:g.awayScore,teamId:o?'student':g.homeId,involvesStudent:o,split:series.length===2&&!first.draw&&!last.draw&&first.won!==last.won,seriesGames:series.length,homeWins:series.filter(function(p){return record(p,g.homeId).won;}).length,awayWins:series.filter(function(p){return record(p,g.awayId).won;}).length});});
     var round=v.throughRound,date='Season Day '+round*7,table=v.standings;table.filter(function(r){return r.played>=3&&r.losses===0;}).forEach(function(r){events.push({type:'unbeaten',priority:r.teamId==='student'?93:87,round:round,date:date,teamId:r.teamId,involvesStudent:r.teamId==='student',wins:r.wins,draws:r.draws,played:r.played});});
-    if(table.length>=2){var a=table[0],b=table[1],gap=family(v.sportKey)==='soccer'?a.points-b.points:a.wins-b.wins;if(gap<=1)events.push({type:'race',priority:85,round:round,date:date,teamId:a.teamId,involvesStudent:a.teamId==='student'||b.teamId==='student',gap:gap,rankings:[a.teamId,b.teamId]});}
+    if(table.length>=2){var a=table[0],b=table[1],gap=family(v.sportKey)==='soccer'?a.points-b.points:a.wins-b.wins;if(gap<=1&&(round<=7||family(v.sportKey)==='soccer'||a.played===b.played))events.push({type:'race',priority:85,round:round,date:date,teamId:a.teamId,involvesStudent:a.teamId==='student'||b.teamId==='student',gap:gap,rankings:[a.teamId,b.teamId]});}
     v.schedule.filter(function(g){return g.status==='scheduled'&&(g.homeId==='student'||g.awayId==='student');}).slice(0,2).forEach(function(g,index){var opponent=g.homeId==='student'?g.awayId:g.homeId,r=recordAt(v,opponent,round),old=v.games.filter(function(p){return(p.homeId==='student'&&p.awayId===opponent)||(p.awayId==='student'&&p.homeId===opponent);});events.push({type:'upcoming',priority:86-index*4+(r.losses===0&&r.wins>=2?14:0),round:round,date:date,teamId:'student',homeId:g.homeId,awayId:g.awayId,involvesStudent:true,nextGameId:g.id,nextDate:g.date,priorGameId:old.length?old[old.length-1].id:null,opponentId:opponent,opponentRecord:r});});
     if(v.decision&&v.decision.confirmed){var p=v.players.filter(function(p){return p.id===v.decision.reserveId;})[0];if(p)events.push({type:'coaching',priority:68,round:round,date:date,teamId:'student',involvesStudent:true,playerId:p.id,playerName:p.name,adjustment:v.decision.adjustment});}
     return events.map(function(e){e.eventId='event-'+e.type+'-'+(e.gameId||e.nextGameId||e.round)+'-'+e.teamId+(e.playerId?'-'+e.playerId:'');return e;});
   }
-  function mediaSelect(events){var selected=[],recent=[],types={};for(var r=1;r<=10;r++){var pool=events.filter(function(e){return e.round===r;}).sort(function(a,b){return b.priority-a.priority||a.eventId.localeCompare(b.eventId);}),covered={},count=0;function take(e){if(count>=3||selected.indexOf(e)!==-1||e.gameId&&covered[e.gameId]||e.playerId&&recent.slice(-3).indexOf(e.playerId)!==-1||e.type==='reserve'&&(types.reserve||0)>=2)return;selected.push(e);if(e.gameId)covered[e.gameId]=true;if(e.playerId)recent.push(e.playerId);types[e.type]=(types[e.type]||0)+1;count++;}var local=pool.filter(function(e){return e.involvesStudent;})[0];if(local)take(local);pool.forEach(take);}events.filter(function(e){return e.type==='upcoming'||e.type==='coaching';}).forEach(function(e){if(selected.indexOf(e)===-1)selected.push(e);});return selected.slice(-24);}
+  function mediaSelect(events){var selected=[],recent=[],types={},lastRound=events.reduce(function(r,e){return Math.max(r,e.round);},0);for(var r=1;r<=lastRound;r++){var pool=events.filter(function(e){return e.round===r;}).sort(function(a,b){return b.priority-a.priority||a.eventId.localeCompare(b.eventId);}),covered={},count=0;function take(e){if(count>=3||selected.indexOf(e)!==-1||e.gameId&&covered[e.gameId]||e.playerId&&recent.slice(-3).indexOf(e.playerId)!==-1||e.type==='reserve'&&(types.reserve||0)>=2)return;selected.push(e);if(e.gameId)covered[e.gameId]=true;if(e.playerId)recent.push(e.playerId);types[e.type]=(types[e.type]||0)+1;count++;}var local=pool.filter(function(e){return e.involvesStudent;})[0];if(local)take(local);pool.forEach(take);}events.filter(function(e){return e.type==='upcoming'||e.type==='coaching';}).forEach(function(e){if(selected.indexOf(e)===-1)selected.push(e);});return selected.slice(-24);}
   function mediaStory(e,v,perspective){var t=team(v,e.teamId),name=t?t.name:'The league',h=team(v,e.homeId),a=team(v,e.awayId),winner=team(v,e.winner),loser=team(v,e.loser),n=hashText(e.eventId+'|'+v.teams.map(function(t){return t.name;}).join('|'))%3,finalText=h&&a&&e.homeScore!==undefined?h.name+' '+e.homeScore+', '+a.name+' '+e.awayScore+'.':'',headline='',summary='',post='',value=null,label=null,graphic='score',ids=h&&a?[h.id,a.id]:[e.teamId];
     if(e.type==='recap'){headline=e.homeScore===e.awayScore?'No separating these two':winner.name+(n?' get the result':' add another win');summary=finalText;post=finalText+(e.homeScore===e.awayScore?' A draw goes into the books for both teams.':' '+winner.name+' add a win. '+loser.name+' will look for a response in their next scheduled game.');}
     if(e.type==='close'){headline=['Down to the wire','A game of fine margins','Just enough'][n];summary=winner.name+' edge '+loser.name+' by '+e.margin+' '+unit(v.sportKey,e.margin)+'.';post=finalText+' Only '+e.margin+' '+unit(v.sportKey,e.margin)+' between them. '+(n?'A narrow escape for '+winner.name+'.':'A tight result, whichever side of it you are on.');}
@@ -107,6 +107,118 @@ var SeasonNews = (function () {
     ranked.filter(function(s){return s.category==='upcoming';}).slice(0,1).forEach(feature);ranked.filter(function(s){return s.involvesStudent;}).slice(0,3).forEach(feature);ranked.filter(function(s){return!s.involvesStudent;}).slice(0,2).forEach(feature);ranked.forEach(feature);
     var ticker=v.games.slice().reverse().slice(0,7).map(function(g){var s=stories.filter(function(s){return s.gameId===g.id;})[0];return{id:'ticker-'+g.id,type:'final',label:team(v,g.awayId).name+' '+g.awayScore+' · '+team(v,g.homeId).name+' '+g.homeScore+' · Final',teamIds:[g.awayId,g.homeId],gameId:g.id,storyId:s?s.id:null};});
     v.schedule.filter(function(g){return g.status==='scheduled'&&(g.homeId==='student'||g.awayId==='student');}).slice(0,2).forEach(function(g){var s=stories.filter(function(s){return s.category==='upcoming'&&s.teamIds.indexOf(g.homeId)!==-1&&s.teamIds.indexOf(g.awayId)!==-1;})[0];ticker.push({id:'ticker-next-'+g.id,type:'upcoming',label:team(v,g.awayId).name+' at '+team(v,g.homeId).name+' · '+g.date+' · Scheduled',teamIds:[g.awayId,g.homeId],gameId:null,storyId:s?s.id:null});});featured.slice(0,3).forEach(function(id){var s=stories.filter(function(s){return s.id===id;})[0];ticker.push({id:'ticker-story-'+id,type:'story',label:s.summary,teamIds:s.teamIds.slice(),gameId:null,storyId:id});});return{version:1,editionLabel:'Season Day '+v.throughRound*7,stories:stories,featuredIds:featured,ticker:ticker};
+  }
+
+  // Poll coverage is keyed by the published edition. All comparisons are
+  // frozen at that date, including the voting split and the standings order.
+  function pollStories(v, editions) {
+    var stories = [];
+    function name(row) { return team(v, row.teamId).name; }
+    editions.forEach(function (edition, i) {
+      var rows = edition.rankings, leader = rows[0], runner = rows[1], previous = editions[i - 1];
+      var student = rows.find(function (r) { return r.teamId === 'student'; });
+      var date = 'Season Day ' + (edition.round * 7);
+      function story(category, row, author, priority, headline, summary, post, involvesCoach) {
+        var eventId = 'event-' + category + '-' + edition.number + '-' + row.teamId;
+        var ids = [row.teamId];
+        if (involvesCoach && row.teamId !== 'student') ids.push('student');
+        stories.push({ id: eventId + '-' + AUTHORS[author].id, eventId: eventId, category: category,
+          date: date, round: edition.round, priority: priority, involvesStudent: ids.indexOf('student') !== -1,
+          teamId: row.teamId, teamIds: ids, gameId: null, playerId: null,
+          author: Object.assign({}, AUTHORS[author]), headline: headline, summary: summary, post: post,
+          graphic: { type: 'standings', teamIds: [row.teamId], records: [recordAt(v, row.teamId, edition.round)],
+            playerId: null, value: '#' + row.rank, label: 'Coaches Poll · ' + row.points + ' pts' } });
+      }
+      var first = leader.firstPlaceVotes;
+      var title = !previous ? name(leader) + ' top the first Coaches Poll' :
+        previous.rankings[0].teamId === leader.teamId ? name(leader) + ' hold on to No. 1' :
+        name(leader) + ' take over at No. 1';
+      var votes = first + ' first-place vote' + (first === 1 ? '' : 's');
+      var gap = leader.points - runner.points;
+      story('pollLeader', leader, 0, 115, title,
+        'ASPN Coaches Poll ' + edition.number + ' · ' + name(leader) + ' lead with ' + leader.points +
+          ' points and ' + votes + '.',
+        title + '. With a ' + recordWords(leader) + ' record and ' + votes + ', they ' +
+          (gap ? 'finish ' + gap + ' point' + (gap === 1 ? '' : 's') + ' ahead of ' + name(runner) + '.' :
+            'edge ' + name(runner) + ' on a tiebreak. Both collected ' + leader.points + ' points.'));
+      if (previous && edition.checkpoint === 'nightOff') {
+        var before = previous.rankings.find(function (r) { return r.teamId === 'student'; });
+        var idle = !gamesFor(v, 'student', edition.round).some(function (g) { return g.round > previous.round; });
+        if (idle) {
+          var action = student.movement > 0 ? 'climb' : student.movement < 0 ? 'slip' : 'hold steady';
+          var headline = name(student) + ' ' + action + ' on a night off';
+          var movement = student.rank === before.rank ? 'stay at No. ' + student.rank :
+            'move from No. ' + before.rank + ' to No. ' + student.rank;
+          var points = student.points === before.points ? 'Their total holds at ' + student.points + ' points.' :
+            'Their vote total goes from ' + before.points + ' to ' + student.points + ' points.';
+          story('pollNight', student, 1, 116, headline,
+            name(student) + ' ' + movement + ' without playing. ' + points,
+            'The record still reads ' + recordWords(student) + '. While the rest of the league played, ' +
+            name(student) + ' had a bye. They ' + movement + ' in the Coaches Poll. ' + points +
+            ' Which of the other results would have changed your vote?');
+        }
+      }
+      var surprise = rows.find(function (r) { return !r.losses && r.rank > 1; });
+      var split = rows.slice().sort(function (a, b) {
+        return Math.abs(edition.places.indexOf(b.teamId) + 1 - b.rank) -
+          Math.abs(edition.places.indexOf(a.teamId) + 1 - a.rank);
+      })[0];
+      var place = edition.places.indexOf(split.teamId) + 1;
+      var pick = rows.find(function (r) { return r.teamId === edition.ballot.order[0]; });
+      var dissent = rows.find(function (r) { return r.rank >= 3 && r.firstPlaceVotes; });
+      var newBallot = !previous || previous.ballot.order.join('|') !== edition.ballot.order.join('|');
+      // One angle per edition. Dex occasionally questions a vote, never the
+      // student's motives. The re-poll is explicit about the unchanged ballot.
+      if (newBallot && pick.rank >= 3) {
+        story('pollBooth', pick, 4, 108, 'A very different No. 1',
+          name(pick) + ' lead your ballot and finish No. ' + pick.rank + ' in the poll.',
+          'I did a double take. Your No. 1, ' + name(pick) + ', came in at No. ' + pick.rank +
+          ' with ' + pick.points + ' points. If they played ' + name(leader) +
+          ' tomorrow, which result would you want the other coaches to see first?', true);
+      } else if (surprise) {
+        story('pollBooth', surprise, 4, 107, 'Unbeaten and still chasing',
+          name(surprise) + ' check in at No. ' + surprise.rank + ' with no losses.',
+          'Find me a loss on the ' + name(surprise) + ' schedule. I’ll wait. At ' + recordWords(surprise) +
+          ', they sit at No. ' + surprise.rank + '. How much of that record comes down to the opponents?');
+      } else if (Math.abs(place - split.rank) >= 2) {
+        story('pollSplit', split, 2, 104, 'Two lists, two very different spots',
+          name(split) + ' are No. ' + place + ' in the standings and No. ' + split.rank + ' in the poll.',
+          'Look for ' + name(split) + ' in the standings and you’ll find them at No. ' + place +
+          '. The coaches put them at No. ' + split.rank + ' with ' + split.points +
+          ' points. Their record is the same on both lists, ' + recordWords(split) + '.');
+      } else if (dissent) {
+        story('pollBooth', dissent, 4, 103, 'A first-place vote down the list',
+          name(dissent) + ' land at No. ' + dissent.rank + ' with ' + dissent.firstPlaceVotes + ' vote' +
+            (dissent.firstPlaceVotes === 1 ? '' : 's') + ' for No. 1.',
+          name(dissent) + ' finished No. ' + dissent.rank + ', yet they topped ' + dissent.firstPlaceVotes +
+            ' ballot' + (dissent.firstPlaceVotes === 1 ? '' : 's') +
+            '. Which matchup would settle that argument for you?');
+      } else if (newBallot && pick.teamId !== leader.teamId) {
+        story('pollBooth', pick, 4, 103, 'A split at the top',
+          name(pick) + ' got your first-place vote. ' + name(leader) + ' won the poll.',
+          'Your vote went to ' + name(pick) + '. The top spot went to ' + name(leader) +
+            '. I’d clear my calendar for that matchup. Which part of the schedule tipped it for you?', true);
+      }
+    });
+    return stories;
+  }
+  function pollEdition(v, editions) {
+    var media = edition(v);
+    if (!editions.length) return media;
+    var coverage = pollStories(v, editions).sort(function (a, b) { return b.round - a.round || b.priority - a.priority; });
+    var features = coverage.filter(function (s) {
+      return s.round === editions[editions.length - 1].round &&
+        (s.category === 'pollLeader' || s.category === 'pollNight');
+    });
+    media.stories = coverage.concat(media.stories).sort(function (a, b) {
+      return b.round - a.round || b.priority - a.priority || a.id.localeCompare(b.id);
+    });
+    media.featuredIds = features.map(function (s) { return s.id; }).concat(media.featuredIds).slice(0, 6);
+    features.forEach(function (s, i) {
+      media.ticker.splice(i * 4, 0, { id: 'ticker-' + s.id, type: 'story', label: s.summary,
+        teamIds: s.teamIds.slice(), gameId: null, storyId: s.id });
+    });
+    return media;
   }
 
   // Lossless archive packing stores the actual published words and outlet
@@ -134,6 +246,6 @@ var SeasonNews = (function () {
     return archive.stories.map(function(n){if(!Array.isArray(n)||n.length!==11||!Number.isInteger(n[1])||!archive.outlets[n[1]]||!Array.isArray(n[7]))throw new Error('Invalid published story.');return {id:text(n[0]),outlet:JSON.parse(JSON.stringify(archive.outlets[n[1]])),date:text(n[2]),round:n[3],category:text(n[4]),headline:text(n[5]),preview:text(n[6]),paragraphs:n[7].map(text),gameId:n[8]===null?null:text(n[8]),playerId:n[9]===null?null:text(n[9]),teamId:text(n[10])};});
   }
   function publish(view,seed){var h=0;for(var i=0;i<seed.length;i++)h=(Math.imul(h,31)+seed.charCodeAt(i))>>>0;var archiveTypes=['recap','close','dominant','defense','winningStreak','losingStreak','upset','individual','reserve','emerging','standings'];return select(mediaEvents(view).filter(function(e){return archiveTypes.indexOf(e.type)!==-1;})).map(function(e,i){return render(e,view,i,(h+i)%3);});}
-  return {publish:publish,detect:detect,evaluate:evaluate,select:select,render:render,pack:pack,unpack:unpack,outlets:OUTLETS,edition:edition,mediaEvents:mediaEvents,mediaSelect:mediaSelect};
+  return {publish:publish,detect:detect,evaluate:evaluate,select:select,render:render,pack:pack,unpack:unpack,outlets:OUTLETS,edition:edition,mediaEvents:mediaEvents,mediaSelect:mediaSelect,pollEdition:pollEdition};
 }());
 if(typeof module!=='undefined'&&module.exports)module.exports=SeasonNews;

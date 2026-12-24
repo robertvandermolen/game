@@ -29,7 +29,7 @@ averages have different denominators. Sample SD requires two observations.
 The browser sends a meeting key, allowlisted selection fields and a confirmation
 flag with the normal authentication, request ID and game revision. It cannot
 supply player data, calculations or snapshots. Normal script locking, durable
-receipts, transaction recovery and the 49,000-character preflight still apply.
+receipts, transaction recovery and [bounded storage](week5-architecture.md#persistence) apply.
 Class controls and overrides journal metadata without rewriting game cells.
 
 A draft stores selections and source references. When an earlier choice changes,

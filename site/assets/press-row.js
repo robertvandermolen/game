@@ -56,6 +56,7 @@ function postCard(league, story, index, selected) {
     '<p class="press-post-role">' + esc(author.role) + (story.involvesStudent ? '<span>Your team</span>' : '') + '</p><p class="press-post-text">' + esc(story.post) + '</p>' +
     (visual ? '<div class="press-post-graphic">' + renderMediaGraphic(league, story, { compact: true }) + '</div>' : '') + coverage(story, selected) +
     '<footer class="press-post-links">' + (knownGame ? '<button type="button" data-season-game="' + esc(story.gameId) + '"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1"/><path d="M8 3v10M4 7h2m4 0h2"/></svg>Game result</button>' : '') +
+    (league.poll && story.category?.startsWith("poll") ? '<button type="button" data-route="coaches-poll">See Coaches Poll →</button>' : '') +
     (knownPlayer ? '<button type="button" data-season-player="' + esc(story.playerId) + '"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5" r="2.5"/><path d="M3 14v-2a5 5 0 0 1 10 0v2"/></svg>Player log</button>' : '') +
     (knownPlayer ? '<button type="button" data-route="season-analysis"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 13h12M4 11V7m4 4V3m4 8V5"/></svg>Explore performances</button>' : '') + '</footer></div></article>';
 }

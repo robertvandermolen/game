@@ -26,6 +26,13 @@ analysis, a beat reporter and a commentator. Filters select For You, Your Team o
 Around the League. Story, result and player links operate inside the existing
 student controller; instructor equivalents only change the inspection view.
 
+When Week 5 and current-season tools are both available, the student view
+uses `poll.media` for coverage through the newest recorded round. Poll
+editions supply dated ranking, vote and standings facts. The existing
+carousel, ticker and Press Row share that feed. Before a ballot is confirmed,
+no poll results or voting stories appear. Relocking Week 5 restores the
+opening view without discarding votes or results.
+
 Future coverage extends the versioned event detector/template registry when real
 mechanics are implemented. Contracts, trades, attendance, injuries and other
 future mechanics are not introduced by this release. No LLM, external image
