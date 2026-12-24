@@ -3,9 +3,10 @@ import {meeting1, selectedEvidence} from "./board-data.js?v=20261223-board";
 const ink="#122335", muted="#465563", rule="#BEC9D1", light="#F0F3F5";
 const L=38, R=574, W=R-L, finite=Number.isFinite;
 const whole=n=>finite(n)?n.toLocaleString("en-US"):"N/A";
+const precision=s=>s.format==="integer"?0:s.format==="decimal3"?3:s.format==="percent1"?1:2;
 function num(s,value,average=false) {
   if (!finite(value)) return "N/A";
-  const places=s.format==="integer"&&!average?0:s.format==="decimal3"?3:s.format==="percent1"?1:2;
+  const places=average&&s.format==="integer"?2:precision(s);
   return value.toFixed(places)+(s.format==="percent1"?"%":"");
 }
 function accent(color) {
@@ -199,21 +200,19 @@ function distribution(p,stat,rows,mode,target) {
   const values=rows.flatMap(([,a])=>a.values.filter(finite));
   const low=Math.min(...values),high=Math.max(...values);
   // Keep the observed range legible even if the chosen target is far outside it.
-  const start=175,end=548;
-  const at=v=>low===high?(start+end)/2:start+(end-start)*(v-low)/(high-low);
+  // Tick marks use the same precision as their printed labels. Round the
+  // bounds outward, leaving each observation and target at its original value.
+  const start=175,end=548,units=10**precision(stat);
+  const first=Math.floor(low*units+1e-8),last=Math.ceil(high*units-1e-8);
+  const at=v=>low===high||last<=first?(start+end)/2:start+(end-start)*(v*units-first)/(last-first);
   const targetText=threshold?(stat.lowerIsBetter?"At or below ":"At or above ")+whole(target)+(stat.format==="percent1"?"%":""):"";
   p.text(spread?"Range and average":threshold?targetText:"Performance distribution",L,452,14,317,true);
   p.label(spread?"Sample standard deviation":threshold?"Target frequency":"One dot per observation",R,452,213,"right");
-  const steps=stat.format==="integer"?Math.min(5,high-low):4;
-  const ticks=low===high?[low]:Array.from({length:steps+1},(_,i)=>{
-    const tick=low+(high-low)*i/steps;
-    return stat.format==="integer"?Math.round(tick):tick;
-  });
-  const labels=new Set();
+  const steps=Math.min(stat.format==="integer"?5:4,last-first);
+  const ticks=low===high||steps<=0?[low]:Array.from({length:steps+1},(_,i)=>
+    (first+Math.round((last-first)*i/steps))/units);
   for (const v of ticks) {
     const label=num(stat,v);
-    if (labels.has(label)) continue;
-    labels.add(label);
     p.line(at(v),471,at(v),603,.5,"#D7DFE4");
     p.text(label,at(v),620,10,52,true,muted,"center");
   }

@@ -9,7 +9,7 @@ import { renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlay
 import { bindSportsCentral } from "./broadcast.js?v=20261223-aspn-final";
 import { renderPressRow, bindPressRow } from "./press-row.js?v=20261223-aspn-final";
 
-import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261223-board";
+import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261223-board2";
 
 const LOCK_COPY = "Unlocks later in the semester";
 const ARROW = '<svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 10h19m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
@@ -263,7 +263,7 @@ export function createManagement({ root, session, onLogout }) {
     const laterNumber = Object.entries(unlockedWeeks).filter(([key, open]) => open === true && /^week(?:[1-9]|1[0-6])$/.test(key) && Number(key.replace('week', '')) > currentNumber).map(([key]) => Number(key.replace('week', ''))).sort((a, b) => a - b)[0];
     const behind = currentNumber > 0 && laterNumber !== undefined;
     const catchUp = currentNumber === 1 ? (recruitingOpen ? 'Finish recruiting to move on to your starting lineup.' : 'Ask your instructor to reopen Week 1 so you can finish recruiting.') : (unlockedWeeks?.[currentWeek] === false ? 'Ask your instructor to reopen Week ' + currentNumber + ' so you can finish it.' : currentNumber === 2 ? 'Confirm and save your starting lineup to finish Week 2.' : 'Finish your current assignment before moving on.');
-    const notice = behind ? '<section class="management-panel assignment-notice" role="status" aria-labelledby="assignment-notice-title"><p class="round-eyebrow">Catch up</p><h2 id="assignment-notice-title">YOU’RE BEHIND ON ASSIGNMENTS</h2><p>Week ' + laterNumber + ' is open for the class, but Week ' + currentNumber + ' is unfinished. ' + catchUp + '</p></section>' : '';
+    const notice = behind ? '<section class="management-panel assignment-notice" role="status" aria-labelledby="assignment-notice-title"><p class="round-eyebrow">Catch up</p><h2 id="assignment-notice-title">YOU’RE BEHIND ON ASSIGNMENTS</h2><p>Week ' + laterNumber + ' is open, but Week ' + currentNumber + ' is unfinished. ' + catchUp + '</p></section>' : '';
     // All current and future assignment cards share the same catch-up notice.
     function currentAssignment() {
       if (currentWeek === 'week1' && !state.complete && recruitingOpen) {

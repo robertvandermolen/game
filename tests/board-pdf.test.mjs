@@ -88,3 +88,22 @@ test("shared scales keep zeros and repeated negatives distinct from missing obse
   assert.equal(dots[1].x,dots[2].x);
   assert.notEqual(dots[1].y,dots[2].y);
 });
+
+test("narrow decimal ranges place each tick and observation at the value it represents", () => {
+  const {evidence} = fixture("womens-volleyball");
+  const choice = selection(evidence,"history","distribution");
+  const stat = evidence.decision.statistics[0];
+  choice.statisticId=stat.id;
+  stat.format="decimal3";
+  stat.starter.values=[.121,.122,.123,.124,.122];
+  stat.reserve.values=[.1215,.122,.123,.124,.122];
+  const marks=checkPages({evidence,selection:choice,confirmed:true}).pages[1];
+  const ticks=marks.filter(m=>m.kind==="text"&&m.y===620);
+  assert.deepEqual(ticks.map(t=>t.str),["0.121","0.122","0.123","0.124"]);
+  const positions=ticks.map(t=>t.x+t.w/2);
+  const dots=marks.filter(m=>m.kind==="dot");
+  for (const [i,x] of positions.entries()) {
+    assert.ok(dots.some(d=>!d.open&&Math.abs(d.x-x)<1e-6),ticks[i].str);
+  }
+  assert.ok(dots.some(d=>d.open&&Math.abs(d.x-(positions[0]+positions[1])/2)<1e-6));
+});

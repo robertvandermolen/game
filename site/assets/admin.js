@@ -3,10 +3,10 @@ import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localD
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261221-week2";
 import { createPortraitObserver } from "./player-portraits.js?v=20261221-week2";
-import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261223-board";
-import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261223-board1";
+import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261223-board2";
+import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261223-board2";
 import { meeting1 } from "./board-data.js?v=20261223-board";
-import { activeReport } from "./board-report.js?v=20261223-board";
+import { activeReport } from "./board-report.js?v=20261223-board2";
 
 import { renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261223-aspn-final";
 
@@ -392,7 +392,7 @@ function studentPreview(record) {
     const laterNumber = Object.entries(unlockedWeeks).filter(([key, open]) => open && Number(key.replace('week', '')) > currentNumber).map(([key]) => Number(key.replace('week', ''))).sort((a, b) => a - b)[0];
     const behind = currentNumber > 0 && laterNumber !== undefined;
     const catchUp = currentNumber === 1 ? (week1Open ? 'Complete Week 1 recruiting to catch up.' : 'Ask your instructor to reopen Week 1 so you can finish recruiting.') : (unlockedWeeks[currentWeek] === false ? 'Ask your instructor to reopen Week ' + currentNumber + ' so you can finish it.' : currentNumber === 2 ? 'Confirm and save your starting lineup to finish Week 2.' : 'Finish your current assignment before moving on.');
-    const notice = behind ? '<section class="panel assignment-notice" role="status"><p class="table-note">ASSIGNMENT PROGRESS</p><h2>YOU’RE BEHIND ON ASSIGNMENTS</h2><p>Week ' + laterNumber + ' is open for the class, but Week ' + currentNumber + ' is unfinished. ' + catchUp + '</p></section>' : '';
+    const notice = behind ? '<section class="panel assignment-notice" role="status"><p class="table-note">ASSIGNMENT PROGRESS</p><h2>YOU’RE BEHIND ON ASSIGNMENTS</h2><p>Week ' + laterNumber + ' is open, but Week ' + currentNumber + ' is unfinished. ' + catchUp + '</p></section>' : '';
     let assignment;
     if (!week1Done && week1Open) assignment = '<section class="panel preview-assignment" data-week-assignment="week1"><p class="table-note">Week 1</p><h2>Build your next roster</h2><h3>Open roster spots</h3><p>' + esc(league.openings.filter(item => item.count > 0).map(item => item.label + " × " + item.count).join(', ')) + '</p>' + button('View recruiting board', 'data-detail-tab="recruiting"') + '</section>';
     else if (week1Done && week2Open && !week2Done) assignment = '<section class="panel preview-assignment" data-week-assignment="week2"><p class="table-note">Week 2 · Overrated?</p><h2>Choose your starters</h2><p>' + (league.lineup?.decisions?.length || 0) + ' of 3 starting decisions completed. Confirm and save the lineup to finish Week 2.</p>' + button('Manage starting lineup', 'data-detail-tab="lineup"') + '</section>';
