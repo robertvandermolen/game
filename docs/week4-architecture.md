@@ -55,6 +55,17 @@ editions for a Week 4 or earlier reset while preserving all prior weeks.
   distribution is bundled with its license in site/assets/vendor and loaded
   on demand. The approved team artwork and nonstandard glyph runs are rendered
   as local images. No PDF data enters a game record.
+- board-slides.js creates a four-slide PowerPoint once all three sections
+  have evidence. The selected draft or confirmation supplies the facts.
+  A matching roster ID and fictional name allow the game to reuse the
+  assigned portrait and jersey. Baseball and softball use the existing
+  jersey artwork. An unsigned recruiting alternative appears in the text
+  comparison only. No recruiting history needs to be reopened.
+- board-slide-package.js groups pictures and text into editable player
+  cards and formats the embedded chart workbooks. The game loads the
+  bundled PptxGenJS and JSZip module on demand. The download runs in the
+  browser and never writes to the game. Editing a file has no effect on
+  the saved edition. The slide export leaves the oral defense to the student.
 
 For a later meeting, register a new definition, validator, archive version and
 reader, section renderers and page budget. Register its separate week gate,
@@ -64,6 +75,8 @@ bounded storage segments under the same journal. Never reclaim space by
 dropping earlier reports or rerunning completed games. Weeks 5–16 remain closed.
 
 Pure fixture tests cover the domain, service gate, reset paths, UI and printable
-layout. Verification includes all nine sport variants, report regeneration,
+layout. The PowerPoint tests inspect slide XML, embedded workbooks and
+internal links using the Python standard library. Verification includes
+all nine sport variants, report regeneration,
 retries and interrupted transactions. Instructor procedures and release
 records stay in ignored private documentation.

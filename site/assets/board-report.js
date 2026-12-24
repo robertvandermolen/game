@@ -3,11 +3,13 @@ import { workingButton } from "./working.js?v=20261223-progress";
 import { targetFrequency } from "./season.js?v=20261223-aspn-final";
 import { meeting1, reportSelection, selectedEvidence, validTarget } from "./board-data.js?v=20261223-board";
 
-const loadPDF = () => import("./board-pdf.js?v=20261223-board2");
+const loadPDF = () => import("./board-pdf.js?v=20261223-slides");
+const loadSlides = () => import("./board-slides.js?v=20261223-slides");
 const paths = {
   report: "M5 3h10l4 4v14H5z M14 3v5h5 M9 17v-3m3 3V9m3 8v-5",
   download: "M12 3v12m-5-5 5 5 5-5 M4 15v5h16v-5",
   print: "M7 8V3h10v5 M7 17H3V8h18v9h-4 M7 13h10v8H7z M16 11h1",
+  slides: "M3 4h18v12H3z M12 16v5m-4 0h8 M8 12v-2m4 2V7m4 5V9",
   zoom: "M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6",
   check: "m5 12 5 5L20 7", arrow: "M4 12h16m-6-6 6 6-6 6",
 };
@@ -245,6 +247,12 @@ function editPanel(report, meeting, view, selected, blocked, readOnly) {
     editors[current.id](report, selected, view) + '</fieldset>' + actions;
 }
 
+function slidesHelp(confirmed, complete) {
+  if (!complete) return "Select evidence in all 3 sections for editable slides.";
+  if (confirmed) return "Editing the slides won’t change your confirmed report.";
+  return "The slides are editable. Downloads don’t save or confirm your report.";
+}
+
 function previewPanel(page, confirmed) {
   const pages = Array.from({ length: meeting1.pages }, (_, i) => '<button type="button" data-report-page="' + (i + 1) +
     '" data-focus-key="br-page-' + i + '" aria-pressed="' + (page === i + 1) + '">Page ' + (i + 1) + '</button>').join('');
@@ -276,9 +284,12 @@ export function renderBoardReport(meeting, view = {}, { blocked = false, readOnl
     summary(report, selected) + '</div>' : '';
   return '<main class="management-main board-report"><header class="br-head"><div><p class="br-kicker">' +
     icon("report") + 'Week 4 · ' + meeting1.title + '</p><h2>BOARD REPORT</h2></div>' +
-    '<div class="br-export"><button type="button" data-enlarge-report class="br-mobile">' + icon("zoom") + 'Preview</button>' +
+    '<div class="br-downloads"><div class="br-export"><button type="button" data-enlarge-report class="br-mobile">' + icon("zoom") + 'Preview</button>' +
     '<button type="button" data-export-report="pdf">' + icon("download") + 'Download PDF</button>' +
-    '<button type="button" data-export-report="print">' + icon("print") + 'Print</button></div>' + goal + '</header>' +
+    '<button type="button" data-export-report="print">' + icon("print") + 'Print</button>' +
+    '<button type="button" data-export-report="pptx" aria-describedby="br-slides-help"' + disabled(!selected.complete) + '>' +
+    icon("slides") + 'Download PowerPoint</button></div>' +
+    '<p id="br-slides-help" role="status">' + slidesHelp(report.confirmed, selected.complete) + '</p></div>' + goal + '</header>' +
     '<p role="alert" class="br-error"></p><div class="br-grid"><section class="br-controls" aria-label="Report builder">' +
     '<div class="br-edition">' + (report.confirmed ? '' : '<strong role="status" data-report-progress>' + progress(selected) + '</strong>') +
     '<span role="status" class="br-status' + (report.confirmed ? " is-confirmed" : "") + '">' + status +
@@ -331,7 +342,7 @@ function confirmReport(dialog, report, replaces, save) {
   dialog.showModal();
 }
 
-export function bindBoardReport(root, meeting, view, render, save) {
+export function bindBoardReport(root, meeting, view, render, save, roster = []) {
   const area = root.querySelector(".board-report");
   if (!area) return;
   const report = activeReport(meeting, view);
@@ -355,18 +366,42 @@ export function bindBoardReport(root, meeting, view, render, save) {
     view.archive = !view.archive;
     render();
   });
+  const slides = area.querySelector('[data-export-report="pptx"]');
+  const help = area.querySelector("#br-slides-help");
+  function updateSlides(complete) {
+    if (slides.getAttribute("aria-busy") === "true") return;
+    slides.disabled = !complete;
+    help.textContent = slidesHelp(report.confirmed, complete);
+  }
   area.querySelectorAll("[data-export-report]").forEach(button => button.addEventListener("click", async () => {
     if (button.disabled) return;
     const message = area.querySelector(".br-error");
     message.textContent = "";
-    const restore = workingButton(button, button.dataset.exportReport === "pdf" ? "Preparing PDF…" : "Printing…");
+    const format = button.dataset.exportReport;
+    const pending = { pdf: "Preparing PDF…", print: "Printing…", pptx: "Preparing slides…" };
+    const restore = workingButton(button, pending[format]);
     try {
+      if (format === "pptx") {
+        // Editing a threshold keeps the input mounted. Other edits and
+        // navigation replace the report. Cancel stale downloads in both cases.
+        const selection = { ...report.selection };
+        const isCurrent = () => area.isConnected && report.selection.target === selection.target;
+        help.textContent = "Preparing your editable PowerPoint…";
+        const { downloadSlides } = await loadSlides();
+        if (isCurrent()) {
+          const portraits = roster.map(({ id, name, portraitId, number }) => ({ id, name, portraitId, number }));
+          await downloadSlides({ ...report, selection }, isCurrent, portraits);
+        }
+        return;
+      }
       const { downloadReport, printReport } = await loadPDF();
-      if (area.isConnected) await (button.dataset.exportReport === "pdf" ? downloadReport : printReport)(report);
+      if (area.isConnected) await (format === "pdf" ? downloadReport : printReport)(report);
     } catch {
-      message.textContent = "Could not prepare the report. Check your connection and try again.";
+      message.textContent = format === "pptx" ? "Could not prepare the PowerPoint. Check your connection and try again." :
+        "Could not prepare the report. Check your connection and try again.";
     } finally {
       restore();
+      if (format === "pptx" && area.isConnected) updateSlides(selectedEvidence(report.evidence, report.selection).complete);
     }
   }));
   if (report.confirmed || !area.querySelector("[data-save-report]") || area.querySelector(".br-editor").disabled) return;
@@ -388,6 +423,7 @@ export function bindBoardReport(root, meeting, view, render, save) {
     editReport(view, "target", target.value, !!target.validity?.badInput);
     target.setAttribute("aria-invalid", String(view.targetError));
     const selected = selectedEvidence(report.evidence, view.selection);
+    updateSlides(selected.complete);
     area.querySelector(".br-status").textContent = editionStatus(meeting, view, report);
     area.querySelector("#br-frequency").textContent = targetSummary(selected.statistic, view.selection.target, view.targetError);
     area.querySelector("[data-report-progress]").textContent = progress(selected);

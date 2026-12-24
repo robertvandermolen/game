@@ -9,8 +9,9 @@ playable copies and the source, assets, live credentials and backups preserved.
 **Week 4 — The Board Meeting** adds a two-page Board Meeting 1 report after
 recruiting, lineup confirmation and the playing-time decision. It starts
 locked. Students select evidence, save drafts and confirm a version they can
-reprint. Preview, PDF generation and printing run in the browser. No games
-advance. See [report architecture](docs/week4-architecture.md).
+reprint. Once all three sections are ready, students can download an editable
+PowerPoint with player cards. Preview, PDF, printing and slide generation run
+in the browser. No games advance. See [report architecture](docs/week4-architecture.md).
 
 **Week 3 — “Boom or Bust?”** Sequential instructor unlocks
 include five permanent opening-season games, league standings, procedural sports
@@ -73,7 +74,7 @@ constraints.
 | --- | --- |
 | `site/index.html`, `site/assets/app.js` | Login, onboarding, team home and recruiting screens |
 | `site/assets/season.js`, `season.css` | Current-season dashboard, news, box scores, performance comparisons and playing-time assignment |
-| `site/assets/board-*.js`, `board-*.css` | Board Report selections, shared page layout, browser PDF and duplex printing |
+| `site/assets/board-*.js`, `board-*.css` | Board Report selections, shared page layout, PDF, duplex printing and editable PowerPoint downloads |
 | `site/assets/api.js` | Google API transport and response validation |
 | `site/admin/`, `site/assets/admin*` | Existing live instructor portal; authenticated administration and strictly read-only student preview |
 | `site/assets/progression.js` | Saved onboarding stages and transitions |

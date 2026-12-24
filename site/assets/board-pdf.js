@@ -34,7 +34,7 @@ async function crest(team) {
   } finally { URL.revokeObjectURL(url); }
 }
 let artwork;
-function teamArt(team) {
+export function teamArt(team) {
   const id=[team.logoId,team.primaryColor,team.secondaryColor].join(":");
   if (artwork?.id!==id) {
     const image=crest(team);

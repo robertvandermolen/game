@@ -24,6 +24,10 @@
 .br-goal strong { color: white; }
 .br-kicker { color: var(--gold); display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: .79em; text-transform: uppercase; letter-spacing: .1em; }
 .br-head h2 { font-size: clamp(36px, 3.3vw, 54px); line-height: 1; margin-top: 9px; }
+.br-downloads { text-align: right; }
+.br-downloads p { margin-top: 7px; color: #bed4e9; font-size: .88em; line-height: 1.4; }
+.br-export { justify-content: end; }
+.br-export button:disabled:not(.is-working) { opacity: 1; background: #10253b; color: #9ab4ce; border-color: #35506c; }
 .br-export .br-mobile { display: none; }
 .br-error:empty { display: none; }
 .br-error, .br-warning { color: #ffddac; background: #413933; padding: 12px var(--pad); font-size: .9em; }
@@ -120,6 +124,9 @@
 @media (max-width: 900px) {
   .board-report { max-width: 700px; }
   .br-grid { grid-template-columns: minmax(0, 1fr); }
+  .br-downloads { width: 100%; text-align: left; }
+  .br-export { gap: 6px; }
+  .br-export button { flex: 1 1 auto; padding-inline: 6px; gap: 6px; }
   .br-export .br-mobile { display: inline-flex; }
   .br-preview { position: static; }
   .br-preview .br-paper { max-width: 100%; }
@@ -127,11 +134,13 @@
   .board-assignment button { margin-top: 20px; }
   .management-shell:has(.board-report) .banner-numbers { display: none; }
 }
+@media (max-width: 640px) {
+  .br-export { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .br-export button { font-size: .85em; }
+}
 @media (max-width: 580px) {
   .board-report { --pad: 16px; width: 94%; }
   .br-head { gap: 16px; }
-  .br-export { width: 100%; gap: 6px; }
-  .br-export button { flex: 1; padding-inline: 6px; font-size: .85em; gap: 6px; white-space: nowrap; }
   .br-steps button { font-size: .9em; line-height: 1.2; justify-content: start; padding-block: 11px; }
   .br-step-label { display: flex; flex-direction: column; flex: 1; justify-content: space-between; }
   .br-step-label small { margin-top: 5px; }

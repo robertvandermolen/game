@@ -4,10 +4,10 @@ import { workingButton, workingNotice } from "./working.js?v=20261223-progress";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261221-week2";
 import { createPortraitObserver } from "./player-portraits.js?v=20261221-week2";
-import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261223-progress";
-import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261223-board2";
+import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261223-slides";
+import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261223-slides";
 import { meeting1 } from "./board-data.js?v=20261223-board";
-import { activeReport } from "./board-report.js?v=20261223-progress";
+import { activeReport } from "./board-report.js?v=20261223-slides";
 
 import { renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261223-aspn-final";
 

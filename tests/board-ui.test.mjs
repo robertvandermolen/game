@@ -37,6 +37,8 @@ test("the builder gives exact requirements and one next action, reserving comple
     assert.match(start, new RegExp(pair));
   }
   assert.match(start, /data-report-next="1"[^>]*disabled/);
+  assert.match(start, /data-export-report="pptx"[^>]*disabled/);
+  assert.match(start, /all 3 sections for editable slides/);
   assert.match(start, /data-save-report="confirm"[^>]*disabled hidden/);
   editReport(view, "recruitId", picks.recruitId);
   assert.match(render(), /Select one type of evidence/);
@@ -71,6 +73,8 @@ test("the builder gives exact requirements and one next action, reserving comple
   const draft = { evidence, draft: { selection: view.selection } };
   const saved = renderBoardReport(draft);
   assert.match(saved, /Draft · Saved/);
+  assert.match(saved, /Download PowerPoint/);
+  assert.doesNotMatch(saved, /data-export-report="pptx"[^>]*disabled/);
   assert.match(saved, /Ready for review. Confirm and save to finish Week 4/);
   assert.doesNotMatch(saved, /WEEK 4 COMPLETE|data-report-next|data-save-report="confirm"[^>]*(disabled|hidden)/);
   const revision = renderBoardReport({ ...draft, confirmed: { evidence, selection: picks } });
@@ -104,6 +108,7 @@ for (const sport of sports) test(sport + " · personal evidence, anonymous draft
   assert.equal(resume.page, 2);
   assert.match(draftHtml, /Download PDF/);
   assert.match(draftHtml, /Print/);
+  assert.match(draftHtml, /data-export-report="pptx"[^>]*disabled/);
   for (const recruiting of Object.keys(meeting1.recruiting)) {
     for (const playingTime of Object.keys(meeting1.playingTime)) {
       const edits = selection(evidence, recruiting, playingTime);
@@ -112,7 +117,7 @@ for (const sport of sports) test(sport + " · personal evidence, anonymous draft
       for (let section = 0; section < 3; section++) {
         const html = renderBoardReport(draft, { ...view, section });
         assert.match(html, /3 of 3 sections ready/);
-        assert.doesNotMatch(html, /data-save-report="confirm"[^>]*disabled|NaN|undefined|Infinity|recommended/i);
+        assert.doesNotMatch(html, /data-save-report="confirm"[^>]*disabled|data-export-report="pptx"[^>]*disabled|NaN|undefined|Infinity|recommended/i);
         if (section === 1) assert.match(html, /Week 2 selection/);
         if (section === 2) assert.match(html, /in future games/);
       }
@@ -126,6 +131,8 @@ for (const sport of sports) test(sport + " · personal evidence, anonymous draft
   assert.equal(archived.evidence.recruits.length, 1);
   assert.deepEqual(archived.selection, edits);
   assert.match(renderBoardReport(confirmed), /WEEK 4 COMPLETE/);
+  assert.match(renderBoardReport(confirmed), /Editing the slides won’t change your confirmed report/);
+  assert.doesNotMatch(renderBoardReport(confirmed), /data-export-report="pptx"[^>]*disabled/);
   assert.doesNotMatch(renderBoardReport(confirmed), /data-save-report=/);
   const review = renderBoardReport(confirmed, {}, { readOnly: true });
   assert.doesNotMatch(review, /data-switch-report|data-save-report/);
@@ -254,4 +261,6 @@ test("Invalid thresholds stay out of saves; zero and negative targets count, and
   assert.equal(current.selection.recruitId, s.recruitId);
   for (const key of ["slotId", "rateId", "statisticId", "playingTime", "target"]) assert.equal(current.selection[key], null);
   assert.match(renderBoardReport(previous, { archive: false }), /Earlier decisions changed/);
+  assert.match(renderBoardReport(previous, { archive: false }), /data-export-report="pptx"[^>]*disabled/);
+  assert.doesNotMatch(renderBoardReport(previous, { archive: true }), /data-export-report="pptx"[^>]*disabled/);
 });

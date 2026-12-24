@@ -9,7 +9,7 @@ import { renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlay
 import { bindSportsCentral } from "./broadcast.js?v=20261223-aspn-final";
 import { renderPressRow, bindPressRow } from "./press-row.js?v=20261223-aspn-final";
 
-import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261223-progress";
+import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261223-slides";
 import { workingButton, workingNotice } from "./working.js?v=20261223-progress";
 
 // New mutations get a visible default. Long forms also mark the active button.
@@ -709,7 +709,7 @@ export function createManagement({ root, session, onLogout }) {
       bindBoardReport(root, league().boardReports.meeting1, reportView, () => {
         if (!busy && !error && !session.hasPendingSave) message = "";
         render();
-      }, (selection, confirmed) => void mutate(() => session.saveBoardReport("meeting1", selection, confirmed), { type: "boardReport", confirmed }));
+      }, (selection, confirmed) => void mutate(() => session.saveBoardReport("meeting1", selection, confirmed), { type: "boardReport", confirmed }), league().roster);
     }
     if (features().currentSeason && league()?.season) {
       const broadcastCleanup = bindSportsCentral(root, {

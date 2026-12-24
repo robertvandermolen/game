@@ -9,6 +9,7 @@ const SportsStorage = createRequire(import.meta.url)("../backend/apps_script/Cor
 import { renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "../site/assets/season.js";
 import { workingButton, workingNotice } from "../site/assets/working.js";
 import { bindBoardReport, renderBoardReport } from "../site/assets/board-report.js";
+import { meeting1, reportSelection, selectedEvidence } from "../site/assets/board-data.js";
 const boardFixtures = createRequire(import.meta.url)("./fixtures/board.cjs");
 import { renderPressRow } from "../site/assets/press-row.js";
 import { statHelp } from "../site/assets/stat-help.js";
@@ -217,6 +218,7 @@ class ControllerElement {
   contains(element) { return this === element || this.children.some(child => typeof child !== "string" && child.contains(element)); }
   set textContent(value) { this.children = [String(value)]; }
   get textContent() { return this.children.map(child => typeof child === "string" ? child : child.textContent).join(""); }
+  get innerHTML() { return escapeText(this.textContent); } // The adapter only needs restored button labels.
   set innerHTML(markup) {
     this.children = [];
     const stack = [this]; let end = 0;
@@ -1167,7 +1169,15 @@ test('Week 4 controller binds player selection, rate, target, page switching and
     find('[data-report-field="playingTime"][value="target"]').trigger('change');
     assert.equal(find('[data-save-report="confirm"]').disabled, true);
     const target = find('[data-report-target]');
+    const slides = find('[data-export-report="pptx"]');
+    assert.equal(slides.disabled, true);
+    target.value = "0"; target.trigger('input');
+    assert.equal(slides.disabled, false, 'zero is a valid slide threshold');
+    target.value = "0.1234"; target.trigger('input');
+    assert.equal(slides.disabled, true, 'invalid thresholds disable a slide export immediately');
     target.value = String(s.target); target.trigger('input');
+    assert.equal(slides.disabled, false);
+    assert.match(find("#br-slides-help").textContent, /don’t save or confirm/);
     assert.equal(find('[data-report-target]'), target);
     assert.equal(find('[data-save-report="confirm"]').disabled, false);
     click(env, find('[data-report-page="1"]'));
@@ -1200,6 +1210,7 @@ test('Week 4 controller binds player selection, rate, target, page switching and
     assert.equal(find('[data-save-report]'), null);
     assert.ok(find('[data-export-report="pdf"]'));
     assert.ok(find('[data-export-report="print"]'));
+    assert.equal(find('[data-export-report="pptx"]').disabled, false);
     click(env, find('[data-switch-report]'));
     assert.ok(find('[data-save-report="draft"]'));
     assert.ok(find('[data-save-report="confirm"]'));
@@ -1209,6 +1220,51 @@ test('Week 4 controller binds player selection, rate, target, page switching and
     assert.equal(env.location.hash, '#/home');
     assert.equal(find('[data-route="board-report"]'), null);
   } finally { env.controller.dispose(); }
+});
+
+test("PowerPoint export captures the selected edition, recovers after failure and cancels on navigation", async () => {
+  // Use the real event bindings with an inert preview and a delayed file writer.
+  const source = (await readFile(new URL("../site/assets/board-report.js", import.meta.url), "utf8"))
+    .replace(/^import .+;\n/gm, "").replace(/^export /gm, "").replace(/^const loadSlides = .+;\n/m, "");
+  const calls = [];
+  let job = Promise.withResolvers();
+  const loadSlides = async () => ({ downloadSlides(...args) { calls.push(args); return job.promise; } });
+  const bind = vm.runInNewContext(source + "\nbindBoardReport", { meeting1, reportSelection, selectedEvidence, loadSlides, workingButton });
+  const { evidence } = boardFixtures.fixture("womens-basketball");
+  const view = { selection: boardFixtures.selection(evidence, "scouting", "target") };
+  const roster = [{ id: "p", name: "Fictional Player", portraitId: "test", number: 7, stats: { unrelated: true } }];
+  const root = new ControllerElement({});
+  root.innerHTML = renderBoardReport({ evidence }, view);
+  const area = root.querySelector(".board-report");
+  area.isConnected = true;
+  const button = area.querySelector('[data-export-report="pptx"]');
+  bind(root, { evidence }, view, assert.fail, assert.fail, roster);
+  const exportJob = button.trigger("click");
+  assert.equal(button.disabled, true);
+  assert.equal(button.getAttribute("aria-busy"), "true");
+  await button.trigger("click");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  const [report, current, portraits] = calls[0];
+  assert.equal(report.confirmed, false);
+  assert.notEqual(report.selection, view.selection);
+  assert.deepEqual(clone(report.selection), view.selection);
+  assert.deepEqual(Object.keys(portraits[0]).sort(), ["id", "name", "number", "portraitId"]);
+  assert.equal(current(), true);
+  job.reject(new Error("Failed to prepare"));
+  await exportJob;
+  assert.equal(button.disabled, false);
+  assert.equal(button.getAttribute("aria-busy"), "false");
+  assert.equal(button.textContent, "Download PowerPoint");
+  assert.match(area.querySelector(".br-error").textContent, /Could not prepare the PowerPoint/);
+  job = Promise.withResolvers();
+  const retry = button.trigger("click");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(area.querySelector(".br-error").textContent, "");
+  area.isConnected = false;
+  assert.equal(calls[1][1](), false);
+  job.resolve();
+  await retry;
 });
 
 test("a delayed signing stays visibly busy inside the open dialog until the server responds", async () => {
