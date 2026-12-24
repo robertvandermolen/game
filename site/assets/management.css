@@ -29,6 +29,38 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
 .banner-numbers dt { color: var(--light); text-transform: uppercase; font-size: clamp(12px, 1vw, 26px); font-weight: 750; white-space: nowrap; }
 .banner-numbers dd { margin: 10px 0 0; font-family: SM400Condensed, sans-serif; font-weight: 700; font-size: clamp(30px, 2.55vw, 65px); line-height: 1.2; white-space: nowrap; }
 .management-main { width: 93.2%; margin: clamp(30px, 2.15vw, 55px) auto; }
+.week-status {
+  --status-accent: #95eac1;
+  display: flex;
+  align-items: flex-start;
+  gap: clamp(12px, 1vw, 20px);
+  padding: clamp(16px, 1.4vw, 28px);
+  margin-bottom: 22px;
+  border: 1px solid #42877b;
+  border-left: 5px solid var(--status-accent);
+  border-radius: 12px;
+  background: #10383e;
+  scroll-margin-top: 24px;
+}
+.week-status[data-week-draft] { --status-accent: #ffda94; background: #322e29; border-color: #886c45; border-left-color: var(--status-accent); }
+.week-status:focus-visible { outline: 3px solid var(--status-accent); outline-offset: 4px; }
+.week-status > svg {
+  width: 1.8em;
+  height: 1.8em;
+  flex: none;
+  color: #092637;
+  background: var(--status-accent);
+  border-radius: 50%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.week-status > div > h3 { font: 700 1.5em/1.2 SM400Condensed, "Arial Narrow", sans-serif; color: var(--status-accent); margin: 0; }
+.week-status > div > p { color: #f1f7fc; font-size: .98em; line-height: 1.45; margin: 5px 0 0; }
+.management-shell > .week-status { width: 93.2%; margin: 24px auto 0; }
+.management-panel .draft-warning { color: #ffda94; font-size: .92em; margin: 18px 0 0; }
 .management-panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: clamp(24px, 1.7vw, 44px); min-width: 0; }
 .management-panel h2 { font-size: clamp(25px, 1.65vw, 42px); }
 .management-panel p { margin: 16px 0 0; }

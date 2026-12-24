@@ -185,6 +185,15 @@ or manufacture progress. `record.weeks` describes configured access,
 `record.progression` describes readiness, and `record.features` contains the
 student’s gated tools. Keep catch-up notices based on configured class access.
 
+Every assignment, including future weeks, uses `renderWeekStatus` from
+`site/assets/week-status.js` above its selection controls. Show a prominent
+“Week N complete” notice as soon as the server confirms completion and on
+every return to that assignment. Use the saved `progression.completedWeeks`
+fact. Explain what can still change and the actual cutoff, if any. Distinguish
+drafts and unsaved edits from confirmed work. Bring the notice into view on
+confirmation. Keep completed assignments off Team Home. When the last signing
+closes Recruiting, acknowledge it once on the redirect.
+
 
 ## Week 3: “Boom or Bust?”
 
@@ -222,6 +231,11 @@ direction. Historical frequency is not a guaranteed future probability.
 
 One Week 3 coaching decision saves a persistent draft or confirmation with
 server-derived player histories, roles, statistic and comparison snapshots.
+Keep confirmed playing-time decisions editable through Week 4 while Week 3
+is open. Freeze them when Week 5 is unlocked for that league, before any
+further simulation. Students catching up may still save drafts and confirm
+once. After the Week 5 games are recorded, relocking Week 5 does not reopen
+the decision. Enforce this on the server and keep the decision reviewable.
 Confirmed usage adjustments affect future games through sport adapters, never
 past results; Game 6 remains unsimulated until the Week 5 student entry checkpoint. Do not require purchases, recruiting,
 written explanations, manual calculations or a revised Week 2 lineup. Preserve

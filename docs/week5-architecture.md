@@ -8,6 +8,13 @@ unlock plus four completion facts, including the confirmed first Board Report.
 A report revision leaves the existing confirmation intact. Students see the
 earliest available assignment and can return to the poll after submission.
 
+The league's Week 5 unlock freezes a confirmed Week 3 playing-time decision
+even if the student still needs to finish the Board Report. A student catching
+up can save a draft and confirm once. The server checks the effective unlock
+and any recorded poll checkpoint under the shared lock on each new save.
+It projects the result as `season.decision.frozen` for review. Relocking
+Week 5 after the checkpoint keeps the decision final.
+
 Entering the section triggers `student.league.pollAdvance` for the opening
 checkpoint. A login, home visit, read, reload of existing results or instructor
 inspection cannot play a game. The optional night off requires an explicit

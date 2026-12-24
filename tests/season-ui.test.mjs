@@ -85,6 +85,21 @@ for (const sport of sports) test(sport + ': public season contracts render home,
   assert.equal(confirmed.decision.confirmed, true);
   assert.equal(confirmed.decision.usageAdjustment.effectiveAfterGame, 5);
   assert.ok(confirmed.decision.snapshot.starter.logs.length === 5);
+  const editable = renderSeasonAnalysis({ ...league, season: confirmed }, { ...confirmed.decision }, { assignment: true });
+  assert.match(editable, /WEEK 3 COMPLETE.*until Week 5 opens/s);
+  assert.match(editable, /data-save-playing-time="draft"/);
+  assert.ok(editable.indexOf("WEEK 3 COMPLETE") < editable.indexOf("season-comparison-controls"));
+  const catchUp = renderSeasonAnalysis(league, { ...view }, { assignment: true, week5Open: true });
+  assert.match(catchUp, /Once you confirm, your decision is final/);
+  assert.doesNotMatch(catchUp, /WEEK 3 COMPLETE/);
+  assert.match(catchUp, /data-save-playing-time="confirm"/);
+  const frozen = renderSeasonAnalysis({ ...league, season: { ...confirmed, decision: { ...confirmed.decision, frozen: true } } },
+    { ...view, adjustment: 'less' }, { assignment: true });
+  assert.match(frozen, /WEEK 3 COMPLETE.*final for Week 5/s);
+  assert.doesNotMatch(frozen, /data-save-playing-time|unsaved changes|Read-only student preview/);
+  assert.equal((frozen.match(/<select data-season-field="[^"]+"[^>]* disabled/g) || []).length, 3);
+  assert.match(frozen, /<fieldset disabled>.*value="more" data-season-adjustment checked/s);
+  assert.match(frozen, /data-season-target/);
   const rateId = pair.statisticIds.find(id => id.startsWith('rate:'));
   if (rateId) {
     const rates = renderSeasonAnalysis(league, { ...view, statisticId: rateId });

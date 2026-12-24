@@ -1,6 +1,7 @@
+import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { workingButton } from "./working.js?v=20261223-progress";
-import { targetFrequency } from "./season.js?v=20261223-aspn-final";
+import { targetFrequency } from "./season.js?v=20261224-completion";
 import { meeting1, reportSelection, selectedEvidence, validTarget } from "./board-data.js?v=20261223-board";
 
 const loadPDF = () => import("./board-pdf.js?v=20261223-slides");
@@ -241,7 +242,6 @@ function editPanel(report, meeting, view, selected, blocked, readOnly) {
     disabled(blocked || !selected.complete || view.targetError) + (next >= 0 ? ' hidden' : '') + '>' +
     (meeting.confirmed ? "Review &amp; reconfirm" : "Review &amp; confirm") + '</button></div></div>';
   return '<nav class="br-steps" aria-label="Report sections">' + stepButtons(selected, view.section) + '</nav>' +
-    (meeting.confirmed ? '<p class="br-revision">Week 4 is complete. Your confirmed report stays on file until you reconfirm.</p>' : '') +
     (notices.length ? '<p class="br-warning">Earlier decisions changed. Choose fresh evidence for ' + esc(notices.join(" and ")) + '.</p>' : '') +
     '<fieldset class="br-editor" aria-label="' + current.title + ' evidence"' + disabled(blocked || readOnly) + '>' +
     editors[current.id](report, selected, view) + '</fieldset>' + actions;
@@ -263,7 +263,7 @@ function previewPanel(page, confirmed) {
     '<p class="br-note">US Letter · Two pages · Print double-sided, flip on the long edge</p></section>';
 }
 
-export function renderBoardReport(meeting, view = {}, { blocked = false, readOnly = false } = {}) {
+export function renderBoardReport(meeting, view = {}, { completedWeeks, blocked = false, readOnly = false } = {}) {
   const resume = !readOnly && meeting.draft && view.section == null;
   const report = activeReport(meeting, view);
   const selected = selectedEvidence(report.evidence, report.selection);
@@ -280,7 +280,14 @@ export function renderBoardReport(meeting, view = {}, { blocked = false, readOnl
   const versionSwitch = !meeting.confirmed || (readOnly && !meeting.draft) ? '' :
     '<button type="button" data-switch-report data-focus-key="br-switch"' + disabled(blocked) + '>' +
     (report.confirmed ? (meeting.draft || view.dirty ? 'Continue draft' : 'Revise report') : 'View confirmed report') + '</button>';
-  const archive = report.confirmed ? '<div class="br-archive"><h3 tabindex="-1">' + icon("check") + 'WEEK 4 COMPLETE</h3><p>Your report is confirmed. Print both pages on one sheet for the board meeting.</p>' +
+  const weekStatus = renderWeekStatus(4, {
+    completedWeeks, confirmed: !!meeting.confirmed, draft: !!meeting.draft,
+    detail: readOnly ? "The Board Report is confirmed." : report.confirmed ?
+      "Your Board Report is confirmed. You can still revise it and confirm again." :
+      "Your confirmed report stays on file until you reconfirm. Saving a revision as a draft keeps Week 4 complete.",
+    nextStep: readOnly ? "The Board Report is a draft." : "Review and confirm your report to finish Week 4."
+  });
+  const archive = report.confirmed ? '<div class="br-archive"><p>Print both pages on one sheet for the board meeting.</p>' +
     summary(report, selected) + '</div>' : '';
   return '<main class="management-main board-report"><header class="br-head"><div><p class="br-kicker">' +
     icon("report") + 'Week 4 · ' + meeting1.title + '</p><h2>BOARD REPORT</h2></div>' +
@@ -290,7 +297,7 @@ export function renderBoardReport(meeting, view = {}, { blocked = false, readOnl
     '<button type="button" data-export-report="pptx" aria-describedby="br-slides-help"' + disabled(!selected.complete) + '>' +
     icon("slides") + 'Download PowerPoint</button></div>' +
     '<p id="br-slides-help" role="status">' + slidesHelp(report.confirmed, selected.complete) + '</p></div>' + goal + '</header>' +
-    '<p role="alert" class="br-error"></p><div class="br-grid"><section class="br-controls" aria-label="Report builder">' +
+    weekStatus + '<p role="alert" class="br-error"></p><div class="br-grid"><section class="br-controls" aria-label="Report builder">' +
     '<div class="br-edition">' + (report.confirmed ? '' : '<strong role="status" data-report-progress>' + progress(selected) + '</strong>') +
     '<span role="status" class="br-status' + (report.confirmed ? " is-confirmed" : "") + '">' + status +
     '</span>' + (readOnly ? '<span>Read-only preview</span>' : '') + versionSwitch + '</div>' +

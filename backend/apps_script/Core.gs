@@ -258,6 +258,13 @@ var SportsStorage = (function () {
     return resolveWeekAccess(weeksForFeatures(configuredFlags), completion);
   }
 
+  // Allow a first confirmation even when several weeks opened in advance.
+  // Once Games 6 and 7 are recorded, a later relock cannot reopen the choice.
+  function playingTimeFrozen(state, progression) {
+    return progression.completedWeeks.week3 &&
+      (progression.unlockedWeeks.week5 || !!state.league.poll);
+  }
+
   function studentFeatures(configuredFlags, progression) {
     var flags = { traditionalScouting: true };
     // A feature has no student access until an implemented week explicitly
@@ -293,7 +300,10 @@ var SportsStorage = (function () {
       // Current-season information never enters a student's projection before
       // both prerequisites and their own Week 3 unlock are satisfied. Projection
       // is pure: only the explicit student advancement mutation starts games.
-      if (flags.currentSeason === true) league.season = state.league.season ? LeagueCore.seasonRules().project(state.league.season, league) : null;
+      if (flags.currentSeason === true) {
+        league.season = state.league.season ? LeagueCore.seasonRules().project(state.league.season, league) : null;
+        if (league.season && league.season.decision) league.season.decision.frozen = playingTimeFrozen(state, progression);
+      }
       // Project only bounded historical evidence, independently of earlier
       // weeks' interactive screens. Never attach stored reports directly.
       if (flags.boardReports === true) league.boardReports = LeagueCore.boardRules().project(state.league, league, league.season);
@@ -573,6 +583,9 @@ var SportsStorage = (function () {
       var required = isAdvance || isBallot ? 'coachesPoll' : isReport ? 'boardReports' : isLineup ? 'startingLineup' : isSeason ? 'currentSeason' : isPlayingTime ? 'playingTime' : 'recruiting';
       if (request.action !== 'student.league.initialize' && (!current.features[required] || (required === 'recruiting' && recruitingClosed))) {
         fail('FEATURE_LOCKED', 'This activity is currently locked by your instructor.', false);
+      }
+      if (isPlayingTime && playingTimeFrozen(state, current.progression)) {
+        fail('FEATURE_LOCKED', 'Week 3 is complete. Your playing-time decision is final for Week 5. Reload saved progress to review it.', false);
       }
       // Already initialized is a read-only idempotent success, including a second device.
       if (request.action === 'student.league.initialize' && state.league) return { record: current, replayed: true };

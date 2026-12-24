@@ -4,13 +4,13 @@ import { workingButton, workingNotice } from "./working.js?v=20261224-poll";
 import { escapeText as esc } from "./athletic-type.js?v=20261224-poll";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261224-poll";
 import { createPortraitObserver } from "./player-portraits.js?v=20261224-portraits";
-import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261224-portraits";
+import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261224-completion";
 import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261224-poll";
 import { meeting1 } from "./board-data.js?v=20261224-poll";
-import { activeReport } from "./board-report.js?v=20261224-portraits";
+import { activeReport } from "./board-report.js?v=20261224-completion";
 
-import { renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents, currentLeague } from "./season.js?v=20261224-poll";
-import { renderPoll, bindPoll } from "./poll.js?v=20261224-poll";
+import { renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents, currentLeague } from "./season.js?v=20261224-completion";
+import { renderPoll, bindPoll } from "./poll.js?v=20261224-completion";
 
 import { bindSportsCentral } from "./broadcast.js?v=20261224-poll";
 import { renderPressRow, bindPressRow } from "./press-row.js?v=20261224-poll";

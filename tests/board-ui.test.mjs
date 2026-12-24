@@ -79,7 +79,7 @@ test("the builder gives exact requirements and one next action, reserving comple
   assert.doesNotMatch(saved, /WEEK 4 COMPLETE|data-report-next|data-save-report="confirm"[^>]*(disabled|hidden)/);
   const revision = renderBoardReport({ ...draft, confirmed: { evidence, selection: picks } });
   assert.match(revision, /Revision · Saved/);
-  assert.match(revision, /Week 4 is complete.*stays on file until you reconfirm/);
+  assert.match(revision, /WEEK 4 COMPLETE.*stays on file until you reconfirm/);
   assert.match(revision, /Review &amp; reconfirm/);
 });
 

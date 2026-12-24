@@ -1,3 +1,4 @@
+import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { aspnMark } from "./broadcast.js?v=20261223-aspn-final";
 
@@ -299,7 +300,7 @@ function reveal(p) {
         <div><h4>${name(p, r.teamId)}</h4><p>${record(r)} · ${r.points} poll points</p></div></div>`).join("")}</div>
   </section>`;
 }
-export function renderPoll(league, view = {}, { readOnly = false, blocked = false, busy = false } = {}) {
+export function renderPoll(league, view = {}, { completedWeeks, readOnly = false, blocked = false, busy = false } = {}) {
   const p = league.poll;
   view.readOnly = readOnly;
   view.blocked = blocked;
@@ -318,15 +319,22 @@ export function renderPoll(league, view = {}, { readOnly = false, blocked = fals
   view.tab ??= p.ballot?.confirmed ? "official" : p.ballot ? "ballot" : "standings";
   const published = p.editions.length > 0;
   const voting = !p.ballot?.confirmed;
+  const status = renderWeekStatus(5, {
+    completedWeeks, confirmed: published && p.ballot?.confirmed, draft: p.ballot?.confirmed === false,
+    detail: p.checkpoint === "opening" ? "Your ballot is final. Day 2, the night off, is optional." :
+      "Your ballot is final. No further action is required.",
+    nextStep: readOnly ? "The ballot is a draft." : "Review and submit your ballot to finish Week 5."
+  });
   if (view.reveal && published && !readOnly && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-    return `<main class="management-main coaches-poll">${reveal(p)}</main>`;
+    return `<main class="management-main coaches-poll">${status}${reveal(p)}</main>`;
   }
   view.reveal = false;
   const section = { standings, compare, ballot, official }[view.tab];
   return `<main class="management-main coaches-poll">
+    ${status}
     <header class="cp-header">
       <div class="cp-mast">${aspnMark()}<h2>Coaches Poll</h2>
-        <span>${readOnly ? "Read-only preview · " : ""}${published ? "Week 5 complete ✓" : "Week 5 · Who’s Number One?"}</span>
+        <span>${readOnly ? "Read-only preview · " : ""}Week 5 · Who’s Number One?</span>
       </div>
       <div class="cp-line"><div><b>If everybody played tomorrow, who would you pick to win?</b>
         <p>${voting ? `Rank all ${p.teams.length} teams including yours, choose one fact for No. 1 and submit. There’s no single right ballot.` :
@@ -365,7 +373,7 @@ export function bindPoll(root, view, render, { save, advance } = {}) {
     const finish = () => {
       if (!view.reveal) return;
       view.reveal = false;
-      refresh(".cp-official");
+      refresh(".week-status");
     };
     click("[data-skip-reveal]", finish);
     const timer = setInterval(() => {

@@ -9,6 +9,7 @@ const SportsStorage = createRequire(import.meta.url)("../backend/apps_script/Cor
 import { renderPoll, bindPoll } from "../site/assets/poll.js";
 import { currentLeague, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "../site/assets/season.js";
 import { workingButton, workingNotice } from "../site/assets/working.js";
+import { renderWeekStatus } from "../site/assets/week-status.js";
 import { bindBoardReport, renderBoardReport } from "../site/assets/board-report.js";
 import { meeting1, reportSelection, selectedEvidence } from "../site/assets/board-data.js";
 const boardFixtures = createRequire(import.meta.url)("./fixtures/board.cjs");
@@ -271,7 +272,7 @@ function controllerHarness(initialRecord = controllerRecord(), width = 1280) {
     refresh: async () => { record.version++; },
     retry: async () => { session.hasPendingSave = false; record.version++; },
   };
-  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, statHelp, renderPoll, bindPoll, currentLeague, workingButton, workingNotice, renderBoardReport, bindBoardReport, renderPressRow, bindSportsCentral: (_root, options) => { mediaBindings.last = options; return () => mediaBindings.disposals++; }, bindPressRow: () => () => {}, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents, setTimeout, clearTimeout, esc: escapeText, athleticText,
+  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, statHelp, renderWeekStatus, renderPoll, bindPoll, currentLeague, workingButton, workingNotice, renderBoardReport, bindBoardReport, renderPressRow, bindSportsCentral: (_root, options) => { mediaBindings.last = options; return () => mediaBindings.disposals++; }, bindPressRow: () => () => {}, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents, setTimeout, clearTimeout, esc: escapeText, athleticText,
     window: { innerWidth: width, innerHeight: 844, scrollTo() {}, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) },
     history: { replaceState(_state, _title, url) { location.hash = url.startsWith("#") ? url : ""; } },
     createPortraitObserver: () => () => {}, renderLogo: async () => "",
@@ -698,6 +699,7 @@ test('real lineup editor progresses through three choices, compares totals and s
       assert.ok(env.root.querySelector('[aria-label="Eligible player totals"]'));
     }
     assert.equal(env.root.querySelector('[data-save-lineup="confirm"]').disabled, false);
+    assert.equal(env.root.querySelector('[data-week-complete="2"]'), null, 'three local choices still need confirmation');
     click(env, env.root.querySelector('[data-save-lineup="confirm"]'));
     assert.ok(env.root.querySelector('[data-save-lineup="confirm"].is-working'));
     await Promise.resolve(); await Promise.resolve();
@@ -873,8 +875,33 @@ test('recruiting closure: unfinished Week 1 and completed Week 1 before Week 2 r
       env.navigate('#/recruiting');
       assert.equal(env.location.hash, '#/recruiting');
       assert.ok(env.root.querySelector('.recruiting-main'));
+      assert.equal(!!env.root.querySelector('[data-week-complete="1"]'), complete);
     } finally { env.controller.dispose(); }
   }
+});
+
+test('weekly status: final signing acknowledges Week 1 once when recruiting closes', async () => {
+  const record = week2Record('basketball', false), env = controllerHarness(record);
+  const player = record.league.candidates.find(item => item.recruitable);
+  Object.defineProperty(env.session, 'record', { get: () => clone(record) });
+  env.session.sign = async () => {
+    record.league.roster.push(player);
+    record.league.totalSpots = record.league.roster.length;
+    record.league.openings = [];
+    record.league.complete = true;
+    record.version++;
+  };
+  try {
+    env.controller.testing.openSigning(player.id);
+    click(env, env.document.body.querySelector('[data-confirm-sign]'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(env.location.hash, '#/home');
+    assert.ok(env.root.querySelector('[data-week-complete="1"]'));
+    assert.deepEqual(env.root.querySelectorAll('[data-assignment-week]').map(card => card.dataset.assignmentWeek), ['2']);
+    env.navigate('#/lineup');
+    env.navigate('#/home');
+    assert.equal(env.root.querySelector('[data-week-complete="1"]'), null);
+  } finally { env.controller.dispose(); }
 });
 
 test('sequential work: unfinished recruiting hides every Week 2 tool and direct lineup links return to current work', () => {
@@ -977,6 +1004,48 @@ test('Week 3 controller keeps prior-week relocks independent, routes results and
     await Promise.resolve(); await Promise.resolve();
     assert.deepEqual(JSON.parse(JSON.stringify(sent)), { decision: { starterId: pair.starterId, reserveId: pair.reserveId, statisticId: pair.statisticIds[0], adjustment: 'same' }, confirmed: true });
     assert.deepEqual(env.session.record, before, 'Rendering and fictional transport do not mutate saved fixture progress');
+  } finally { env.controller.dispose(); }
+});
+
+test('weekly status: a saved Week 3 decision survives navigation and unsaved edits until a draft reopens the week', async () => {
+  const record = week3ControllerRecord(), season = record.league.season, pair = season.pairs[0];
+  season.decision = { starterId: pair.starterId, reserveId: pair.reserveId, statisticId: pair.statisticIds[0], adjustment: 'same', confirmed: false };
+  const env = controllerHarness(record, 375), find = selector => env.root.querySelector(selector);
+  const pending = Promise.withResolvers();
+  Object.defineProperty(env.session, 'record', { get: () => clone(record) });
+  env.session.savePlayingTime = async (decision, confirmed) => {
+    if (confirmed) await pending.promise;
+    season.decision = { ...decision, confirmed };
+    record.progression.completedWeeks.week3 = confirmed;
+    record.progression.currentWeek = confirmed ? null : 'week3';
+    record.version++;
+  };
+  try {
+    env.navigate('#/lineup');
+    assert.ok(find('[data-week-complete="2"]'));
+    env.navigate('#/playing-time');
+    assert.ok(find('[data-week-draft="3"]'));
+    click(env, find('[data-save-playing-time="confirm"]'));
+    assert.equal(find('[data-week-complete]'), null);
+    pending.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    const notice = find('[data-week-complete="3"]');
+    assert.match(notice.textContent, /Week 3 complete/i);
+    assert.ok(notice.contains(env.document.activeElement), 'confirmation brings the notice into focus');
+    env.navigate('#/season-analysis');
+    assert.equal(find('.week-status'), null);
+    env.navigate('#/playing-time');
+    await env.controller.testing.reload();
+    assert.ok(find('[data-week-complete="3"]'));
+    find('[data-season-adjustment][value="more"]').trigger('change');
+    assert.match(find('[data-week-complete="3"]').textContent, /unsaved|haven.t saved|not saved/i);
+    assert.equal(season.decision.adjustment, 'same');
+    click(env, find('[data-save-playing-time="draft"]'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(find('[data-week-complete]'), null);
+    assert.ok(find('[data-week-draft="3"]'));
+    env.navigate('#/home');
+    assert.ok(find('[data-assignment-week="3"]'));
   } finally { env.controller.dispose(); }
 });
 
@@ -1208,11 +1277,13 @@ test('Week 4 controller binds player selection, rate, target, page switching and
     assert.equal(find('[data-assignment-week]'), null);
     click(env, find('[data-route="board-report"]'));
     assert.match(env.root.textContent, /WEEK 4 COMPLETE/);
+    assert.ok(find('[data-week-complete="4"]'));
     assert.equal(find('[data-save-report]'), null);
     assert.ok(find('[data-export-report="pdf"]'));
     assert.ok(find('[data-export-report="print"]'));
     assert.equal(find('[data-export-report="pptx"]').disabled, false);
     click(env, find('[data-switch-report]'));
+    assert.ok(find('[data-week-complete="4"]'), 'a revision keeps the confirmed report on file');
     assert.ok(find('[data-save-report="draft"]'));
     assert.ok(find('[data-save-report="confirm"]'));
     record.features.boardReports = false;
@@ -1375,6 +1446,7 @@ test('Week 5 only plays on entry, keeps the assignment until submit and requires
     assert.match(find('.working-notice').textContent, /Submitting your ballot/);
     await settled();
     click(env, find('[data-skip-reveal]'));
+    assert.ok(find('[data-week-complete="5"]'), 'the night off is optional');
     assert.ok(find('[data-poll-night]'));
     env.navigate('#/home');
     assert.equal(find('[data-assignment-week]'), null);
@@ -1385,6 +1457,7 @@ test('Week 5 only plays on entry, keeps the assignment until submit and requires
     assert.match(find('.working-notice').textContent, /counting votes/);
     await settled();
     assert.match(find('.cp-night').textContent, /Before · Poll 1/);
+    assert.ok(find('[data-week-complete="5"]'));
     assert.equal(find('[data-poll-night]'), null);
     assert.deepEqual(calls, ['opening', 'draft', 'submit', 'nightOff']);
   } finally { env.controller.dispose(); }

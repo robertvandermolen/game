@@ -56,7 +56,6 @@
 .br-field, .br-options legend { font-weight: 700; color: #f0f5fc; }
 .br-field :is(select, input) { display: block; margin-top: 8px; }
 .br-note, .br-confirm p, .br-archive p { color: #b8cbe0; font-size: .92em; line-height: 1.5; }
-.br-revision { color: #95e0be; padding: 14px var(--pad) 0; font-size: .92em; }
 .br-options { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
 .br-options legend { margin-bottom: 10px; }
 .br-options label { display: flex; align-items: start; cursor: pointer; gap: 10px; padding: 15px; border-radius: 8px; background: #0d2037; border: 1px solid #36536e; }
@@ -80,10 +79,8 @@
 .br-pair span, .br-summary span { color: #c1d1e2; font-size: .86em; }
 .br-decision strong { display: block; }
 .br-archive, .br-confirm { padding: var(--pad); }
-.br-archive h3, .br-confirm h3 { margin: 8px 0; }
+.br-confirm h3 { margin: 8px 0; }
 .br-archive { padding-top: 0; }
-.br-archive h3 { display: flex; align-items: center; gap: 8px; color: #97e7c3; scroll-margin-block: 18px; }
-.br-archive h3 svg { background: #123f40; border-radius: 50%; padding: 4px; }
 .br-summary { list-style: none; display: grid; gap: 18px; margin-block: 24px; }
 .br-summary li { border-top: 1px solid var(--hairline); padding-top: 18px; }
 .br-summary strong { font-size: 1.15em; }

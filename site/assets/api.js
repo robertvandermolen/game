@@ -192,6 +192,10 @@ function seasonDecision(value) {
   object(value); if (!['more', 'same', 'less'].includes(value.adjustment) || typeof value.confirmed !== 'boolean') projectionError();
   const result = { starterId: text(value.starterId, 100), reserveId: text(value.reserveId, 100), statisticId: text(value.statisticId, 100),
     adjustment: value.adjustment, confirmed: value.confirmed, updatedAt: text(value.updatedAt, 80) };
+  if (value.frozen !== undefined) {
+    if (typeof value.frozen !== 'boolean' || value.frozen && !value.confirmed) projectionError();
+    result.frozen = value.frozen;
+  }
   if (value.usageAdjustment != null) result.usageAdjustment = seasonUsage(value.usageAdjustment);
   if (value.snapshot != null) {
     object(value.snapshot); object(value.snapshot.comparison);
@@ -764,6 +768,7 @@ export function createSession(api) {
       return exclusive(async () => {
         if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
         if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
+        if (record.league?.season?.decision?.frozen) throw new ApiError("FEATURE_LOCKED", "Your playing-time decision is final for Week 5.");
         if (!decision || typeof confirmed !== 'boolean' || !['more', 'same', 'less'].includes(decision.adjustment)) throw new ApiError("VALIDATION", "Choose a starter, reserve, supporting statistic and playing-time adjustment.");
         pending = api.makeRequest("student.league.playingTime", { accessCode,
           decision: { starterId: decision.starterId, reserveId: decision.reserveId, statisticId: decision.statisticId, adjustment: decision.adjustment },

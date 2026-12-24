@@ -220,6 +220,74 @@ test('confirmed decisions survive relocks and expired receipts, reject stale wri
   assert.equal(f.advance(f.get()).data.replayed, true); assert.deepEqual(f.db.rows[0].state.league.season, season);
 });
 
+test('Week 3 freeze: Week 4 allows revisions until the effective Week 5 unlock, even before the report is complete', async () => {
+  const { validateRecord } = await import('../site/assets/api.js');
+  const f = reportReady(), initial = f.get(), action = 'student.league.playingTime';
+  const decision = { ...firstDecision(initial.league.season), adjustment: 'less' };
+  const request = { accessCode: code, expectedVersion: initial.version, confirmed: true, decision };
+  const id = crypto.randomUUID();
+  assert.equal(initial.features.boardReports, true);
+  assert.equal(initial.league.season.decision.frozen, false);
+  const edited = success(f.send(action, request, id)).record;
+  assert.equal(edited.league.season.decision.adjustment, 'less');
+  assert.equal(edited.league.season.decision.frozen, false);
+  // A league override can open Week 5 without changing the game version.
+  f.db.meta.accounts[edited.gameId].weekOverrides.week5 = true;
+  const before = clone(f.db);
+  const frozen = f.get();
+  assert.equal(frozen.progression.unlockedWeeks.week5, true);
+  assert.equal(frozen.features.coachesPoll, false);
+  assert.equal(frozen.features.playingTime, true);
+  assert.equal(frozen.league.season.decision.frozen, true);
+  assert.equal(frozen.league.season.completedGames, 5);
+  assert.equal(frozen.league.poll, undefined);
+  for (const confirmed of [false, true]) {
+    expectError(f.send(action, { ...request, expectedVersion: edited.version, confirmed,
+      decision: { ...decision, adjustment: 'more' } }), 'FEATURE_LOCKED');
+  }
+  const replay = success(f.send(action, request, id));
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.record.league.season.decision.frozen, true);
+  assert.deepEqual(f.db, before, 'reads, retries and rejected saves never write or start games');
+  assert.equal(validateRecord(frozen).league.season.decision.frozen, true);
+});
+
+test('Week 3 freeze: a student catching up can still save a draft and confirm once after Week 5 opens', () => {
+  const f = fixture();
+  f.db.features.weeks.week4 = f.db.features.weeks.week5 = true;
+  const initial = success(f.advance()).record;
+  const decision = firstDecision(initial.league.season);
+  const save = (record, confirmed) => f.send('student.league.playingTime',
+    { accessCode: code, expectedVersion: record.version, decision, confirmed });
+  const draft = success(save(initial, false)).record;
+  assert.equal(draft.league.season.decision.frozen, false);
+  assert.equal(draft.progression.currentWeek, 'week3');
+  const ready = success(save(draft, true)).record;
+  assert.equal(ready.league.season.decision.frozen, true);
+  assert.equal(ready.progression.currentWeek, 'week4');
+  assert.deepEqual(ready.league.season.games, initial.league.season.games);
+  assert.equal(f.db.rows[0].state.league.poll, undefined);
+  expectError(save(ready, false), 'FEATURE_LOCKED');
+});
+
+test('Week 3 freeze: relocking Week 5 after its opening checkpoint keeps the confirmed decision read-only', () => {
+  const f = reportReady(), initial = f.get();
+  const selection = reportSelection(initial.league.boardReports.meeting1.evidence);
+  const report = success(f.send(reportAction, reportRequest(initial, selection))).record;
+  f.db.features.weeks.week5 = true;
+  const opened = success(f.send('student.league.pollAdvance',
+    { accessCode: code, expectedVersion: report.version, checkpoint: 'opening' })).record;
+  assert.equal(opened.league.poll.completedGames, 7);
+  f.db.features.weeks.week5 = false;
+  const before = clone(f.db), record = f.get();
+  assert.equal(record.progression.unlockedWeeks.week5, false);
+  assert.equal(record.league.poll, undefined);
+  assert.equal(record.league.season.decision.frozen, true);
+  expectError(f.send('student.league.playingTime', { accessCode: code, expectedVersion: record.version,
+    confirmed: true, decision: { ...firstDecision(record.league.season), adjustment: 'less' } }), 'FEATURE_LOCKED');
+  assert.deepEqual(f.db, before);
+});
+
 test('saved generation-v1 and v2 leagues remain byte-stable on reads and instructor inspection never starts or advances games', () => {
   for (const generatorVersion of [1, 2]) {
     const f = fixture('mens-basketball', { generatorVersion }), before = clone(f.db);
