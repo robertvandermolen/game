@@ -41,6 +41,7 @@ import { createAssetLoader, renderLogo } from "../site/assets/branding.js";
 import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "../site/assets/management.js";
 import { meeting1 } from "../site/assets/board-data.js";
 import { activeReport } from "../site/assets/board-report.js";
+import { workingButton, workingNotice } from "../site/assets/working.js";
 
 const failure = code => Object.assign(Error("Isolated fixture " + code), { code });
 const token = "S".repeat(43);
@@ -320,11 +321,39 @@ async function cachedDashboardFixture() {
   let clock = Date.parse("2027-01-01T12:00:00Z"), handler = async () => ({ accounts: [{ gameId: "league-001", accountVersion: 2, recordVersion: 3 }], adminVersion: 1 });
   class FixtureDate extends Date { static now() { return clock; } }
   const calls = [], renders = [];
-  const context = vm.createContext({ featuresForProgress, SPORT_IDS, sportLabel, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, ADMIN_URL, accountTargets, Date: FixtureDate, calls, renders,
+  const context = vm.createContext({ featuresForProgress, SPORT_IDS, sportLabel, document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText, ADMIN_URL, accountTargets, Date: FixtureDate, calls, renders, workingNotice, localDate,
     respond: async (action, fields) => { calls.push({ action, fields }); return handler(action, fields); } });
   vm.runInContext(source.slice(0, bootstrap) + '\nsession={authenticated:true,hasPending:false,call:respond};render=()=>renders.push({section,busy,ids:accounts.map(account=>account.gameId),loading:pendingReads.has(readKey())});globalThis.loadFixture=(next,force=false)=>loadSection(next,{force});globalThis.writeFixture=()=>adminCall("admin.accounts.rename",{target:{gameId:"league-001",expectedVersion:2,expectedRecordVersion:3},homeCity:"Fixture City",nickname:"Foxes"});globalThis.cacheSize=()=>readCache.size;', context);
   return { context, calls, renders, advance(ms) { clock += ms; }, respondWith(fn) { handler = fn; } };
 }
+
+test("dashboard clears pending status on navigation, completed saves and failed requests", async () => {
+  const f = await cachedDashboardFixture();
+  const status = () => vm.runInContext("feedback() + readStatus()", f.context);
+  let finish;
+  f.respondWith(() => new Promise(resolve => { finish = resolve; }));
+  const reading = f.context.loadFixture("accounts");
+  assert.match(status(), /role="status".*work-spinner.*Loading accounts/);
+  await f.context.loadFixture("settings");
+  assert.doesNotMatch(status(), /work-spinner/);
+  await new Promise(resolve => setImmediate(resolve));
+  finish({ accounts: [] });
+  await reading;
+  const saving = f.context.perform(() => f.context.loadFixture("accounts", true), "Saved.", "Saving team name…");
+  assert.match(status(), /Saving team name/);
+  assert.equal(status().match(/work-spinner/g).length, 1, "the follow-up read shares the save notification");
+  let duplicate = false;
+  await f.context.perform(() => { duplicate = true; });
+  assert.equal(duplicate, false);
+  await new Promise(resolve => setImmediate(resolve));
+  finish({ accounts: [] });
+  await saving;
+  assert.match(status(), /Saved\./);
+  assert.doesNotMatch(status(), /work-spinner/);
+  await f.context.perform(async () => { throw failure("TRANSPORT"); });
+  assert.match(status(), /TRANSPORT/);
+  assert.doesNotMatch(status(), /work-spinner/);
+});
 
 test("dashboard tabs reuse fresh reads, show stale content immediately, and force Refresh through the server", async () => {
   const f = await cachedDashboardFixture();
@@ -524,6 +553,7 @@ test('Week 4 report inspection renders both saved pages and switches between dra
   const calls = [], renders = [], exports = [], pages = [];
   const control = key => ({
     dataset: { reportVersion: key }, addEventListener(name, fn) { this[name] = fn; },
+    classList: { toggle(name, enabled) { this[name] = enabled; } },
     setAttribute(name, value) { this[name] = value; }
   });
   const versions = [control('confirmed'), control('draft')];
@@ -542,7 +572,7 @@ test('Week 4 report inspection renders both saved pages and switches between dra
     weekReset: { catalog: [{ key: 'week4', label: 'Week 4', available: true }] } };
   const before = structuredClone(detail);
   const ctx = vm.createContext({ SPORT_IDS, document: { getElementById: () => root, createElement: () => control() },
-    createAssetLoader: () => () => {}, esc: escapeText, localDate, calls, fixtureDetail: detail, panel, meeting1, activeReport,
+    createAssetLoader: () => () => {}, esc: escapeText, localDate, calls, fixtureDetail: detail, panel, meeting1, activeReport, workingButton,
     previewReport: async (node, report, index) => renders.push({ node, report, index }),
     printReport: async report => exports.push(report), downloadReport: async report => exports.push(report) });
   vm.runInContext(source.slice(0, bootstrap) + `
@@ -560,7 +590,14 @@ test('Week 4 report inspection renders both saved pages and switches between dra
   assert.doesNotMatch(ctx.markup, /data-reset-week|data-rename-team|data-account-operation|student\.league|data-save|data-confirm/);
   assert.equal(pages.length, 2);
   assert.deepEqual(renders.map(r => [r.index, r.report.evidence.team, r.report.selection.recruitId]), [[1, 'Frozen', 'A'], [2, 'Frozen', 'A']]);
-  await download.click();
+  assert.match(pages[0].innerHTML, /work-spinner.*Preparing page 1/);
+  const exporting = download.click();
+  assert.equal(download.classList['is-working'], true);
+  assert.equal(print.disabled, true);
+  assert.match(elements['[data-report-status]'].textContent, /Preparing PDF/);
+  await exporting;
+  assert.equal(download.classList['is-working'], false);
+  assert.equal(print.disabled, false);
   versions[1].click();
   assert.equal(versions[1]['aria-pressed'], 'true');
   assert.equal(pages.length, 2);

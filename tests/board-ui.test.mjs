@@ -26,6 +26,59 @@ function choose(f, edits, confirm) {
 const board = f => validateRecord(incoming(f)).league.boardReports.meeting1;
 const route = parseManagementRoute("#/board-report");
 
+test("the builder gives exact requirements and one next action, reserving completion for confirmation", () => {
+  const { evidence } = fixture("womens-basketball");
+  const meeting = { evidence }, view = {}, picks = selection(evidence, "comparison", "target");
+  const render = () => renderBoardReport(meeting, view);
+  const start = render();
+  assert.match(start, /one piece of evidence per section/);
+  assert.match(start, /confirm your report.*finish Week 4/);
+  for (const pair of ["1 signing.*1 evidence type", "1 starter.*1 rate", "1 statistic.*1 view"]) {
+    assert.match(start, new RegExp(pair));
+  }
+  assert.match(start, /data-report-next="1"[^>]*disabled/);
+  assert.match(start, /data-save-report="confirm"[^>]*disabled hidden/);
+  editReport(view, "recruitId", picks.recruitId);
+  assert.match(render(), /Select one type of evidence/);
+  editReport(view, "recruiting", "comparison");
+  assert.match(render(), /Choose one unsigned player/);
+  assert.match(render(), /0 of 3 sections ready/);
+  editReport(view, "alternativeId", picks.alternativeId);
+  assert.match(render(), /data-report-next="1"[^>]*>Next · Starting lineup/);
+  assert.doesNotMatch(render(), /data-report-next="1"[^>]*disabled/);
+  view.section = 1;
+  editReport(view, "slotId", picks.slotId);
+  assert.match(render(), /Select one rate for both players/);
+  editReport(view, "rateId", picks.rateId);
+  assert.match(render(), /2 of 3 sections ready/);
+  assert.match(render(), /data-report-next="2"[^>]*>Next · Playing time/);
+  view.section = 2;
+  editReport(view, "statisticId", picks.statisticId);
+  assert.match(render(), /Select one way to display/);
+  editReport(view, "playingTime", "target");
+  assert.match(render(), /Enter a threshold to finish/);
+  assert.match(render(), /data-save-report="confirm"[^>]*disabled/);
+  editReport(view, "target", "", true);
+  assert.match(render(), /aria-invalid="true"/);
+  assert.match(render(), /data-save-report="draft"[^>]*disabled/);
+  editReport(view, "playingTime", "games");
+  assert.equal(view.targetError, false);
+  assert.doesNotMatch(render(), /data-report-target|data-report-next|data-save-report="draft"[^>]*disabled/);
+  editReport(view, "playingTime", "target");
+  editReport(view, "target", "0");
+  assert.match(render(), /3 of 3 sections ready/);
+  assert.match(render(), /Review &amp; confirm/);
+  const draft = { evidence, draft: { selection: view.selection } };
+  const saved = renderBoardReport(draft);
+  assert.match(saved, /Draft · Saved/);
+  assert.match(saved, /Ready for review. Confirm and save to finish Week 4/);
+  assert.doesNotMatch(saved, /WEEK 4 COMPLETE|data-report-next|data-save-report="confirm"[^>]*(disabled|hidden)/);
+  const revision = renderBoardReport({ ...draft, confirmed: { evidence, selection: picks } });
+  assert.match(revision, /Revision · Saved/);
+  assert.match(revision, /Week 4 is complete.*stays on file until you reconfirm/);
+  assert.match(revision, /Review &amp; reconfirm/);
+});
+
 for (const sport of sports) test(sport + " · personal evidence, anonymous drafts and confirmed editions remain separate", () => {
   const f = fixture(sport), { evidence } = f;
   const meeting = board(f);
@@ -42,7 +95,13 @@ for (const sport of sports) test(sport + " · personal evidence, anonymous draft
   const draftHtml = renderBoardReport(draft);
   assert.match(draftHtml, /Draft · Saved/);
   assert.match(draftHtml, /1 of 3 sections ready/);
-  assert.ok(draftHtml.includes(evidence.recruits[0].strength));
+  assert.match(draftHtml, /Choose one of your three Week 2 starters/);
+  assert.ok(renderBoardReport(draft, { section: 0 }).includes(evidence.recruits[0].strength));
+  const resume = {};
+  const twoReady = { ...selection(evidence), statisticId: null, playingTime: null, target: null };
+  renderBoardReport({ evidence, draft: { selection: twoReady } }, resume);
+  assert.equal(resume.section, 2);
+  assert.equal(resume.page, 2);
   assert.match(draftHtml, /Download PDF/);
   assert.match(draftHtml, /Print/);
   for (const recruiting of Object.keys(meeting1.recruiting)) {

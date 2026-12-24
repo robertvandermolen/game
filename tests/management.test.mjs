@@ -7,6 +7,7 @@ const Week2Core = createRequire(import.meta.url)("../backend/apps_script/Week2.g
 const SeasonCore = createRequire(import.meta.url)("../backend/apps_script/Season.gs");
 const SportsStorage = createRequire(import.meta.url)("../backend/apps_script/Core.gs");
 import { renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "../site/assets/season.js";
+import { workingButton, workingNotice } from "../site/assets/working.js";
 import { bindBoardReport, renderBoardReport } from "../site/assets/board-report.js";
 const boardFixtures = createRequire(import.meta.url)("./fixtures/board.cjs");
 import { renderPressRow } from "../site/assets/press-row.js";
@@ -184,7 +185,11 @@ class ControllerElement {
     this.listeners = new Map();
     this.open = false;
     this.style = {};
-    this.classList = { toggle() {}, add() {}, remove() {} };
+    this.classList = { toggle: (key, enabled) => {
+      const names = new Set((this.attributes.class || "").split(/\s+/).filter(Boolean));
+      if (enabled) names.add(key); else names.delete(key);
+      this.attributes.class = [...names].join(" ");
+    }, add() {}, remove() {} };
   }
   getBoundingClientRect() { return { left: 100, top: 150, bottom: 190, width: 150, height: 40 }; }
   setAttribute(key, value) { this.attributes[key] = String(value); }
@@ -263,7 +268,7 @@ function controllerHarness(initialRecord = controllerRecord(), width = 1280) {
     refresh: async () => { record.version++; },
     retry: async () => { session.hasPendingSave = false; record.version++; },
   };
-  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, statHelp, renderBoardReport, bindBoardReport, renderPressRow, bindSportsCentral: (_root, options) => { mediaBindings.last = options; return () => mediaBindings.disposals++; }, bindPressRow: () => () => {}, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents, setTimeout, clearTimeout, esc: escapeText, athleticText,
+  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, statHelp, workingButton, workingNotice, renderBoardReport, bindBoardReport, renderPressRow, bindSportsCentral: (_root, options) => { mediaBindings.last = options; return () => mediaBindings.disposals++; }, bindPressRow: () => () => {}, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents, setTimeout, clearTimeout, esc: escapeText, athleticText,
     window: { innerWidth: width, innerHeight: 844, scrollTo() {}, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) },
     history: { replaceState(_state, _title, url) { location.hash = url.startsWith("#") ? url : ""; } },
     createPortraitObserver: () => () => {}, renderLogo: async () => "",
@@ -691,6 +696,7 @@ test('real lineup editor progresses through three choices, compares totals and s
     }
     assert.equal(env.root.querySelector('[data-save-lineup="confirm"]').disabled, false);
     click(env, env.root.querySelector('[data-save-lineup="confirm"]'));
+    assert.ok(env.root.querySelector('[data-save-lineup="confirm"].is-working'));
     await Promise.resolve(); await Promise.resolve();
     assert.deepEqual(JSON.parse(JSON.stringify(sent)), { choices: decisions, confirmed: true });
   } finally { env.controller.dispose(); }
@@ -963,6 +969,8 @@ test('Week 3 controller keeps prior-week relocks independent, routes results and
     const confirm = env.root.querySelector('[data-save-playing-time="confirm"]');
     assert.equal(confirm.disabled, false);
     click(env, confirm);
+    assert.ok(env.root.querySelector('[data-save-playing-time="confirm"].is-working'));
+    assert.equal(env.root.querySelector('[data-save-playing-time="draft"].is-working'), null);
     await Promise.resolve(); await Promise.resolve();
     assert.deepEqual(JSON.parse(JSON.stringify(sent)), { decision: { starterId: pair.starterId, reserveId: pair.reserveId, statisticId: pair.statisticIds[0], adjustment: 'same' }, confirmed: true });
     assert.deepEqual(env.session.record, before, 'Rendering and fictional transport do not mutate saved fixture progress');
@@ -1145,10 +1153,15 @@ test('Week 4 controller binds player selection, rate, target, page switching and
     click(env, find('[data-report-pick="recruitId"][value="' + s.recruitId + '"]'));
     find('[data-report-field="recruiting"][value="comparison"]').trigger('change');
     field('alternativeId', s.alternativeId);
+    click(env, find('[data-report-next="1"]'));
+    assert.equal(env.document.activeElement, find('[data-report-section="1"]'));
+    click(env, find('[data-report-section="0"]'));
+    assert.equal(find('[data-report-field="alternativeId"]').value, s.alternativeId);
     click(env, find('[data-report-section="1"]'));
     click(env, find('[data-report-pick="slotId"][value="' + s.slotId + '"]'));
     field('rateId', s.rateId);
-    click(env, find('[data-report-section="2"]'));
+    click(env, find('[data-report-next="2"]'));
+    assert.equal(env.document.activeElement, find('[data-report-section="2"]'));
     assert.equal(find('[data-report-page="2"]').getAttribute('aria-pressed'), 'true');
     field('statisticId', s.statisticId);
     find('[data-report-field="playingTime"][value="target"]').trigger('change');
@@ -1161,6 +1174,8 @@ test('Week 4 controller binds player selection, rate, target, page switching and
     assert.match(env.root.textContent, /3 of 3 sections ready/);
     assert.equal(sent.length, 0);
     click(env, find('[data-save-report="draft"]'));
+    assert.match(find('.working-notice').textContent, /Saving report draft/);
+    assert.ok(find('[data-save-report="draft"].is-working'));
     await Promise.resolve(); await Promise.resolve();
     assert.deepEqual(sent, [{ meeting: 'meeting1', edits: s, confirmed: false }]);
     meeting.meeting1.draft = { selection: s };
@@ -1170,6 +1185,8 @@ test('Week 4 controller binds player selection, rate, target, page switching and
     assert.equal(sent.length, 1);
     assert.equal(find('.br-dialog').open, true);
     click(env, find('[data-confirm-report]'));
+    assert.match(find('.working-notice').textContent, /Confirming your Board Report/);
+    assert.equal(find('[data-save-report="confirm"]').getAttribute('aria-busy'), 'true');
     await Promise.resolve(); await Promise.resolve();
     assert.deepEqual(sent[1], { meeting: 'meeting1', edits: s, confirmed: true });
     meeting.meeting1.confirmed = { selection: s, evidence: f.evidence };
@@ -1191,5 +1208,55 @@ test('Week 4 controller binds player selection, rate, target, page switching and
     await env.controller.testing.reload();
     assert.equal(env.location.hash, '#/home');
     assert.equal(find('[data-route="board-report"]'), null);
+  } finally { env.controller.dispose(); }
+});
+
+test("a delayed signing stays visibly busy inside the open dialog until the server responds", async () => {
+  const env = controllerHarness();
+  const player = env.session.record.league.candidates.find(item => item.recruitable);
+  const task = Promise.withResolvers();
+  let calls = 0;
+  env.session.sign = () => { calls++; return task.promise; };
+  try {
+    env.controller.testing.openSigning(player.id);
+    const dialog = env.document.body.querySelector("dialog");
+    const button = dialog.querySelector("[data-confirm-sign]");
+    click(env, button);
+    assert.ok(dialog.open && env.controller.busy && button.disabled);
+    assert.equal(button.getAttribute("aria-busy"), "true");
+    assert.equal(dialog.querySelector(".is-working"), button);
+    assert.match(button.textContent, /Signing…/);
+    assert.ok(dialog.querySelector("[data-sign-status]").textContent.includes(player.name));
+    assert.equal(dialog.querySelector("[data-cancel-sign]").disabled, true);
+    assert.equal(env.root.querySelector(".working-notice"), null);
+    click(env, button);
+    assert.equal(calls, 1);
+    task.reject(new Error("Test save failed"));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(!dialog.open && !env.controller.busy);
+    assert.match(env.root.textContent, /Test save failed/);
+    assert.equal(env.document.activeElement, env.root.querySelector(".management-feedback"));
+    env.controller.testing.openSigning(player.id);
+    assert.equal(dialog.querySelector(".is-working"), null);
+    assert.equal(dialog.querySelector("[data-confirm-sign]").disabled, false);
+  } finally { env.controller.dispose(); }
+});
+
+test("a pending save keeps a visible status across navigation and clears it after success or failure", async () => {
+  const env = controllerHarness();
+  const task = Promise.withResolvers();
+  try {
+    const pending = env.controller.testing.mutate(() => task.promise, { type: "shortlist" });
+    assert.ok(env.root.querySelector(".working-notice").querySelector(".work-spinner"));
+    env.navigate("#/home");
+    assert.match(env.root.querySelector(".working-notice").textContent, /Updating shortlist/);
+    task.resolve();
+    await pending;
+    assert.equal(env.root.querySelector(".working-notice"), null);
+    const next = env.controller.testing.mutate(async () => { throw new Error("Test failure"); }, { type: "future" });
+    assert.match(env.root.querySelector(".working-notice").textContent, /Saving progress/);
+    await next;
+    assert.equal(env.root.querySelector(".working-notice"), null);
+    assert.match(env.root.textContent, /Test failure/);
   } finally { env.controller.dispose(); }
 });

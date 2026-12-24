@@ -8,6 +8,7 @@ import { colorsHaveLowContrast } from "../site/assets/branding.js";
 import { renderJersey } from "../site/assets/jerseys.js";
 import { athleticText, escapeText } from "../site/assets/athletic-type.js";
 import { stageForRecord, normalizeTeamName, validTeamName } from "../site/assets/progression.js";
+import { workingButton } from "../site/assets/working.js";
 
 // Exercise the real UI functions and event handlers without a browser dependency.
 // Only module imports and the network bootstrap are replaced. Layout, Google
@@ -78,7 +79,7 @@ class Element {
     if (end < this.markup.length) stack.at(-1).children.push(decode(this.markup.slice(end)));
   }
 
-  get innerHTML() { return this.markup || ""; }
+  get innerHTML() { return this.markup ?? this.textContent; }
   set textContent(value) { this.children = [String(value)]; }
   get textContent() { return this.children.map((child) => typeof child === "string" ? child : child.textContent).join(""); }
   setAttribute(name, value) { this.attributes[name] = String(value); }
@@ -195,12 +196,12 @@ function harness(session) {
     setTimeout(callback) { timers.set(++timerId, callback); return timerId; },
     clearTimeout(id) { timers.delete(id); },
     ApiError, DEFAULT_BRANDING, SPORTS, LOGOS, sportFamily, sportLabel, colorsHaveLowContrast, renderJersey,
-    athleticText, esc: escapeText, stageForRecord, normalizeTeamName, validTeamName,
+    athleticText, esc: escapeText, stageForRecord, normalizeTeamName, validTeamName, workingButton,
     renderLogo: (...args) => logoRenderer(...args),
     renderSportIcon: async (id) => logoSvg(id),
   });
   vm.runInContext(uiSource, context, { filename: "site/assets/app.js" });
-  const ui = vm.runInContext("({showTeam, showHome, showWelcome, logout, openConfirmation, retrySave, reloadRecord, paintBranding, setColor})", context);
+  const ui = vm.runInContext("({showTeam, showHome, showWelcome, showSports, logout, openConfirmation, retrySave, reloadRecord, paintBranding, setColor})", context);
   const adopt = (next) => {
     context.fixtureSession = next;
     vm.runInContext("session = fixtureSession; api = {}; adoptRecord();", context);
@@ -218,6 +219,89 @@ function harness(session) {
     },
   };
 }
+
+function assertWorking(button, label) {
+  assert.equal(button.disabled, true);
+  assert.ok(button.matches(".is-working"));
+  assert.equal(button.getAttribute("aria-busy"), "true");
+  assert.equal(button.textContent, label);
+}
+
+test("login shows progress immediately, blocks duplicate submission and resets after a rejection", async () => {
+  const reply = deferred();
+  let requests = 0;
+  const h = harness({ record: record(), login() { requests++; return reply.promise; } });
+  h.ui.showWelcome();
+  const form = h.element("login-form"), button = h.element("enter-game"), input = h.element("access-code");
+  input.value = "mock";
+  const first = form.trigger("submit");
+  assertWorking(button, "Signing in…");
+  assert.equal(input.disabled, true);
+  assert.match(h.element("login-feedback").textContent, /Loading your game/);
+  await form.trigger("submit");
+  assert.equal(requests, 1);
+  reply.reject(new ApiError("AUTH", "Rejected"));
+  await first;
+  assert.equal(button.disabled, false);
+  assert.equal(button.getAttribute("aria-busy"), "false");
+  assert.equal(button.matches(".is-working"), false);
+  assert.equal(button.textContent, "Enter Game");
+  assert.equal(input.disabled, false);
+  assert.equal(h.document.activeElement, input);
+  assert.match(h.element("login-feedback").textContent, /not recognized/);
+});
+
+test("sport selection and reloading saved progress show feedback on the initiating control", async () => {
+  const reply = deferred();
+  const fixture = await sessionFixture(record(), () => reply.promise);
+  const h = harness(fixture.session);
+  h.ui.showSports();
+  await h.document.querySelector('[data-sport="baseball"]').trigger("click");
+  await h.element("continue").trigger("click");
+  assertWorking(h.element("continue"), "Saving…");
+  assert.match(h.element("save-status").textContent, /Saving your sport/);
+  assert.equal(h.element("recovery-actions").hidden, true);
+  reply.reject(new ApiError("CONFLICT", "Out of date"));
+  await tick();
+  assert.equal(h.element("continue").matches(".is-working"), false);
+  assert.equal(h.element("recovery-actions").hidden, false);
+  const reload = h.ui.reloadRecord();
+  assertWorking(h.element("reload-record"), "Reloading…");
+  assert.equal(h.element("logout").disabled, true);
+  await reload;
+  assert.equal(h.state().view, "team");
+  assert.equal(h.element("create-team").disabled, false);
+});
+
+test("team confirmation keeps progress inside the dialog and retries a lost save only once", async () => {
+  const first = deferred(), second = deferred();
+  let attempts = 0;
+  const fixture = await sessionFixture(record(), () => (++attempts === 1 ? first : second).promise);
+  const h = harness(fixture.session);
+  h.ui.showTeam();
+  const preview = h.ui.openConfirmation();
+  assertWorking(h.element("create-team"), "Preparing…");
+  await preview;
+  const confirm = h.element("confirm-create"), submission = confirm.trigger("click");
+  assertWorking(confirm, "Creating…");
+  assert.match(h.element("confirmation-status").textContent, /Creating your team/);
+  assert.equal(h.element("cancel-create").disabled, true);
+  await confirm.trigger("click");
+  assert.equal(attempts, 1);
+  first.reject(new ApiError("TRANSPORT", "Lost response", { uncertain: true }));
+  await submission;
+  assert.equal(h.element("team-confirmation").open, false);
+  assert.match(h.element("save-status").textContent, /Save not confirmed/);
+  const retry = h.ui.retrySave();
+  assertWorking(h.element("retry-save"), "Retrying…");
+  assert.equal(h.element("reload-record").disabled, true);
+  await h.ui.retrySave();
+  assert.equal(attempts, 2);
+  assert.deepEqual(fixture.requests.at(-1), fixture.requests.at(-2));
+  second.resolve({ record: finalRecord("league-001", "Mustangs", "mustangs") });
+  await retry;
+  assert.equal(h.managementMounts.length, 1);
+});
 
 test("logout discards preview edits without saving and an old form cannot open confirmation", async () => {
   const fixture = await sessionFixture();

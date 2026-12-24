@@ -4,7 +4,8 @@ import { renderLogo, renderSportIcon } from "./branding.js?v=20261221-week2";
 import { renderJersey } from "./jerseys.js?v=20261221-week2";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { stageForRecord, normalizeTeamName, validTeamName } from "./progression.js?v=20261221-week2";
-import { createManagement } from "./management.js?v=20261223-board2";
+import { workingButton } from "./working.js?v=20261223-progress";
+import { createManagement } from "./management.js?v=20261223-progress";
 import { LIVE_GAME_URL, isCanonicalGameLocation, bootstrapGame } from "./deployment.js?v=20261221-week2";
 
 const root = document.getElementById("app");
@@ -51,7 +52,7 @@ const validName = validTeamName;
 function notify(message = "", error = false) {
   statusMessage = message;
   statusError = error;
-  const status = $("save-status");
+  const status = dialog.open ? $("confirmation-status") : $("save-status");
   if (status) {
     status.textContent = message;
     status.classList.toggle("is-error", error);
@@ -94,30 +95,31 @@ function syncControls() {
 }
 
 function showWelcome(message = "") {
+  const loading = !api && !message;
   view = "welcome";
   window.scrollTo?.(0, 0);
   document.body.dataset.screen = "welcome";
-  root.innerHTML = `<main class="welcome-screen"><div class="welcome-panel"><h1 class="welcome-title" aria-label="Sports Analytics, SM 400">${athleticText("SPORTS", { className: "welcome-sports", stretch: true })}${athleticText("ANALYTICS", { className: "welcome-analytics", stretch: true })}<span class="welcome-course"><span></span>${athleticText("SM 400", { className: "welcome-course-text", stretch: true })}<span></span></span></h1><form id="login-form" class="welcome-form" autocomplete="off"><label for="access-code" class="sr-only">Access code</label><input id="access-code" type="password" placeholder="Access code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required><button class="primary-button enter-button" type="submit" id="enter-game"><span>Enter Game</span>${arrow}</button><p class="login-feedback" id="login-feedback" role="status" aria-live="polite">${esc(message)}</p></form></div></main>`;
+  root.innerHTML = `<main class="welcome-screen"><div class="welcome-panel"><h1 class="welcome-title" aria-label="Sports Analytics, SM 400">${athleticText("SPORTS", { className: "welcome-sports", stretch: true })}${athleticText("ANALYTICS", { className: "welcome-analytics", stretch: true })}<span class="welcome-course"><span></span>${athleticText("SM 400", { className: "welcome-course-text", stretch: true })}<span></span></span></h1><form id="login-form" class="welcome-form" autocomplete="off"><label for="access-code" class="sr-only">Access code</label><input id="access-code" type="password" placeholder="Access code" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" required><button class="primary-button enter-button${loading ? " is-working" : ""}" type="submit" id="enter-game" aria-busy="${loading}">${loading ? "Loading…" : "<span>Enter Game</span>" + arrow}</button><p class="login-feedback" id="login-feedback" role="status" aria-live="polite">${esc(message)}</p></form></div></main>`;
   $("login-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!session || session.busy) return;
-    const code = $("access-code").value;
-    $("enter-game").disabled = true;
-    $("access-code").disabled = true;
-    $("enter-game").querySelector("span").textContent = "Entering…";
-    $("login-feedback").textContent = "";
+    const button = $("enter-game"), input = $("access-code"), feedback = $("login-feedback");
+    if (!session || session.busy || button.disabled) return;
+    const restore = workingButton(button, "Signing in…");
+    input.disabled = true;
+    feedback.textContent = "Loading your game. This may take a few seconds.";
     try {
-      await session.login(code);
-      $("access-code").value = "";
-      adoptRecord();
-      showSavedStage();
+      await session.login(input.value);
     } catch (error) {
-      $("login-feedback").textContent = error.code === "AUTH" ? "Access code not recognized. Please try again." : "Unable to connect. Please try again.";
-      $("enter-game").disabled = false;
-      $("access-code").disabled = false;
-      $("enter-game").querySelector("span").textContent = "Enter Game";
-      $("access-code").focus();
+      feedback.textContent = error.code === "AUTH" ? "Access code not recognized. Please try again." : "Unable to connect. Please try again.";
+      input.disabled = false;
+      input.focus();
+      return;
+    } finally {
+      restore();
     }
+    input.value = "";
+    adoptRecord();
+    showSavedStage();
   });
   if (!api) {
     $("enter-game").disabled = true;
@@ -355,21 +357,38 @@ async function paintBranding(repaintLogos = false) {
   }
 }
 
+// Use the initiating button and the visible screen's live region together.
+// Keep an uncertain save separate from the request that is currently in flight.
+const setupActions = {
+  sport: ["continue", "Saving…", "Saving your sport selection…"],
+  create: ["confirm-create", "Creating…", "Creating your team. This may take a few seconds."],
+  retry: ["retry-save", "Retrying…", "Checking your previous save…"],
+  reload: ["reload-record", "Reloading…", "Loading saved progress…"],
+};
+
 async function write(operation, intent) {
-  if (activeWrite || session.hasPendingSave || needsReload) return false;
-  pendingIntent = intent;
-  const task = (async () => {
-    notify(intent === "create" ? "Creating your team…" : "Saving…");
-    try { await operation(); notify(intent === "draft" ? "Progress saved" : ""); return true; }
-    catch (error) { handleError(error); return false; }
-  })();
-  activeWrite = task;
-  syncControls();
-  const result = await task;
-  if (activeWrite === task) activeWrite = null;
-  if (!session.hasPendingSave) pendingIntent = null;
-  syncControls();
-  return result;
+  if (activeWrite) return false;
+  if (intent !== "retry" && intent !== "reload") {
+    if (session.hasPendingSave || needsReload) return false;
+    pendingIntent = intent;
+  }
+  const [id, label, message] = setupActions[intent];
+  const restore = workingButton($(id), label);
+  activeWrite = intent;
+  notify(message);
+  try {
+    await operation();
+    notify();
+    return true;
+  } catch (error) {
+    handleError(error);
+    return false;
+  } finally {
+    activeWrite = null;
+    if (!session.hasPendingSave) pendingIntent = null;
+    restore();
+    syncControls();
+  }
 }
 
 function handleError(error) {
@@ -384,32 +403,24 @@ function handleError(error) {
 async function retrySave() {
   if (activeWrite || !session.hasPendingSave) return;
   const intent = pendingIntent;
-  activeWrite = session.retry();
-  notify("Confirming save…");
-  try {
-    await activeWrite;
-    activeWrite = null;
-    pendingIntent = null;
-    if (intent === "create" || session.record.organization) { dialog.close(); adoptRecord(); showHome(); }
-    else if (intent === "sport") { adoptRecord(); showTeam(); }
-    else { savedDraft = signature(session.record.teamDraft); notify("Progress saved"); }
-  } catch (error) { activeWrite = null; handleError(error); }
-  syncControls();
+  if (!await write(() => session.retry(), "retry")) return;
+  if (intent === "create" || session.record.organization) { dialog.close(); adoptRecord(); showHome(); }
+  else if (intent === "sport") { adoptRecord(); showTeam(); }
+  else { savedDraft = signature(session.record.teamDraft); notify("Progress saved"); }
 }
 
 async function reloadRecord() {
-  if (activeWrite) return;
-  activeWrite = session.refresh();
-  notify("Loading saved progress…");
-  try { await activeWrite; activeWrite = null; dialog.close(); adoptRecord(); showSavedStage(); }
-  catch (error) { activeWrite = null; handleError(error); }
-  syncControls();
+  if (!await write(() => session.refresh(), "reload")) return;
+  dialog.close();
+  adoptRecord();
+  showSavedStage();
 }
 
 async function openConfirmation() {
   if (preparingConfirmation || loggingOut || activeWrite || session.hasPendingSave || needsReload || !isComplete()) return;
+  const restore = workingButton($("create-team"), "Preparing…");
   preparingConfirmation = true;
-  syncControls();
+  notify("Preparing your team preview…");
   const generation = sessionRevision;
   const gameId = session.record.gameId;
   let current;
@@ -422,17 +433,20 @@ async function openConfirmation() {
     if (generation === sessionRevision && view === "team") notify("Team artwork could not load. Please try Create Team again.", true);
     return;
   } finally {
-    preparingConfirmation = false;
-    syncControls();
+    restore();
+    if (generation === sessionRevision) {
+      preparingConfirmation = false;
+      syncControls();
+    }
   }
   if (generation !== sessionRevision || view !== "team" || session.record?.gameId !== gameId) return;
   if (signature(current) !== signature(normalizedDraft())) { void openConfirmation(); return; }
+  notify();
   dialog.innerHTML = `<form method="dialog" class="confirmation-card"><h2>${athleticText("CREATE YOUR TEAM")}</h2><div class="confirmation-brand"><div class="confirmation-logo">${logo}</div><div><p>${esc(current.homeCity)}</p><strong>${esc(current.nickname)}</strong><span>${esc(selectedSport().label)}</span></div></div><div class="confirmation-colors"><span data-swatch="${current.primaryColor}"></span>${current.primaryColor}<span data-swatch="${current.secondaryColor}"></span>${current.secondaryColor}</div><p class="confirmation-copy">Your sport and organization will be established for the semester.</p><p id="confirmation-status" class="save-status" role="status" aria-live="polite"></p><div class="confirmation-actions"><button type="button" class="text-button" id="cancel-create">Keep editing</button><button type="button" class="primary-button" id="confirm-create">Create Team ${arrow}</button></div></form>`;
   paintSwatches();
   $("cancel-create").addEventListener("click", () => dialog.close());
   $("confirm-create").addEventListener("click", async () => {
     if (activeWrite || session.hasPendingSave) return;
-    $("confirmation-status").textContent = "Creating your team…";
     const succeeded = await write(() => session.createTeam(session.record.sport, current), "create");
     if (succeeded) { dialog.close(); adoptRecord(); showHome(); }
     else {

@@ -1,0 +1,52 @@
+/* Shared across student and instructor actions. Text carries the status
+   independently of the spinner, including in reduced-motion mode. */
+@keyframes work-spin { to { transform: rotate(1turn); } }
+.work-spinner, button.is-working::before {
+  box-sizing: border-box;
+  display: inline-block;
+  flex: none;
+  width: 1.05em;
+  height: 1.05em;
+  border: max(2px, .13em) solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -.15em;
+  animation: work-spin .8s linear infinite;
+}
+button.is-working::before { content: ""; }
+button.is-working, button.is-working:disabled {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .6em;
+  opacity: 1;
+  cursor: progress;
+}
+.work-spinner { margin-inline-end: .6em; }
+.working-notice {
+  position: fixed;
+  inset-inline: 0;
+  bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  margin-inline: auto;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  box-sizing: border-box;
+  padding: 13px 20px;
+  border: 1px solid #598db6;
+  border-radius: 12px;
+  color: #fff;
+  background: #0a2746;
+  box-shadow: 0 6px 26px #02112666;
+  font: 650 16px/1.4 system-ui, sans-serif;
+  pointer-events: none;
+}
+.working-notice .work-spinner { color: #93d6ff; }
+@media (prefers-reduced-motion: reduce) {
+  .work-spinner, button.is-working::before { animation: none; }
+}
+@media print {
+  .working-notice, .work-spinner, button.is-working::before { display: none; }
+}

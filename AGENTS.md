@@ -94,6 +94,16 @@ behavior, authentication, storage, concurrency or unresolved failures. Preserve
 the existing tests; do not run broad regression suites by default. Honor an
 explicit request to skip testing for the current change.
 
+## Loading feedback
+
+Every save, login and step that waits for a result must show immediate progress.
+Use the shared working buttons and status notices in `site/assets/working.js`
+and `working.css` for future actions. Keep feedback visible in the active
+dialog or viewport, use a short action-specific message, respect reduced motion
+and prevent duplicate submissions. Clear the indicator on success or failure
+and keep recovery controls usable. Never indicate completion before the
+server confirms a save. Immediate local navigation needs no artificial delay.
+
 ## Weekly course progression (Weeks 1–4)
 
 Team creation and customization, sport selection, login, team home and the basic

@@ -1,12 +1,13 @@
 import { SPORT_IDS, sportLabel } from "./catalog.js?v=20261221-week2";
 import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261223-board";
+import { workingButton, workingNotice } from "./working.js?v=20261223-progress";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261221-week2";
 import { createPortraitObserver } from "./player-portraits.js?v=20261221-week2";
-import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261223-board2";
+import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261223-progress";
 import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261223-board2";
 import { meeting1 } from "./board-data.js?v=20261223-board";
-import { activeReport } from "./board-report.js?v=20261223-board2";
+import { activeReport } from "./board-report.js?v=20261223-progress";
 
 import { renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261223-aspn-final";
 
@@ -28,6 +29,7 @@ const root = document.getElementById("admin-app");
 const loadAdminLogo = createAssetLoader({ fetchFn: (url, options) => fetch(new URL(url, new URL("../", ADMIN_URL)), options) });
 let session, overview = {}, accounts = [], activity = [], controls = {}, backups = [], detail = null;
 let section = "dashboard", detailTab = "overview", playerId = null, preview = false, busy = false, notice = "", noticeError = false, observer, expiresTimer, revision = 0;
+let busyLabel = "";
 let selected = new Set(), issued = [], issuanceVisible = new Set();
 let authInfo = {}, accountCursor = null, activityCursor = null, activityMeta = {}, adminVersion = 0;
 let previewPlayerTab = "overview", previewQuestion = "", seasonGameId = null;
@@ -58,9 +60,12 @@ function clearPrivateState() {
   Object.assign(accountFilter, { search: "", status: "", sport: "", boardReport: "", sortKey: "gameId", direction: "asc" });
   for (const key of Object.keys(activityFilter)) activityFilter[key] = "";
 }
-function loginScreen(message = "") {
+function inlineWait(label) {
+  return '<span class="admin-wait" role="status"><span class="work-spinner" aria-hidden="true"></span>' + esc(label) + '</span>';
+}
+function loginScreen(message = "", waiting = "Loading Google sign-in…") {
   clearPrivateState();
-  root.innerHTML = '<main class="admin-login"><div class="login-card"><div class="login-brand"><strong>SM 400</strong><span>Sports Analytics · Instructor</span></div><h1>Instructor sign in</h1><p>Manage anonymous accounts and game progress.</p><div id="google-signin"><p class="login-note">Loading Google sign-in…</p></div><p class="login-note">Instructor authorization is checked by the server. Student access codes do not grant access. Your session expires automatically.</p><p role="status" class="login-note">' + esc(message) + '</p><a href="../">Return to game</a></div></main>';
+  root.innerHTML = '<main class="admin-login"><div class="login-card"><div class="login-brand"><strong>SM 400</strong><span>Sports Analytics · Instructor</span></div><h1>Instructor sign in</h1><p>Manage anonymous accounts and game progress.</p><div id="google-signin">' + inlineWait(waiting) + '</div><p class="login-note">Instructor authorization is checked by the server. Student access codes do not grant access. Your session expires automatically.</p><p role="status" class="login-note">' + esc(message) + '</p><a href="../">Return to game</a></div></main>';
   renderGoogleSignIn();
 }
 function rememberGoogle(enabled) {
@@ -83,7 +88,9 @@ function renderGoogleSignIn() {
 }
 async function startGoogle(options = {}) {
   if (busy || session.authenticated || session.hasPending || issued.length) return;
-  busy = true; setLoginBusy();
+  busy = true;
+  workingButton(document.getElementById(options.switchAccount ? "google-switch" : "google-login"), "Connecting to Google…");
+  setLoginBusy();
   try { location.assign(await queueRequest(() => beginGoogleSignIn(session, options))); }
   catch (error) { busy = false; loginScreen(error.message); }
 }
@@ -92,7 +99,8 @@ function armExpiration() {
   if (session?.authenticated) expiresTimer = setTimeout(() => { session.clear(); loginScreen("Your instructor session expired. Sign in again."); }, Math.min(session.expiresAt - Date.now(), 15 * 60 * 1000));
 }
 function feedback() {
-  return notice || session.hasPending || busy ? '<div class="admin-feedback' + (noticeError ? " error" : "") + '" role="status" aria-live="polite"><p>' + esc(notice || (busy ? "Working…" : "Operation not confirmed. Retry the same request before making another change.")) + '</p>' + (session.hasPending ? '<div class="action-row">' + button("Retry same operation", "data-retry", "small") + '</div>' : "") + '</div>' : "";
+  if (busy) return workingNotice(busyLabel);
+  return notice || session.hasPending ? '<div class="admin-feedback' + (noticeError ? " error" : "") + '" role="status" aria-live="polite"><p>' + esc(notice || "Operation not confirmed. Retry the same request before making another change.") + '</p>' + (session.hasPending ? '<div class="action-row">' + button("Retry same operation", "data-retry", "small") + '</div>' : "") + '</div>' : "";
 }
 function render() {
   if (!session?.authenticated) { loginScreen(notice); return; }
@@ -176,7 +184,7 @@ function settingsPage() {
   return '<section class="panel"><h2>Security and privacy</h2><dl class="metric-list"><div><dt>Dashboard</dt><dd>' + esc(ADMIN_URL) + '</dd></div><div><dt>Display time zone</dt><dd>' + ADMIN_TIME_ZONE + '</dd></div><div><dt>Session expiration</dt><dd>' + esc(localDate(new Date(session.expiresAt).toISOString())) + '</dd></div><div><dt>Student account model</dt><dd>Anonymous instructor-chosen or generated access codes</dd></div></dl><p>Administrative authorization is enforced by the backend for every request. Existing code hashes cannot be revealed. Newly issued codes are available only in this session.</p><p>Student names, email addresses, IDs and grades do not belong in this system. All grading remains in Canvas.</p><p class="table-note">No hidden teaching attributes or future simulation mechanics have been fabricated. Instructor-only fields will appear when implemented on the server.</p></section>';
 }
 function accountDetail() {
-  if (!detail) return unavailable("Choose an account to inspect.");
+  if (!detail) return pendingReads.has(readKey()) ? "" : unavailable("Choose an account to inspect.");
   if (preview) return studentPreview(detail.record || {});
   const account = detail.account, record = detail.record || {}, league = record.league, org = record.organization;
   const inspectCandidates = detail.progress?.recruitingHistory?.filter(entry => entry.status !== 'signed').map(entry => entry.player) || league?.candidates || [];
@@ -214,7 +222,7 @@ function bindReportInspection(panel, meeting, definition = meeting1) {
   const versions = [...panel.querySelectorAll('[data-report-version]')];
   const sheets = panel.querySelector('[data-report-sheets]'), status = panel.querySelector('[data-report-status]');
   const downloadButton = panel.querySelector('[data-report-download]'), printButton = panel.querySelector('[data-report-print]');
-  let report;
+  let report, versionNotice;
   function show(key) {
     const saved = meeting?.[key], confirmed = key === 'confirmed';
     const evidence = confirmed ? saved?.evidence : meeting?.evidence;
@@ -223,10 +231,11 @@ function bindReportInspection(panel, meeting, definition = meeting1) {
     report = evidence && saved ? activeReport(meeting, { archive: confirmed }) : null;
     for (const item of versions) item.setAttribute('aria-pressed', String(item.dataset.reportVersion === key));
     downloadButton.disabled = printButton.disabled = !report || busy;
-    status.textContent = report ? '' : 'This version’s supporting evidence is unavailable.';
+    versionNotice = report ? '' : 'This version’s supporting evidence is unavailable.';
     if (report && !confirmed && saved.staleSections?.length) {
-      status.textContent = 'Earlier decisions have changed. The affected draft sections need new selections.';
+      versionNotice = 'Earlier decisions have changed. The affected draft sections need new selections.';
     }
+    status.textContent = versionNotice;
     // Each version gets new page elements, so slow artwork loads cannot
     // replace a newer selection or repaint the dashboard after logout.
     sheets.replaceChildren();
@@ -235,7 +244,7 @@ function bindReportInspection(panel, meeting, definition = meeting1) {
       const page = document.createElement('div');
       page.setAttribute('role', 'group');
       page.setAttribute('aria-label', 'Report page ' + index + ' of ' + pageCount);
-      page.textContent = 'Preparing page ' + index + '…';
+      page.innerHTML = inlineWait('Preparing page ' + index + '…');
       sheets.append(page);
       previewReport(page, report, index).catch(() => { page.textContent = 'Page ' + index + ' could not be displayed.'; });
     }
@@ -243,17 +252,22 @@ function bindReportInspection(panel, meeting, definition = meeting1) {
   for (const item of versions) item.addEventListener('click', () => show(item.dataset.reportVersion));
   for (const [control, run] of [[downloadButton, downloadReport], [printButton, printReport]]) {
     control.addEventListener('click', async () => {
-      if (!report || !session?.authenticated || busy || !root.contains(panel)) return;
+      if (control.disabled || !report || !session?.authenticated || busy || !root.contains(panel)) return;
       const version = report;
-      status.textContent = 'Preparing report…';
+      const label = control === downloadButton ? 'Preparing PDF…' : 'Preparing print preview…';
+      const restore = workingButton(control, label);
+      status.textContent = label;
+      for (const item of versions) item.disabled = true;
       downloadButton.disabled = printButton.disabled = true;
       try {
         await run(version);
-        if (version === report) status.textContent = '';
+        if (version === report) status.textContent = versionNotice;
       } catch {
         if (version === report) status.textContent = 'The document could not be prepared. Try again.';
       } finally {
-        if (version === report) downloadButton.disabled = printButton.disabled = false;
+        restore();
+        for (const item of versions) item.disabled = busy;
+        downloadButton.disabled = printButton.disabled = !report || busy;
       }
     });
   }
@@ -303,11 +317,11 @@ async function reviewWeekReset(gameId) {
         for (const key of Object.keys(seasonView)) delete seasonView[key];
         await loadSection('account', { force: true });
         notice = plan.label + ' reset. The account can repeat its assignment when that week is unlocked.';
-      }, { expected: plan.confirmation, destructive: true, validate: () => {
+      }, { pending: 'Resetting weekly progress…', expected: plan.confirmation, destructive: true, validate: () => {
         if (!session.authenticated || preview || detail?.account?.gameId !== target.gameId || detail.account.accountVersion !== target.expectedVersion || detail.account.recordVersion !== target.expectedRecordVersion)
           throw new Error('This account changed after the preview. Close this dialog, refresh and review the reset again.');
       } });
-  });
+  }, '', 'Checking affected weeks…');
 }
 function seasonInspection(league, savedSeason, performance = false) {
   const season = savedSeason || league?.season;
@@ -397,7 +411,7 @@ function studentPreview(record) {
     if (!week1Done && week1Open) assignment = '<section class="panel preview-assignment" data-week-assignment="week1"><p class="table-note">Week 1</p><h2>Build your next roster</h2><h3>Open roster spots</h3><p>' + esc(league.openings.filter(item => item.count > 0).map(item => item.label + " × " + item.count).join(', ')) + '</p>' + button('View recruiting board', 'data-detail-tab="recruiting"') + '</section>';
     else if (week1Done && week2Open && !week2Done) assignment = '<section class="panel preview-assignment" data-week-assignment="week2"><p class="table-note">Week 2 · Overrated?</p><h2>Choose your starters</h2><p>' + (league.lineup?.decisions?.length || 0) + ' of 3 starting decisions completed. Confirm and save the lineup to finish Week 2.</p>' + button('Manage starting lineup', 'data-detail-tab="lineup"') + '</section>';
     else if (week3Open && !week3Done) assignment = '<section class="panel preview-assignment" data-week-assignment="week3"><p class="table-note">Week 3 · Boom or Bust?</p><h2>Who Deserves More Playing Time?</h2><p>Compare a starter and a reserve across your opening five games, then confirm one playing-time decision.</p>' + button('Review playing time', 'data-detail-tab="playing-time"') + '</section>';
-    else if (week4Open && !week4Done) assignment = '<section class="panel preview-assignment" data-week-assignment="week4"><p class="table-note">Week 4 · The Board Meeting</p><h2>Prepare Your Board Report</h2><p>Choose evidence for your recruiting, lineup and playing-time decisions. Confirm the two-page report for Board Meeting 1.</p>' + button('View Board Report', 'data-detail-tab="board-report"') + '</section>';
+    else if (week4Open && !week4Done) assignment = '<section class="panel preview-assignment" data-week-assignment="week4"><p class="table-note">Week 4 · The Board Meeting</p><h2>Prepare Your Board Report</h2><p>Choose evidence for one signing, one starter comparison and your playing-time decision. Complete all three sections, then confirm your report to finish Week 4.</p>' + button('View Board Report', 'data-detail-tab="board-report"') + '</section>';
     else assignment = '<section class="panel" role="status"><h2>' + (behind ? 'Assignment waiting' : week1Done ? 'You’re up to date' : 'Your team is ready') + '</h2><p>' + (!week1Done && !week1Open && week2Open ? 'Ask your instructor to reopen Week 1 so you can finish recruiting.' : !behind && week1Done && week2Open && week2Done ? 'All currently available assignments are complete.' : 'Your next assignment will appear here when it opens.') + '</p></section>';
     content = week3Open && league.season ? notice + seasonPresentation(renderSeasonHome(league, assignment)) : notice + assignment + '<section class="panel"><h2>Team overview</h2><dl class="detail-grid">' + [["Last season", last.wins + "–" + last.losses + (last.draws != null ? "–" + last.draws : "")], ["Roster", league.roster.length + " / " + league.totalSpots], ["Recruiting funds", money(league.budget, league.config.currency)], ["Existing annual payroll", money(league.payroll, league.config.currency)]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + esc(value) + '</dd></div>').join('') + '</dl>' + button('View your roster', 'data-detail-tab="roster"') + '</section>';
   }
@@ -532,14 +546,16 @@ function readFailure(error) {
 }
 function readStatus() {
   const key = readKey(), cached = readCache.get(key);
-  if (pendingReads.has(key)) return '<p class="read-status" role="status">' + (cached ? "Updating this view…" : "Loading this view…") + '</p>';
+  // A write can refresh this view before finishing. Announce only the write in that case.
+  if (pendingReads.has(key)) return busy ? "" : workingNotice((cached ? "Refreshing " : "Loading ") + title(section).toLowerCase() + "…");
   return cached ? '<p class="read-status">Fetched ' + esc(localDate(new Date(cached.fetchedAt).toISOString())) + ' · Refresh for the latest records</p>' : "";
 }
-async function perform(operation, success = "") {
-  if (busy) return; busy = true; noticeError = false; notice = ""; render();
+async function perform(operation, success = "", pending = "Saving changes…") {
+  if (busy) return;
+  busy = true; busyLabel = pending; noticeError = false; notice = ""; render();
   try { await operation(); if (success && !notice) notice = success; }
   catch (error) { clearWeekResetReview(); notice = error.code === "CONFLICT" ? "This account changed since it was displayed. Refresh and review its current state before trying again." : error.message || "Operation could not be confirmed."; noticeError = true; }
-  finally { busy = false; if (!session.authenticated) loginScreen(notice); else render(); }
+  finally { busy = false; busyLabel = ""; if (!session.authenticated) loginScreen(notice); else render(); }
 }
 function rememberResult(data) {
   if (Number.isSafeInteger(data.adminVersion)) adminVersion = data.adminVersion;
@@ -550,13 +566,13 @@ function rememberResult(data) {
 }
 function download(name, contents, type) { const url = URL.createObjectURL(new Blob([contents], { type })); const link = document.createElement("a"); link.href = url; link.download = name; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 function accountsCsv() { download("sm400-accounts.csv", csvDocument(["gameId", "status", "batchId", "sport", "teamName", "createdAt", "firstLoginAt", "lastLoginAt", "loginCount", "progress"], accounts.map(account => [account.gameId, account.status, account.batchId, account.sport, account.teamName, account.createdAt, account.firstLoginAt, account.lastLoginAt, account.loginCount, progress(account)])), "text/csv;charset=utf-8"); }
-function dialogForm(heading, content, submitLabel, callback, { expected = "", destructive = false, validate = () => {} } = {}) {
+function dialogForm(heading, content, submitLabel, callback, { expected = "", destructive = false, validate = () => {}, pending = "Saving account changes…" } = {}) {
   const dialog = document.createElement("dialog"); dialog.className = "admin-dialog"; dialog.setAttribute("aria-labelledby", "admin-dialog-heading");
   dialog.innerHTML = '<form class="dialog-content"><h2 id="admin-dialog-heading">' + esc(heading) + '</h2>' + content + (expected ? '<label class="field">Type ' + esc(expected) + ' to confirm<input name="confirmation" autocomplete="off" required></label>' : "") + '<p role="status" class="dialog-error"></p><div class="action-row"><button type="button" class="button" data-cancel>Cancel</button><button type="submit" class="button ' + (destructive ? "danger" : "primary") + '">' + esc(submitLabel) + '</button></div></form>';
   document.body.append(dialog); const previous = document.activeElement;
   const close = () => { dialog.close(); dialog.remove(); previous?.isConnected && previous.focus(); };
   dialog.querySelector("[data-cancel]").addEventListener("click", close); dialog.addEventListener("cancel", close);
-  dialog.querySelector("form").addEventListener("submit", event => { event.preventDefault(); const data = new FormData(event.target); if (expected && data.get("confirmation") !== expected) { dialog.querySelector(".dialog-error").textContent = "The confirmation does not match."; return; } try { validate(data); } catch (error) { dialog.querySelector(".dialog-error").textContent = error.message; return; } close(); void perform(() => callback(data), "Operation confirmed."); });
+  dialog.querySelector("form").addEventListener("submit", event => { event.preventDefault(); const data = new FormData(event.target); if (expected && data.get("confirmation") !== expected) { dialog.querySelector(".dialog-error").textContent = "The confirmation does not match."; return; } try { validate(data); } catch (error) { dialog.querySelector(".dialog-error").textContent = error.message; return; } close(); void perform(() => callback(data), "Operation confirmed.", pending); });
   dialog.showModal(); dialog.querySelector("input,textarea,select,button")?.focus();
   return dialog;
 }
@@ -564,7 +580,7 @@ function createAccounts() {
   const dialog = dialogForm("Create anonymous accounts", '<p>Create accounts without changing existing leagues. Save the issued codes privately before logging out.</p><label class="field">Access codes<select name="codeMode"><option value="chosen">Choose my own codes</option><option value="random">Generate random codes</option></select></label><label class="field" data-chosen-codes>Chosen access codes (one per line)<textarea name="accessCodes" rows="5" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="chosen-code-help"></textarea><span id="chosen-code-help">Enter 1–30 unique codes, one per line. Any code you choose is allowed, including a single number. Codes are case-sensitive.</span></label><label class="field" data-random-quantity hidden>Quantity<input name="quantity" type="number" min="1" max="30" value="1" disabled></label>', "Create accounts", async form => {
     const codes = form.get("codeMode") === "chosen" ? chosenAccessCodes(form.get("accessCodes")) : null;
     rememberResult(await adminCall("admin.accounts.create", { quantity: codes ? codes.length : Number(form.get("quantity")), ...(codes ? { accessCodes: codes } : {}), expectedAdminVersion: adminVersion })); section = "accounts"; await loadSection("accounts");
-  }, { validate: form => { if (form.get("codeMode") === "chosen") chosenAccessCodes(form.get("accessCodes")); } });
+  }, { pending: "Creating accounts…", validate: form => { if (form.get("codeMode") === "chosen") chosenAccessCodes(form.get("accessCodes")); } });
   dialog.querySelector('[name="codeMode"]').addEventListener("change", event => {
     const chosen = event.target.value === "chosen", codes = dialog.querySelector('[name="accessCodes"]'), quantity = dialog.querySelector('[name="quantity"]');
     dialog.querySelector("[data-chosen-codes]").hidden = !chosen; dialog.querySelector("[data-random-quantity]").hidden = chosen;
@@ -582,7 +598,7 @@ function editTeamName(gameId) {
     rememberResult(await adminCall("admin.accounts.rename", { target, homeCity: form.get("homeCity").trim(), nickname: form.get("nickname").trim() }));
     await loadSection(section === "account" ? "account" : "accounts", { force: true });
     notice = "Team name updated. The access code and saved progress are preserved.";
-  }, { validate: form => { if (!form.get("homeCity").trim() || !form.get("nickname").trim()) throw new Error("Enter a home city and team nickname."); } });
+  }, { pending: "Saving team name…", validate: form => { if (!form.get("homeCity").trim() || !form.get("nickname").trim()) throw new Error("Enter a home city and team nickname."); } });
 }
 function changeAccessCode(gameId) {
   const account = accounts.find(item => item.gameId === gameId);
@@ -591,7 +607,7 @@ function changeAccessCode(gameId) {
   dialogForm("Change access code", '<p>Account: <strong>' + esc(gameId) + '</strong></p><p>The old code will stop working. The team, league and saved progress are preserved. A private backup is required before the change.</p><label class="field">New access code<input name="accessCode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="change-code-help"><span id="change-code-help">Use any code you choose, including a single number. Codes are case-sensitive.</span></label><label class="field">Enter the new code again<input name="repeatCode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>', "Save access code", async form => {
     rememberResult(await adminCall("admin.accounts.change", { operation: "set-code", targets, accessCode: form.get("accessCode"), confirmation: "CHANGE CODE" }));
     detail = null; section = "accounts"; await loadSection("accounts"); notice = "Access code changed. Saved progress is preserved. Save the updated code privately.";
-  }, { expected: "CHANGE CODE", destructive: true, validate: form => { chosenAccessCodes(form.get("accessCode")); if (form.get("accessCode") !== form.get("repeatCode")) throw new Error("The two new access codes do not match."); } });
+  }, { pending: "Changing access code…", expected: "CHANGE CODE", destructive: true, validate: form => { chosenAccessCodes(form.get("accessCode")); if (form.get("accessCode") !== form.get("repeatCode")) throw new Error("The two new access codes do not match."); } });
 }
 function changeAccounts(operation, targets) {
   if (!operation || !targets.length) { notice = "Select at least one account and an operation."; noticeError = true; render(); return; }
@@ -624,9 +640,9 @@ function bind() {
   }
   root.querySelector(".mobile-nav-toggle")?.addEventListener("click", event => { const open = root.querySelector(".admin-sidebar").classList.toggle("is-open"); event.currentTarget.setAttribute("aria-expanded", String(open)); });
   for (const element of root.querySelectorAll("[data-nav]")) element.addEventListener("click", () => navigate(element.dataset.nav));
-  for (const element of root.querySelectorAll("[data-logout]")) element.addEventListener("click", () => { if (busy) return; rememberGoogle(false); busy = true; invalidateReads(); render(); void queueRequest(() => session.logout()).catch(() => session.clear()).finally(() => { busy = false; loginScreen("Signed out."); }); });
+  for (const element of root.querySelectorAll("[data-logout]")) element.addEventListener("click", () => { if (busy) return; rememberGoogle(false); busy = true; busyLabel = "Signing out…"; invalidateReads(); render(); void queueRequest(() => session.logout()).catch(() => session.clear()).finally(() => { busy = false; busyLabel = ""; loginScreen("Signed out."); }); });
   root.querySelector("[data-refresh]")?.addEventListener("click", () => { if (busy) return; notice = ""; noticeError = false; void loadSection(section, { force: true }).catch(readFailure); });
-  root.querySelector("[data-retry]")?.addEventListener("click", () => void perform(async () => { invalidateReads(); try { rememberResult(await queueRequest(() => session.retry())); } finally { invalidateReads(); } await loadSection(section, { force: true }); }, "Operation confirmed."));
+  root.querySelector("[data-retry]")?.addEventListener("click", () => void perform(async () => { invalidateReads(); try { rememberResult(await queueRequest(() => session.retry())); } finally { invalidateReads(); } await loadSection(section, { force: true }); }, "Operation confirmed.", "Retrying operation…"));
   for (const element of root.querySelectorAll("[data-create-accounts]")) element.addEventListener("click", () => createAccounts());
   for (const element of root.querySelectorAll("[data-accounts-csv]")) element.addEventListener("click", accountsCsv);
   root.querySelector("[data-codes-csv]")?.addEventListener("click", () => download("sm400-new-access-codes.csv", csvDocument(["gameId", "accessCode"], issued.map(item => [item.gameId, item.accessCode])), "text/csv;charset=utf-8"));
@@ -660,12 +676,12 @@ function bind() {
   for (const element of root.querySelectorAll("[data-preview-direction]")) element.addEventListener("click", () => { const board = previewBoards[element.dataset.previewDirection]; board.direction = board.direction === 'asc' ? 'desc' : 'asc'; render(); });
   root.querySelector("[data-back-players]")?.addEventListener("click", () => { playerId = null; render(); });
   root.querySelector("#activity-filter")?.addEventListener("submit", event => { event.preventDefault(); const form = new FormData(event.target); for (const key of Object.keys(activityFilter)) activityFilter[key] = form.get(key) || ""; if (!busy) void loadSection("activity").catch(readFailure); });
-  root.querySelector("[data-more-activity]")?.addEventListener("click", () => void perform(async () => { const data = await adminCall("admin.activity.list", { ...activityRequest(activityFilter), limit: 200, cursor: activityCursor }); const value = { ...activityMeta, activity: [...activity, ...data.activity], nextCursor: data.nextCursor }; readCache.set(readKey(), { value, fetchedAt: Date.now() }); applySectionData("activity", value); }));
-  for (const element of root.querySelectorAll("[data-global-week]")) element.addEventListener("click", () => void perform(async () => { await adminCall("admin.controls.set", { week: element.dataset.globalWeek, enabled: element.dataset.enabled === "true", expectedFeatureVersion: controls.featureVersion ?? overview.featureVersion }); await loadSection("controls", { force: true }); }, "Weekly class availability updated."));
-  for (const element of root.querySelectorAll("[data-global-feature]")) element.addEventListener("click", () => void perform(async () => { controls = await adminCall("admin.controls.set", { feature: element.dataset.globalFeature, enabled: element.dataset.enabled === "true", expectedFeatureVersion: controls.featureVersion ?? overview.featureVersion }); await loadSection("controls"); }, "Default availability updated."));
-  root.querySelector("[data-override]")?.addEventListener("click", () => { const id = document.getElementById("override-target").value, targets = accounts.filter(account => id === "selected" ? selected.has(account.gameId) : account.gameId === id); if (!targets.length || targets.length > 100) { notice = targets.length > 100 ? "Select at most 100 accounts for one operation." : "Select accounts on the Accounts page or choose one account."; noticeError = true; render(); return; } const value = document.getElementById("override-value").value, week = document.getElementById("override-week").value; void perform(async () => { await adminCall("admin.controls.set", { week, enabled: value === "default" ? null : value === "true", targets: accountTargets(targets) }); await loadSection("controls"); }, "Account availability updated."); });
-  for (const element of root.querySelectorAll("[data-create-backup]")) element.addEventListener("click", () => void perform(async () => { rememberResult(await adminCall("admin.backups.create", { expectedAdminVersion: adminVersion })); section = "backups"; await loadSection("backups"); }, "Private backup created."));
-  for (const element of root.querySelectorAll("[data-download-backup]")) element.addEventListener("click", () => void perform(async () => { const data = await adminCall("admin.backups.download", { backupId: element.dataset.downloadBackup }); download("sm400-private-backup.json", JSON.stringify(data.snapshot, null, 2), "application/json"); }, "Private backup downloaded."));
+  root.querySelector("[data-more-activity]")?.addEventListener("click", () => void perform(async () => { const data = await adminCall("admin.activity.list", { ...activityRequest(activityFilter), limit: 200, cursor: activityCursor }); const value = { ...activityMeta, activity: [...activity, ...data.activity], nextCursor: data.nextCursor }; readCache.set(readKey(), { value, fetchedAt: Date.now() }); applySectionData("activity", value); }, "", "Loading more activity…"));
+  for (const element of root.querySelectorAll("[data-global-week]")) element.addEventListener("click", () => void perform(async () => { await adminCall("admin.controls.set", { week: element.dataset.globalWeek, enabled: element.dataset.enabled === "true", expectedFeatureVersion: controls.featureVersion ?? overview.featureVersion }); await loadSection("controls", { force: true }); }, "Weekly class availability updated.", "Saving weekly access…"));
+  for (const element of root.querySelectorAll("[data-global-feature]")) element.addEventListener("click", () => void perform(async () => { controls = await adminCall("admin.controls.set", { feature: element.dataset.globalFeature, enabled: element.dataset.enabled === "true", expectedFeatureVersion: controls.featureVersion ?? overview.featureVersion }); await loadSection("controls"); }, "Default availability updated.", "Saving class access…"));
+  root.querySelector("[data-override]")?.addEventListener("click", () => { const id = document.getElementById("override-target").value, targets = accounts.filter(account => id === "selected" ? selected.has(account.gameId) : account.gameId === id); if (!targets.length || targets.length > 100) { notice = targets.length > 100 ? "Select at most 100 accounts for one operation." : "Select accounts on the Accounts page or choose one account."; noticeError = true; render(); return; } const value = document.getElementById("override-value").value, week = document.getElementById("override-week").value; void perform(async () => { await adminCall("admin.controls.set", { week, enabled: value === "default" ? null : value === "true", targets: accountTargets(targets) }); await loadSection("controls"); }, "Account availability updated.", "Saving account access…"); });
+  for (const element of root.querySelectorAll("[data-create-backup]")) element.addEventListener("click", () => void perform(async () => { rememberResult(await adminCall("admin.backups.create", { expectedAdminVersion: adminVersion })); section = "backups"; await loadSection("backups"); }, "Private backup created.", "Creating private backup…"));
+  for (const element of root.querySelectorAll("[data-download-backup]")) element.addEventListener("click", () => void perform(async () => { const data = await adminCall("admin.backups.download", { backupId: element.dataset.downloadBackup }); download("sm400-private-backup.json", JSON.stringify(data.snapshot, null, 2), "application/json"); }, "Private backup downloaded.", "Preparing backup download…"));
 }
 
 if (!isAdminLocation(location.href)) root.innerHTML = '<main class="admin-login"><div class="login-card"><h1>Instructor Dashboard</h1><p>Use the existing SM 400 instructor dashboard.</p><a class="button primary" href="' + ADMIN_URL + '">Open instructor dashboard</a></div></main>';
@@ -678,12 +694,17 @@ else {
     if (!response.ok) throw Error("Unavailable");
     const config = await response.json(); session = createAdminSession(config.apiUrl);
     const callbackPresent = callbackParams.has("code") || callbackParams.has("error");
-    loginScreen(callbackPresent ? "Completing Google sign-in…" : "");
+    loginScreen("", callbackPresent ? "Completing Google sign-in…" : "Loading Google sign-in…");
     busy = callbackPresent; setLoginBusy();
     try {
       const signedIn = await queueRequest(() => finishGoogleSignIn(session, callbackUrl));
       busy = false;
-      if (signedIn) { rememberGoogle(true); lastVerifiedAt = Date.now(); armExpiration(); await loadOverview().catch(readFailure); render(); }
+      if (signedIn) {
+        // A successful redirect skips authInfo(). Keep the sign-in buttons
+        // available after logout or expiry without another configuration read.
+        authInfo = { googleConfigured: true };
+        rememberGoogle(true); lastVerifiedAt = Date.now(); armExpiration(); await loadOverview().catch(readFailure); render();
+      }
       else {
         if (callbackPresent) loginScreen("Choose Sign in with Google to continue.");
         authInfo = await queueRequest(() => session.authInfo());
@@ -692,7 +713,9 @@ else {
       }
     } catch (error) {
       busy = false; session.clear(); loginScreen(error.message);
-      try { authInfo = await queueRequest(() => session.authInfo()); renderGoogleSignIn(); } catch {}
+      try { authInfo = await queueRequest(() => session.authInfo()); }
+      catch { authInfo = { googleConfigured: false }; }
+      renderGoogleSignIn();
     }
     let hiddenAt = 0;
     for (const eventName of ["pointerdown", "keydown"]) root.addEventListener(eventName, event => { if (event.isTrusted) verifyActivity(); });

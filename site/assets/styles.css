@@ -32,6 +32,9 @@ button { color: inherit; }
 .primary-button:hover:not(:disabled) { background: #83c4ef; box-shadow: 0 5px 22px #00102a44; }
 .primary-button:active:not(:disabled) { transform: translateY(1px); }
 .primary-button svg { width: 1.05em; height: .8em; flex-shrink: 0; }
+.primary-button.is-working:disabled { display: flex; }
+.game-loading { display: flex; align-items: center; margin: 0; padding: 17vh 7vw; font-weight: 700; }
+@media (scripting: none) { .game-loading { display: none; } }
 .welcome-screen { min-height: 100svh; display: flex; align-items: flex-start; padding: 16.85vh 6.75vw 8vh; }
 .welcome-panel { width: clamp(350px, 34.3vw, 620px); }
 .welcome-title { margin: 0; display: flex; flex-direction: column; gap: clamp(10px, .9vw, 16px); }
@@ -46,6 +49,7 @@ button { color: inherit; }
 .enter-button { width: 100%; height: clamp(64px, 4.85vw, 88px); margin-top: clamp(19px, 1.55vw, 28px); }
 .enter-button svg { width: 1.05em; height: .9em; }
 .login-feedback { min-height: 1.6em; margin: 14px 0 0; font-size: 15px; line-height: 1.5; color: #e4bfc0; }
+.enter-button.is-working + .login-feedback { color: var(--muted); }
 .game-shell { width: 82%; max-width: 1474px; margin: 0 auto; }
 .app-header { height: clamp(76px, 5.9vw, 106px); display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid rgba(166, 189, 214, .32); }
 .brand { display: flex; align-items: center; gap: clamp(20px, 1.5vw, 28px); }

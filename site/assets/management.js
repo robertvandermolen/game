@@ -9,7 +9,23 @@ import { renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlay
 import { bindSportsCentral } from "./broadcast.js?v=20261223-aspn-final";
 import { renderPressRow, bindPressRow } from "./press-row.js?v=20261223-aspn-final";
 
-import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261223-board2";
+import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261223-progress";
+import { workingButton, workingNotice } from "./working.js?v=20261223-progress";
+
+// New mutations get a visible default. Long forms also mark the active button.
+function saveProgress({ type, confirmed }) {
+  const mode = confirmed ? "confirm" : "draft";
+  switch (type) {
+    case "boardReport": return [confirmed ? "Confirming your Board Report…" : "Saving report draft…", '[data-save-report="' + mode + '"]'];
+    case "playingTime": return ["Saving playing-time decision…", '[data-save-playing-time="' + mode + '"]'];
+    case "lineup": return ["Saving lineup…", '[data-save-lineup="' + mode + '"]'];
+    case "season": return ["Saving the opening five games…"];
+    case "sign": return ["Confirming signing…"];
+    case "interview": return ["Saving interview selection…"];
+    case "shortlist": return ["Updating shortlist…"];
+    default: return ["Saving progress…"];
+  }
+}
 
 const LOCK_COPY = "Unlocks later in the semester";
 const ARROW = '<svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 10h19m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
@@ -178,6 +194,7 @@ export function createManagement({ root, session, onLogout }) {
   const boardState = { history: { position: "", sortKey: null, direction: "asc" }, roster: { position: "", sortKey: null, direction: "asc" }, recruiting: { position: "", sortKey: null, direction: "asc" } };
   let shortlistOnly = false;
   let busy = false;
+  let pendingControl;
   let conflict = false;
   let message = "";
   let error = false;
@@ -234,8 +251,18 @@ export function createManagement({ root, session, onLogout }) {
     return '<section class="team-banner" aria-label="Organization summary"><div class="banner-watermark" data-team-logo></div><div class="banner-identity"><div class="banner-logo" data-team-logo></div><div><p>' + esc(state?.sportLabel || sportLabel(org.sport)) + '</p><h1>' + esc(org.homeCity + " " + org.nickname) + '</h1></div></div><dl class="banner-numbers"><div><dt>' + (current ? "Current season" : "Last season") + '</dt><dd>' + seasonRecord + '</dd></div><div><dt>Roster</dt><dd>' + (state ? state.roster.length + " / " + state.totalSpots : "—") + '</dd></div><div><dt>Recruiting budget</dt><dd>' + (state ? formatMoney(state.budget) : "—") + '</dd></div></dl></section>';
   }
 
+  function beginWork(label, selector) {
+    busy = true;
+    error = false;
+    pendingControl = selector;
+    message = label;
+    render();
+  }
+
   function feedback() {
-    return '<div class="management-feedback' + (error ? " is-error" : "") + '" aria-live="polite" role="status"><span>' + esc(message) + '</span>' +
+    // The signing dialog and initial league loader have their own status.
+    if (busy) return dialog.open || !league() ? "" : workingNotice(message);
+    return '<div class="management-feedback' + (error ? " is-error" : "") + '" tabindex="-1" aria-live="polite" role="status"><span>' + esc(message) + '</span>' +
       (session.hasPendingSave ? '<button type="button" data-retry' + (busy ? " disabled" : "") + '>Retry save</button>' : "") +
       (conflict || session.hasPendingSave ? '<button type="button" data-reload' + (busy ? " disabled" : "") + '>Reload saved progress</button>' : "") + '</div>';
   }
@@ -278,7 +305,7 @@ export function createManagement({ root, session, onLogout }) {
       }
       if (currentWeek === 'week4' && features().boardReports && !state.boardReports.meeting1.confirmed) {
         const resume = state.boardReports.meeting1.draft || reportView.dirty;
-        return '<section class="management-panel next-step board-assignment" data-assignment-week="4"><div><p class="round-eyebrow">Week 4 · The Board Meeting</p><h2>Prepare Your Board Report</h2><p class="next-copy">Choose evidence from recruiting, your lineup and playing time. Confirm a two-page briefing for Board Meeting 1.</p></div><button type="button" class="management-primary" data-route="board-report">' + (resume ? 'Continue report' : 'Build report') + ARROW + '</button></section>';
+        return '<section class="management-panel next-step board-assignment" data-assignment-week="4"><div><p class="round-eyebrow">Week 4 · The Board Meeting</p><h2>Prepare Your Board Report</h2><p class="next-copy">Choose evidence for one signing, one starter comparison and your playing-time decision. Complete all three sections, then confirm your report to finish Week 4.</p></div><button type="button" class="management-primary" data-route="board-report">' + (resume ? 'Continue report' : 'Build report') + ARROW + '</button></section>';
       }
       const waitingForRecruiting = !state.complete;
       return '<section class="management-panel assignment-status"><h2>' + (waitingForRecruiting ? 'YOUR TEAM IS READY' : behind ? 'ASSIGNMENT WAITING' : 'YOU’RE UP TO DATE') + '</h2><p class="next-copy">' + (waitingForRecruiting ? 'Week 1 recruiting is currently locked. ' + (behind ? 'Your instructor needs to reopen it before you can continue.' : 'Your assignment will appear here when it opens.') : lineupOpen ? 'You’ve completed all available game assignments.' : 'Your next assignment will appear here when it opens.') + '</p></section>';
@@ -574,7 +601,7 @@ export function createManagement({ root, session, onLogout }) {
     document.body.dataset.screen = "management";
     const ownedProfile = route.page === "roster" && route.playerId && state;
     let content;
-    if (!state) content = '<main class="management-main"><section class="management-panel loading-league"><h2>YOUR TEAM</h2><p>' + (busy ? "Loading your league…" : "Your league is waiting to be initialized.") + '</p>' + (!busy ? '<button type="button" class="management-primary" data-initialize' + (blocked() ? " disabled" : "") + '>Load league ' + ARROW + '</button>' : "") + '</section></main>';
+    if (!state) content = '<main class="management-main"><section class="management-panel loading-league"><h2>YOUR TEAM</h2><p role="status">' + (busy ? '<span class="work-spinner" aria-hidden="true"></span>' + esc(message) : "Your league is waiting to be initialized.") + '</p>' + (!busy ? '<button type="button" class="management-primary" data-initialize' + (blocked() ? " disabled" : "") + '>Load league ' + ARROW + '</button>' : "") + '</section></main>';
     else if (!routeAllowed(route, features(), state, record()?.progression)) content = '<main class="management-main"><section class="management-panel locked-section"><div class="large-lock">' + LOCK + '</div><h2>' + LOCK_COPY + '</h2><button type="button" class="management-secondary" data-route="home">Back to team home</button></section></main>';
     else if (route.playerId) {
       const source = route.page === "roster" ? state.roster : state.candidates;
@@ -591,6 +618,12 @@ export function createManagement({ root, session, onLogout }) {
     clearTimeout(statHelpCloseTimer);
     statHelpAnchor = null; statHelpPinned = false;
     root.innerHTML = '<div class="management-shell">' + (ownedProfile ? "" : navigation() + banner()) + feedback() + content + footer() + '<div id="stat-tooltip" class="stat-tooltip" role="tooltip" hidden></div></div>';
+    if (busy && pendingControl) {
+      const control = root.querySelector(pendingControl);
+      if (control) workingButton(control, "Saving…");
+    }
+    const interview = root.querySelector("#interview-question");
+    if (interview) interview.disabled = blocked();
     bind();
     observer = createPortraitObserver(root, (element) => {
       const player = [...(state?.roster || []), ...(state?.candidates || []), ...(state?.recruitingHistory || []).map(entry => entry.player)].find((item) => item.id === element.dataset.playerId);
@@ -615,8 +648,15 @@ export function createManagement({ root, session, onLogout }) {
       story?.scrollIntoView?.({ block: "center", behavior: "instant" }); story?.focus({ preventScroll: true });
     }
     if (focusKey) [...root.querySelectorAll("[data-focus-key]")].find((element) => element.dataset.focusKey === focusKey && !element.disabled)?.focus({ preventScroll: true });
-    if (!busy && !session.hasPendingSave) {
+    if (!busy && focusToRestore === "save-error") {
+      root.querySelector(".management-feedback")?.focus();
+      focusToRestore = null;
+    } else if (!busy && !session.hasPendingSave) {
       if (focusToRestore === "signed-summary") root.querySelector(".signing-result")?.focus({ preventScroll: false });
+      if (focusToRestore === "report-complete") {
+        root.querySelector(".br-archive")?.querySelector("h3")?.focus({ preventScroll: true });
+        root.querySelector(".board-report")?.scrollIntoView?.({ block: "start" });
+      }
       focusToRestore = null;
     }
   }
@@ -667,7 +707,7 @@ export function createManagement({ root, session, onLogout }) {
   function bind() {
     if (route.page === "board-report" && features().boardReports) {
       bindBoardReport(root, league().boardReports.meeting1, reportView, () => {
-        if (!error && !session.hasPendingSave) message = "";
+        if (!busy && !error && !session.hasPendingSave) message = "";
         render();
       }, (selection, confirmed) => void mutate(() => session.saveBoardReport("meeting1", selection, confirmed), { type: "boardReport", confirmed }));
     }
@@ -680,7 +720,7 @@ export function createManagement({ root, session, onLogout }) {
       mediaCleanup = () => { broadcastCleanup?.(); feedCleanup?.(); };
 
       const view = route.page === 'playing-time' ? seasonDraft : seasonAnalysisView;
-      bindSeasonEvents(root, view || {}, () => render(), (decision, confirmed) => void mutate(() => session.savePlayingTime(decision, confirmed), { type: 'playingTime' }), league().season, route.page === 'playing-time');
+      bindSeasonEvents(root, view || {}, () => render(), (decision, confirmed) => void mutate(() => session.savePlayingTime(decision, confirmed), { type: 'playingTime', confirmed }), league().season, route.page === 'playing-time');
       root.querySelectorAll('[data-season-game]').forEach(button => button.addEventListener('click', () => { selectedGame = button.dataset.seasonGame; navigate('results'); }));
       root.querySelectorAll('[data-season-player]').forEach(button => button.addEventListener('click', () => navigate('roster', button.dataset.seasonPlayer, 'game-log')));
     }
@@ -773,7 +813,8 @@ export function createManagement({ root, session, onLogout }) {
     }));
     root.querySelectorAll("[data-save-lineup]").forEach(button => button.addEventListener("click", () => {
       const decisions = completeDecisions().map(({ slotId, starterId, alternativeId, rateId }) => ({ slotId, starterId, alternativeId, rateId }));
-      void mutate(() => session.saveLineup(decisions, button.dataset.saveLineup === "confirm"), { type: "lineup" });
+      const confirmed = button.dataset.saveLineup === "confirm";
+      void mutate(() => session.saveLineup(decisions, confirmed), { type: "lineup", confirmed });
     }));
     root.querySelector("#shortlist-filter")?.addEventListener("click", () => { shortlistOnly = !shortlistOnly; render(); });
     root.querySelector("#interview-question")?.addEventListener("change", (event) => { const playerId = event.target.dataset.player, questionId = event.target.value;
@@ -790,11 +831,8 @@ export function createManagement({ root, session, onLogout }) {
     if (reportView.dirty && (intent.type === "lineup" || intent.type === "playingTime") &&
         !window.confirm("Saving this decision will discard unsaved Board Report edits. Continue?")) return;
     focusToRestore = document.activeElement?.dataset?.focusKey || (intent.type === "sign" ? "sign-" + intent.playerId : null);
-    busy = true;
     lastIntent = intent;
-    message = intent.type === "boardReport" ? "Saving Board Report…" : intent.type === "playingTime" ? "Saving playing-time decision…" : intent.type === "season" ? "Saving the opening five games…" : intent.type === "sign" ? "Confirming signing…" : intent.type === "lineup" ? "Saving lineup…" : intent.type === "interview" ? "Saving interview selection…" : "Saving shortlist…";
-    error = false;
-    render();
+    beginWork(...saveProgress(intent));
     try {
       await operation();
       if (disposed) return;
@@ -816,6 +854,7 @@ export function createManagement({ root, session, onLogout }) {
     if (intent?.type === "season") message = "Your opening five games are saved.";
     if (intent?.type === "boardReport") {
       reportView = intent.confirmed ? {} : { section: reportView.section, page: reportView.page };
+      if (intent.confirmed && route.page === "board-report") focusToRestore = "report-complete";
       message = intent.confirmed ? "Board Report confirmed. Week 4 is complete." : "Board Report draft saved.";
     }
     if (intent?.type === "lineup" || intent?.type === "playingTime") reportView = {};
@@ -835,6 +874,7 @@ export function createManagement({ root, session, onLogout }) {
 
   function failed(failure) {
     error = true;
+    focusToRestore = "save-error";
     // A failed refresh cannot make a known-stale record safe to edit again.
     conflict = conflict || failure.code === "CONFLICT" || failure.code === "FINALIZED" || failure.code === "ALREADY_SIGNED";
     message = conflict ? "Your saved game changed elsewhere. Reload saved progress before continuing." :
@@ -846,7 +886,7 @@ export function createManagement({ root, session, onLogout }) {
   async function retry() {
     if (disposed || busy || !session.hasPendingSave) return;
     const intent = lastIntent;
-    busy = true; message = "Confirming save…"; render();
+    beginWork("Confirming save…");
     try { await session.retry(); if (!disposed) saved(intent); }
     catch (failure) { if (!disposed) failed(failure); }
     finally { busy = false; if (!disposed) { render(); void initializeSeason(); } }
@@ -855,7 +895,7 @@ export function createManagement({ root, session, onLogout }) {
   async function reload() {
     if (disposed || busy) return;
     if (reportView.dirty && !window.confirm("Reload saved progress and discard unsaved Board Report edits?")) return;
-    busy = true; message = "Loading saved progress…"; render();
+    beginWork("Loading saved progress…");
     try {
       await session.refresh();
       if (disposed) return;
@@ -867,7 +907,8 @@ export function createManagement({ root, session, onLogout }) {
 
   async function initialize() {
     if (disposed || blocked() || league()) return;
-    busy = true; message = ""; lastIntent = { type: "initialize" }; render();
+    lastIntent = { type: "initialize" };
+    beginWork("Loading your league…");
     try { await session.ensureLeague(); if (!disposed) { message = ""; lastIntent = null; } }
     catch (failure) { if (!disposed) failed(failure); }
     finally { busy = false; if (!disposed) render(); }
@@ -884,12 +925,14 @@ export function createManagement({ root, session, onLogout }) {
     const player = league().candidates.find((item) => item.id === id);
     if (!player || player.recruitable !== true) return;
     signingSnapshot = { playerId: id, version: record().version };
-    dialog.innerHTML = '<div class="signing-confirmation"><h2 id="signing-heading">CONFIRM SIGNING</h2><p class="confirm-player">' + esc(player.name) + '</p><p>' + esc(player.positionLabel) + ' · ' + esc(player.team.name) + '</p><dl><div><dt>Signing cost</dt><dd>' + formatMoney(player.salary) + '</dd></div><div><dt>Remaining recruiting funds</dt><dd>' + formatMoney(league().budget - player.salary) + '</dd></div><div><dt>Open spots after signing</dt><dd>' + (league().totalSpots - league().roster.length - 1) + '</dd></div></dl><p>This uses one open ' + esc(player.position) + ' spot. Existing payroll and recruiting funds are separate.</p><div class="confirmation-actions"><button type="button" class="text-button" data-cancel-sign>Keep scouting</button><button type="button" class="management-primary" data-confirm-sign>Confirm signing ' + ARROW + '</button></div></div>';
+    dialog.innerHTML = '<div class="signing-confirmation"><h2 id="signing-heading">CONFIRM SIGNING</h2><p class="confirm-player">' + esc(player.name) + '</p><p>' + esc(player.positionLabel) + ' · ' + esc(player.team.name) + '</p><dl><div><dt>Signing cost</dt><dd>' + formatMoney(player.salary) + '</dd></div><div><dt>Remaining recruiting funds</dt><dd>' + formatMoney(league().budget - player.salary) + '</dd></div><div><dt>Open spots after signing</dt><dd>' + (league().totalSpots - league().roster.length - 1) + '</dd></div></dl><p>This uses one open ' + esc(player.position) + ' spot. Existing payroll and recruiting funds are separate.</p><span class="sr-only" role="status" data-sign-status></span><div class="confirmation-actions"><button type="button" class="text-button" data-cancel-sign>Keep scouting</button><button type="button" class="management-primary" data-confirm-sign>Confirm signing ' + ARROW + '</button></div></div>';
     dialog.querySelector("[data-cancel-sign]").addEventListener("click", () => { dialog.close(); signingSnapshot = null; });
     dialog.querySelector("[data-confirm-sign]").addEventListener("click", () => {
       if (blocked() || !signingSnapshot) return;
       if (record().version !== signingSnapshot.version) { dialog.close(); message = "Your game changed. Review the current signing cost."; render(); return; }
-      dialog.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+      dialog.querySelector("[data-cancel-sign]").disabled = true;
+      workingButton(dialog.querySelector("[data-confirm-sign]"), "Signing…");
+      dialog.querySelector("[data-sign-status]").textContent = "Signing " + player.name + "…";
       void mutate(() => session.sign(id), { type: "sign", playerId: id });
     });
     dialog.showModal();
@@ -899,7 +942,7 @@ export function createManagement({ root, session, onLogout }) {
   function onHashChange() {
     if (disposed) return;
     route = parseManagementRoute(location.hash);
-    if (!error && !session.hasPendingSave) message = "";
+    if (!busy && !error && !session.hasPendingSave) message = "";
     render({ top: true });
   }
 

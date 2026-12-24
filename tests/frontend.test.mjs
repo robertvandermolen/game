@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import vm from "node:vm";
+import { workingButton } from "../site/assets/working.js";
 const League = createRequire(import.meta.url)("../backend/apps_script/League.gs");
 
 const source = (await readFile(new URL("../site/assets/api.js", import.meta.url), "utf8")).replace(/from "(\.\/[^"]+)"/g, (_match, path) => `from "${new URL("../site/assets/" + path.slice(2), import.meta.url).href}"`);
@@ -140,7 +141,9 @@ test("the actual welcome form has no code format limits and submits the exact en
   const appSource = await readFile(new URL("../site/assets/app.js", import.meta.url), "utf8");
   const welcomeSource = appSource.slice(appSource.indexOf("function showWelcome("), appSource.indexOf("function showCanonicalGameLink("));
   const elements = new Map();
-  const element = () => ({ value: "", disabled: false, textContent: "", listeners: {}, addEventListener(event, handler) { this.listeners[event] = handler; }, querySelector: () => ({ textContent: "" }) });
+  const element = () => ({ value: "", disabled: false, textContent: "", listeners: {},
+    addEventListener(event, handler) { this.listeners[event] = handler; },
+    classList: { toggle() {} }, setAttribute() {} });
   const root = {};
   Object.defineProperty(root, "innerHTML", { set(markup) {
     this.markup = markup;
@@ -149,7 +152,7 @@ test("the actual welcome form has no code format limits and submits the exact en
   const submitted = [];
   vm.runInNewContext(welcomeSource + "\nshowWelcome();", {
     root, view: "", document: { body: { dataset: {} } }, window: { scrollTo() {} },
-    $: id => elements.get(id), athleticText: text => text, esc: text => text, arrow: "", api: {},
+    $: id => elements.get(id), athleticText: text => text, esc: text => text, arrow: "", api: {}, workingButton,
     session: { busy: false, login: async code => submitted.push(code) }, adoptRecord() {}, showSavedStage() {},
   });
   const input = root.markup.match(/<input\b[^>]*id="access-code"[^>]*>/)[0];
