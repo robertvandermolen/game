@@ -224,6 +224,28 @@ function renderCompetitionDetails(season, game) {
   return details.overtimes ? '<section class="management-panel"><p>' + details.overtimes + ' overtime period' + (details.overtimes === 1 ? '' : 's') + '</p></section>' : '';
 }
 
+// The same projected calendar drives Team Home, the schedule and box scores.
+// Only a recorded final can link to a game. Future fixtures are text only.
+export function renderSchedule({ season }) {
+  if (!season) return "";
+  const own = game => [game.homeId, game.awayId].includes("student");
+  const upcoming = season.schedule.filter(game => own(game) && game.status === "scheduled");
+  const finals = [...season.games].reverse();
+  const list = games => `<div class="season-result-list">${games.map(game =>
+    `<button type="button" data-season-game="${esc(game.id)}"><span>${esc(game.date)}</span>
+      <strong>${esc(resultLabel(season, game))}</strong><small>Final · Box score →</small></button>`).join("")}</div>`;
+  return `<main class="management-main game-schedule">
+    <section class="management-panel"><p class="round-eyebrow">${esc(season.seasonLabel)}</p><h2>Upcoming opponents</h2>
+      ${upcoming.length ? `<ul class="season-upcoming">${upcoming.map(game =>
+        `<li><span>${esc(game.date)}</span><strong>${game.homeId === "student" ? "vs. " : "at "}
+          ${esc(teamName(season, game.homeId === "student" ? game.awayId : game.homeId))}</strong></li>`).join("")}</ul>` :
+        '<p class="muted">No upcoming games on the current schedule.</p>'}
+    </section>
+    <section class="management-panel"><h2>Previous games</h2>${list(finals.filter(own))}
+      <details><summary>Other league results</summary>${list(finals.filter(game => !own(game)))}</details>
+    </section></main>`;
+}
+
 export function renderSeasonResults(league, gameId) {
   const season = league.season;
   const game = season?.games.find(game => game.id === gameId) || season?.games.filter(game => [game.homeId, game.awayId].includes('student')).slice(-1)[0];

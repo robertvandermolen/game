@@ -10,7 +10,6 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
 .management-brand { display: flex; align-items: center; gap: 1.1vw; white-space: nowrap; }
 .management-brand > span { display: block; flex: none; width: clamp(100px, 7.7vw, 198px); height: clamp(31px, 1.75vw, 45px); color: #61aee1; }
 .management-brand > strong { font-family: SM400Condensed, sans-serif; font-size: clamp(19px, 1.65vw, 42px); letter-spacing: -.02em; }
-.management-header nav { display: flex; align-items: stretch; justify-content: space-evenly; flex: 1; gap: clamp(14px, 2.4vw, 60px); }
 .management-header nav > button, .nav-lock button { position: relative; border: 0; background: none; color: var(--light); white-space: nowrap; padding: 0 7px; }
 .management-header nav .is-current { color: #85cdfb; font-weight: 700; }
 .management-header nav .is-current::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 5px; border-radius: 4px; background: #61aee1; }
@@ -245,7 +244,6 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
 .signing-confirmation .management-primary { width: auto; font-size: 16px; }
 @media (max-width: 1350px) {
   .management-header { gap: 22px; }
-  .management-header nav { gap: 16px; }
   .banner-identity { flex: 1; }
   .banner-numbers > div { padding: 0 18px; }
   .banner-identity h1 { font-size: 32px; }
@@ -259,7 +257,6 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
 @media (max-width: 1050px) {
   .management-header { flex-wrap: wrap; gap: 0; padding-top: 15px; }
   .management-brand { flex: 1; gap: 15px; }
-  .management-header nav { order: 3; flex: 0 0 100%; justify-content: space-between; min-height: 58px; }
   .management-header .management-logout { margin-left: 20px; }
   .team-banner { flex-wrap: wrap; gap: 25px; }
   .banner-identity { flex: 1 1 100%; }
@@ -297,7 +294,6 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
   .management-shell { font-size: 16px; }
   .management-brand > span { width: 86px; height: 31px; }
   .management-brand > strong { font-size: 23px; }
-  .management-header nav { gap: 4px; font-size: 14px; }
   .management-header nav > button { padding: 0 3px; }
   .nav-lock button { gap: 5px; padding: 0 3px; }
   .team-banner { padding: 25px 5%; }
@@ -379,7 +375,6 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
 .recruit-availability { font-size: .68em; line-height: 1.3; color: var(--light); white-space: normal; }
 
 /* Week progression tools share the existing management palette and type. */
-.management-header nav { flex-wrap: wrap; }
 .rate-controls, .comparison-pickers, .decision-controls { display: flex; flex-wrap: wrap; gap: 16px; margin: 20px 0; }
 .rate-controls label, .comparison-pickers label, .decision-controls label { display: flex; flex: 1 1 170px; min-width: 0; flex-direction: column; gap: 7px; color: var(--light); font-size: .85em; }
 .rate-controls select, .comparison-pickers select, .decision-controls select, [data-history-status] { width: 100%; min-height: 44px; padding: 10px; border: 1px solid #53708d; border-radius: 7px; background: #102c4b; color: #f6faff; font: inherit; }
@@ -416,12 +411,10 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
 .saved-decisions h3 { font-size: .9em; }
 .saved-decisions p { font-size: .84em; line-height: 1.5; }
 @media (max-width: 1000px) {
-  .management-header nav { gap: 10px 16px; padding: 10px 0; }
   .decision-controls label { flex-basis: 38%; }
   .saved-decisions { grid-template-columns: 1fr; }
 }
 @media (max-width: 760px) {
-  .management-header nav { gap: 10px 14px; }
   .rate-controls { gap: 12px; }
   .rate-controls label { flex-basis: 40%; }
   .player-table .rate-cell { display: table-cell !important; min-width: 115px; }
@@ -507,10 +500,3 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
   .roster-workspace .management-panel { padding: 20px; }
 }
 @media (hover: none) { .roster-workspace .stat-info { opacity: .8; } }
-
-/* Keep the growing course navigation compact and reachable at every width. */
-.management-header nav { min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
-@media (min-width: 1051px) {
-  .management-header { gap: clamp(16px, 1.6vw, 36px); }
-  .management-header nav { gap: clamp(10px, 1vw, 24px); font-size: .92em; }
-}

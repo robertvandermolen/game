@@ -6,6 +6,17 @@ Development uses the existing source and nonplayable automated tests. See
 The [live-only cleanup manifest](docs/live-only-cleanup.md) lists the removed
 playable copies and the source, assets, live credentials and backups preserved.
 
+**Student navigation** groups the existing tools under Team Home, My Team,
+Game Day and Front Office. Game Day appears with the first available schedule
+or managed round. Continue follows the earliest unfinished week and its saved
+step. The Week 5 opening games require a separate play action in Coaches Poll.
+
+When extending the course, register the server access, completion and reset
+rules first. Then add the next required step to `next-step.js`, map its tool
+and any focus target in `management.js`, and place it in an existing section
+in `navigation.js`. Both the section links and direct routes use the same
+access checks. The existing nine-sport fixtures cover reopening and relocking.
+
 **Week 6 — How Much Is an Upset Worth?** opens Game Day after the first
 published ballot and the Week 6 unlock. Students call an upset, manage two
 league rounds, test and lock a ranking system, compare advance forecasts

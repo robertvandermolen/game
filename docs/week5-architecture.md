@@ -15,9 +15,9 @@ and any recorded poll checkpoint under the shared lock on each new save.
 It projects the result as `season.decision.frozen` for review. Relocking
 Week 5 after the checkpoint keeps the decision final.
 
-Entering the section triggers `student.league.pollAdvance` for the opening
-checkpoint. A login, home visit, read, reload of existing results or instructor
-inspection cannot play a game. The optional night off requires an explicit
+Opening Coaches Poll shows a preview. Only **Play games 6 and 7** triggers
+`student.league.pollAdvance` for the opening checkpoint. Continue, direct links,
+browser history, login and instructor inspection cannot start those games. The optional night off requires an explicit
 student action after submission. The server rejects arbitrary round numbers.
 A ballot request contains an ordered list of team IDs, an evidence ID or null
 and a confirmation flag. Drafts can be partial. The server checks unique

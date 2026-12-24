@@ -396,8 +396,9 @@ function expectation(view, entry) {
     }).join("")}`).join("")}</details>`;
 }
 function historyLink(view) {
-  const back = view.tab === "history";
-  return `<button type="button" data-day-tab="${back ? "work" : "history"}"${disabled(view.blocked)}>${back ? "← Back to Game Day" : "Ranking comparison →"}</button>`;
+  const back = ["history", "elo", "custom"].includes(view.tab);
+  const label = view.day.history.length ? "Ranking comparison →" : "Elo rankings →";
+  return `<button type="button" data-day-tab="${back ? "work" : "history"}"${disabled(view.blocked)}>${back ? "← Back to Game Day" : label}</button>`;
 }
 function history(view) {
   const { history: archive, snapshot } = view.day;
@@ -433,7 +434,7 @@ function history(view) {
   <div class="cp-actions">${historyLink(view)}</div>`;
 }
 
-export function renderGameDay(league, view = {}, { completedWeeks, readOnly = false, blocked = false, busy = false } = {}) {
+export function renderGameDay(league, view = {}, { section, completedWeeks, readOnly = false, blocked = false, busy = false } = {}) {
   const day = league.gameDay;
   if (!day || !league.poll) return "";
   const { stage, snapshot } = day;
@@ -445,6 +446,10 @@ export function renderGameDay(league, view = {}, { completedWeeks, readOnly = fa
     view.dirty = false;
   }
   Object.assign(view, { day, stage, poll: league.poll, roster: league.roster, slots: league.lineupConfig?.slots, readOnly, blocked: blocked || busy });
+  if (section) {
+    view.tab = section === "comparison" ? "history" : section === "elo" ? "elo" :
+      section === "custom" && stage !== "lab" ? "custom" : "work";
+  }
   const status = renderWeekStatus(6, { completedWeeks, confirmed: stage === "complete",
     draft: !["prepare", "first"].includes(stage) || !!day.upsetId,
     detail: "Your ranking system and ballot are final. Revisit Game Day to compare the saved predictions and results.",
@@ -453,14 +458,25 @@ export function renderGameDay(league, view = {}, { completedWeeks, readOnly = fa
       second: "Your formula is locked. Review the next round before you simulate.",
       results: "Both rounds are final. Review the forecast results.",
       ballot: "Results reviewed. Submit your new Coaches Poll ballot to finish Week 6." }[stage] });
-  const page = view.tab === "history" ? history : { prepare, first: gameDay, lab, second: gameDay, results, ballot: results, complete: results }[stage];
+  const page = { prepare, first: gameDay, lab, second: gameDay, results, ballot: results, complete: results }[stage];
+  function content() {
+    if (view.tab === "history") return history(view);
+    if (view.tab === "elo") return rankingTable(view, snapshot, null);
+    if (view.tab === "custom" && day.formula && ["second", "results", "ballot", "complete"].includes(stage)) {
+      const rows = ranking.rank(snapshot, day.formula);
+      const baseline = ranking.rank(snapshot, ranking.defaults(snapshot.sportKey));
+      return `<section class="cp-panel gd-board">${formulaSummary(day.formula, snapshot.sportKey)}
+        ${rankBoard(view, { rows, baseline })}</section>`;
+    }
+    return page(view);
+  }
   return `<main class="management-main coaches-poll game-day">
     ${status}
     <header class="cp-header"><div class="cp-mast">${aspnMark()}<h2>Game Day</h2>
       <span>${readOnly ? "Read-only preview · " : ""}Week 6 · How Much Is an Upset Worth?</span></div>
       <div class="gd-menu">${progress(view)}${historyLink(view)}</div>
     </header>
-    ${page(view)}
+    ${content()}
   </main>`;
 }
 function action(view, step) {
@@ -493,11 +509,12 @@ function redrawLab(area, view) {
   for (const key of ["draft", "lock"]) area.querySelector(`[data-day-save="${key}"]`).disabled = !status[key];
 }
 
-export function bindGameDay(root, view, render, { save, ballot } = {}) {
+export function bindGameDay(root, view, render, { save, ballot, selectTab } = {}) {
   const area = root.querySelector(".game-day");
   if (!area) return;
   const on = (selector, event, fn) => area.querySelectorAll(selector).forEach(el => el.addEventListener(event, () => fn(el)));
   on("[data-day-tab]", "click", el => {
+    if (selectTab) return selectTab(el.dataset.dayTab);
     view.tab = el.dataset.dayTab;
     render();
     const title = root.querySelector(".game-day [data-day-tab]");

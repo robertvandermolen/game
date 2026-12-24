@@ -1,0 +1,246 @@
+/* The primary bar stays one row of destinations, including at phone widths. */
+.management-shell {
+  --ice: #a4dbff;
+  --club-light: color-mix(in srgb, var(--club-secondary, #61aee1) 38%, #e3f5ff);
+  --club-shade: color-mix(in srgb, var(--club-primary, #0d2c6c) 32%, #0c2441);
+}
+.nav-icon {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.management-header {
+  gap: clamp(18px, 3vw, 56px);
+  min-height: clamp(70px, 5.2vw, 108px);
+  border-bottom: 1px solid #284563;
+}
+.management-header nav {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  flex: 1;
+  min-width: 0;
+  max-width: 64em;
+  margin-inline: auto;
+}
+.management-header button, .section-nav button {
+  display: flex;
+  gap: .53em;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  font-weight: 700;
+}
+.management-header nav > button { min-width: 0; padding: 0 4px; }
+.management-header nav .is-current {
+  color: var(--ice);
+  background: linear-gradient(180deg, transparent, #34669844);
+}
+.management-header nav .is-current::after {
+  left: 9%;
+  right: 9%;
+  height: 4px;
+  border-radius: 3px 3px 0 0;
+}
+.management-header button:hover, .section-nav button:hover { color: white; background-color: #183656; }
+.management-header button:focus-visible { outline-offset: -4px; }
+.management-header .management-logout { color: #a7bfd8; font-size: .9em; }
+.section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  background: #0a213d;
+  padding: 6px 3.4%;
+  border-bottom: 1px solid #32516f;
+}
+.section-nav button {
+  color: #bcd3e9;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  font-size: .9em;
+  padding: 7px 1em;
+}
+.section-nav .is-current { color: white; background: #1c4971; box-shadow: inset 0 0 0 1px #5489b0; }
+.section-nav button:has(svg) { color: var(--ice); padding-left: 4px; }
+.open-spots .text-button { margin-top: 14px; }
+
+.management-panel.next-step {
+  background: linear-gradient(115deg, #153d65 0%, #112f50 55%, var(--club-shade));
+  border-color: #477399;
+  border-left: 5px solid var(--club-light);
+}
+.next-step h2 { text-transform: uppercase; font-size: clamp(25px, 1.9vw, 40px); }
+.next-step .management-primary {
+  margin-top: .8em;
+  width: fit-content;
+  font-size: 1.16em;
+  padding: .7em 1.2em;
+  gap: 1.1em;
+  color: #041c36;
+  background: #84ceff;
+  border-color: #abe0ff;
+  box-shadow: 0 4px 16px #00172b50;
+}
+.next-step .management-primary:hover:not(:disabled) { background: #b9e6ff; }
+.next-step .next-copy, .assignment-status .next-copy { margin-top: .7em; max-width: none; color: #deecfa; }
+.season-home .next-step > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 2em;
+  align-items: center;
+}
+.season-home .next-step button { grid-area: 1 / 2 / span 2; margin: 0; }
+.management-panel.assignment-notice { padding-block: 17px; }
+.assignment-notice h2 { font-size: clamp(24px, 1.85vw, 40px); }
+.assignment-notice > p:last-child { margin-top: .35em; max-width: none; }
+.assignment-status h2 span { font-family: Arial, sans-serif; color: #88e3c0; }
+.assignment-status h2 { font-size: clamp(26px, 2vw, 46px); text-transform: uppercase; }
+
+.game-schedule { display: grid; grid-template-columns: 2fr 3fr; gap: 20px; align-items: start; }
+.game-schedule h2 { text-transform: uppercase; }
+.game-schedule .round-eyebrow { margin: 0 0 6px; color: var(--ice); }
+.game-schedule summary { margin-top: 20px; cursor: pointer; font-weight: bold; color: var(--ice); }
+.game-schedule .season-result-list > button { grid-template-columns: 1fr auto; gap: .25em 1em; }
+.game-schedule .season-result-list small { grid-row: 1; grid-column: 2; color: var(--ice); }
+.game-schedule .season-result-list strong { grid-column: 1 / -1; }
+
+/* Team colors tint the angled end panels. Labels keep a dark, stable backdrop. */
+.front-office > h2 {
+  font-size: clamp(33px, 2.7vw, 60px);
+  text-transform: uppercase;
+  display: flex;
+  gap: .5em;
+  align-items: center;
+}
+.front-office > h2::before {
+  content: "";
+  width: .2em;
+  height: .84em;
+  background: var(--club-light);
+  transform: skew(-16deg);
+  box-shadow: .28em 0 var(--club-secondary);
+  margin: 0 .14em;
+}
+.office-groups, .office-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(13px, 1.3vw, 30px);
+}
+.office-groups { margin-top: 1.25em; row-gap: 1.5em; }
+.office-wide { grid-column: 1 / -1; }
+.office-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  color: #9bc6e6;
+  text-transform: uppercase;
+  letter-spacing: .14em;
+  font: 700 .84em/1.3 Arial, sans-serif;
+  margin-bottom: .85em;
+}
+.office-group h3::after { content: ""; flex: 1; height: 1px; background: #385779; }
+.office-tile {
+  display: flex;
+  align-items: center;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  gap: 1.15em;
+  padding: 1.2em 1.35em;
+  min-height: 7.25em;
+  text-align: left;
+  border-radius: 10px;
+  border: 1px solid #3e6081;
+  background: linear-gradient(114deg, var(--club-shade), #142f50 38%, #0e2947);
+  box-shadow: inset 0 1px #ffffff0c, 0 4px 12px #020f2226;
+}
+.office-tile:only-child { grid-column: 1 / -1; }
+.office-tile::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background: linear-gradient(-60deg, #78bbff12 0 13%, transparent 13% 14%, #78bbff0b 14% 17%, transparent 17%);
+}
+.office-emblem {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 3.8em;
+  height: 4em;
+  color: var(--club-light);
+  background: linear-gradient(160deg, #183859, #071930);
+  clip-path: polygon(50% 0, 100% 12%, 94% 72%, 50% 100%, 6% 72%, 0 12%);
+}
+.office-emblem svg { width: 2.05em; height: 2.05em; stroke-width: 1.65; margin-bottom: .25em; }
+.office-label { display: grid; gap: .4em; flex: 1; overflow-wrap: anywhere; }
+.office-label strong { font: 700 1.6em/1.1 SM400Condensed, "Arial Narrow", sans-serif; text-transform: uppercase; }
+.office-label > span { color: #c5d8eb; font-size: .92em; }
+.office-tile > svg { color: var(--ice); }
+.office-action {
+  display: flex;
+  align-items: center;
+  gap: .65em;
+  color: #ffda93;
+  font-size: .76em;
+  font-weight: 700;
+}
+.office-action::before { content: ""; width: .56em; height: .56em; background: currentColor; border-radius: 50%; }
+.office-tile:is(:hover, :focus-visible) {
+  border-color: var(--club-light);
+  box-shadow: inset 4px 0 var(--club-light), 0 5px 20px #020f2255;
+  background: linear-gradient(114deg, var(--club-shade), #1a416b 40%, #123658);
+}
+.office-tile:active { box-shadow: inset 0 0 0 2px var(--club-light); }
+@media (prefers-reduced-motion: no-preference) {
+  .office-tile, .office-tile > svg { transition: transform .16s, box-shadow .16s, border-color .16s; }
+  .office-tile:is(:hover, :focus-visible) { transform: translateY(-2px); }
+  .office-tile:is(:hover, :focus-visible) > svg { transform: translateX(4px); }
+  .office-tile:active { transform: translateY(1px); }
+}
+@media (max-width: 1050px) {
+  .management-header { flex-wrap: wrap; gap: 0; padding-top: 7px; }
+  .management-header nav { order: 3; flex-basis: 100%; min-height: 55px; }
+  .office-tile { gap: .85em; padding: 1em; }
+  .office-emblem { width: 3.1em; height: 3.4em; }
+  .office-emblem svg { width: 1.8em; height: 1.8em; }
+  .office-label strong { font-size: 1.42em; }
+}
+@media (max-width: 760px) {
+  .management-header nav { font-size: 14px; min-height: 62px; }
+  .management-header nav > button { flex-direction: column; gap: 4px; padding: 6px 0 9px; white-space: normal; line-height: 1.15; }
+  .management-header nav .nav-icon { width: 21px; height: 21px; }
+  .management-header .management-logout { margin-left: 5px; gap: .4em; }
+  .section-nav { gap: 3px; justify-content: center; }
+  .section-nav button { padding: 6px 9px; font-size: 14px; }
+  .team-banner { padding-block: 17px; gap: 16px; }
+  .banner-numbers dt { white-space: normal; }
+  .season-home .next-step > div { display: block; }
+  .season-home .next-step button, .next-step button.management-primary { width: 100%; margin-top: .8em; }
+  .office-groups, .office-grid, .game-schedule { grid-template-columns: minmax(0, 1fr); }
+  .office-tile { min-height: 6.5em; }
+  .office-groups { margin-top: 1em; }
+  .front-office { margin-block: 20px; }
+  .game-schedule .management-panel { padding: 18px; }
+}
+@media (max-width: 420px) {
+  .management-header nav { font-size: clamp(12px, 3.3vw, 14px); }
+  .management-brand { gap: 9px; }
+  .management-brand > strong { font-size: 18px; }
+  .management-header .management-logout { font-size: 13px; }
+  .office-tile { padding: .95em .8em; gap: .7em; }
+  .office-label strong { font-size: 1.32em; }
+  .office-label > span { font-size: .85em; }
+  .office-emblem { width: 2.7em; height: 3em; }
+  .office-emblem svg { width: 1.5em; height: 1.5em; }
+  .banner-numbers dd { font-size: 22px; }
+  .banner-numbers > div { padding-inline: 8px; }
+  .banner-numbers > div:last-child { flex: 1.75; }
+}

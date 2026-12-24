@@ -6,16 +6,11 @@ import { createRequire } from "node:module";
 const Week2Core = createRequire(import.meta.url)("../backend/apps_script/Week2.gs");
 const SeasonCore = createRequire(import.meta.url)("../backend/apps_script/Season.gs");
 const SportsStorage = createRequire(import.meta.url)("../backend/apps_script/Core.gs");
-import { renderPoll, bindPoll } from "../site/assets/poll.js";
-import { currentLeague, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "../site/assets/season.js";
-import { workingButton, workingNotice } from "../site/assets/working.js";
-import { renderWeekStatus } from "../site/assets/week-status.js";
+import { workingButton } from "../site/assets/working.js";
 import { bindBoardReport, renderBoardReport } from "../site/assets/board-report.js";
 import { meeting1, reportSelection, selectedEvidence } from "../site/assets/board-data.js";
 const boardFixtures = createRequire(import.meta.url)("./fixtures/board.cjs");
-import { renderPressRow } from "../site/assets/press-row.js";
-import { statHelp } from "../site/assets/stat-help.js";
-import { athleticText, escapeText } from "../site/assets/athletic-type.js";
+import { controllerHarness, controllerRecord, ControllerElement, click } from "./fixtures/controller.mjs";
 import { parseManagementRoute, routeAllowed, recruitingClosed, featuresForProgress, statValue, money, heightLabel, rawPlayerValue, filterAndSortPlayers, previewLineup } from "../site/assets/management.js";
 
 test("management routes restore list and profile destinations, default recruit reports and allowlisted tabs", () => {
@@ -152,135 +147,7 @@ test("player heights remain readable across sport sizes and foot boundaries", ()
   assert.equal(heightLabel(84), "7′ 0″");
 });
 
-// Run the real controller with a small DOM adapter. Exposing its closures is the
-// only controller change: rendering, guards, mutation handling and event binding
-// remain the production implementation. This establishes behavior, not layout.
-const controllerSource = (await readFile(new URL("../site/assets/management.js", import.meta.url), "utf8"))
-  .replace(/^import .+;\n/gm, "")
-  .replace(/^export /gm, "")
-  .replace("return Object.freeze({ dispose, get busy() { return busy; } });", "return Object.freeze({ dispose, get busy() { return busy; }, testing: { mutate, reload, retry, blocked, openSigning } });");
-const leagueSource = await readFile(new URL("../backend/apps_script/League.gs", import.meta.url), "utf8");
-const leagueContext = vm.createContext({});
-vm.runInContext(leagueSource, leagueContext);
-const LeagueCore = leagueContext.LeagueCore;
 const clone = value => structuredClone(value);
-const fixtureOrganization = { organizationId: "org-controller-fixture", sport: "basketball", homeCity: "Fictional Grove", nickname: "Mustangs", primaryColor: "#183D82", secondaryColor: "#78C5FC", logoId: "mustangs", creationStatus: "created", createdAt: "2026-12-19T18:00:00.000Z" };
-function controllerRecord(currency = "USD", sport = "basketball") {
-  const organization = { ...fixtureOrganization, sport: sport.replace(/^(mens|womens)-/, "") };
-  const state = LeagueCore.create({ sport, organization, seed: "isolated-controller-seed-01", leagueId: "isolated-controller-league-01" });
-  const league = Week2Core.gateLeague(clone(LeagueCore.project(state, organization)), false);
-  league.config.currency = currency;
-  league.config.currencyLabel = currency;
-  return { gameId: "league-001", version: 2, sport: organization.sport, organization, league, features: { traditionalScouting: true, teamStats: false, gameLog: false, advancedAnalytics: false } };
-}
-
-const decodeText = value => value.replace(/&(?:amp|lt|gt|quot|#39);/g, entity => ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" })[entity]);
-const voidElements = new Set(["input", "br", "hr", "img", "meta", "link"]);
-class ControllerElement {
-  constructor(document, tag = "div", attributes = {}) {
-    this.ownerDocument = document;
-    this.tagName = tag;
-    this.attributes = { ...attributes };
-    this.dataset = {};
-    for (const [key, value] of Object.entries(attributes)) if (key.startsWith("data-")) this.dataset[key.slice(5).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())] = value;
-    this.disabled = Object.hasOwn(attributes, "disabled");
-    this.children = [];
-    this.listeners = new Map();
-    this.open = false;
-    this.style = {};
-    this.classList = { toggle: (key, enabled) => {
-      const names = new Set((this.attributes.class || "").split(/\s+/).filter(Boolean));
-      if (enabled) names.add(key); else names.delete(key);
-      this.attributes.class = [...names].join(" ");
-    }, add() {}, remove() {} };
-  }
-  getBoundingClientRect() { return { left: 100, top: 150, bottom: 190, width: 150, height: 40 }; }
-  setAttribute(key, value) { this.attributes[key] = String(value); }
-  getAttribute(key) { return this.attributes[key] ?? null; }
-  set value(value) { this.currentValue = value; }
-  get value() {
-    if (this.currentValue !== undefined) return this.currentValue;
-    if (this.tagName === "select") {
-      const options = this.querySelectorAll("option");
-      return (options.find(option => Object.hasOwn(option.attributes, "selected")) || options[0])?.attributes.value || "";
-    }
-    return this.attributes.value || "";
-  }
-  addEventListener(key, callback) { this.listeners.set(key, callback); }
-  trigger(key, fields = {}) {
-    const listener = this.listeners.get(key);
-    assert.equal(typeof listener, "function", `${key} must use a real controller listener`);
-    return listener({ currentTarget: this, target: this, preventDefault() {}, stopPropagation() {}, ...fields });
-  }
-  append(...elements) { for (const element of elements) { element.parentElement = this; this.children.push(element); } }
-  remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(child => child !== this); }
-  showModal() { this.open = true; }
-  close() { this.open = false; }
-  focus() { this.ownerDocument.activeElement = this; }
-  contains(element) { return this === element || this.children.some(child => typeof child !== "string" && child.contains(element)); }
-  set textContent(value) { this.children = [String(value)]; }
-  get textContent() { return this.children.map(child => typeof child === "string" ? child : child.textContent).join(""); }
-  get innerHTML() { return escapeText(this.textContent); } // The adapter only needs restored button labels.
-  set innerHTML(markup) {
-    this.children = [];
-    const stack = [this]; let end = 0;
-    for (const match of String(markup).matchAll(/<(\/)?([A-Za-z][\w:-]*)([^>]*)>/g)) {
-      if (match.index > end) stack.at(-1).children.push(decodeText(markup.slice(end, match.index)));
-      end = match.index + match[0].length;
-      if (match[1]) { if (stack.length > 1) stack.pop(); continue; }
-      const attributes = Object.fromEntries([...match[3].matchAll(/([\w:-]+)(?:\s*=\s*"([^"]*)")?/g)].map(attribute => [attribute[1], decodeText(attribute[2] || "")]));
-      const child = new ControllerElement(this.ownerDocument, match[2], attributes);
-      stack.at(-1).append(child);
-      if (!voidElements.has(match[2]) && !/\/\s*$/.test(match[3])) stack.push(child);
-    }
-    if (end < markup.length) stack.at(-1).children.push(decodeText(markup.slice(end)));
-  }
-  matches(selector) {
-    const tag = selector.match(/^[a-z][\w-]*/i)?.[0];
-    if (tag && tag !== this.tagName) return false;
-    const id = selector.match(/#([\w-]+)/)?.[1];
-    if (id && id !== this.attributes.id) return false;
-    for (const [, name] of selector.matchAll(/\.([\w-]+)/g)) if (!(this.attributes.class || "").split(/\s+/).includes(name)) return false;
-    for (const [, key, value] of selector.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)) if (!Object.hasOwn(this.attributes, key) || value !== undefined && this.attributes[key] !== value) return false;
-    return true;
-  }
-  querySelectorAll(selector) {
-    const selectors = selector.split(",").map(item => item.trim());
-    const found = [];
-    for (const child of this.children) if (typeof child !== "string") {
-      if (selectors.some(item => child.matches(item))) found.push(child);
-      found.push(...child.querySelectorAll(selector));
-    }
-    return found;
-  }
-  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
-  closest(selector) { return this.matches(selector) ? this : this.parentElement?.closest(selector) || null; }
-}
-
-function controllerHarness(initialRecord = controllerRecord(), width = 1280) {
-  let record = clone(initialRecord);
-  const document = { activeElement: null, createElement(tag) { return new ControllerElement(document, tag); } };
-  document.body = document.createElement("body");
-  document.body.dataset = {};
-  const root = document.createElement("div"); document.body.append(root);
-  const listeners = new Map();
-  const mediaBindings = { last: null, disposals: 0 };
-  const location = { hash: "#/recruiting", pathname: "/game/", search: "" };
-  const session = {
-    get record() { return clone(record); },
-    busy: false, hasPendingSave: false,
-    refresh: async () => { record.version++; },
-    retry: async () => { session.hasPendingSave = false; record.version++; },
-  };
-  const context = vm.createContext({ document, location, URLSearchParams, Intl, console, statHelp, renderWeekStatus, renderPoll, bindPoll, currentLeague, workingButton, workingNotice, renderBoardReport, bindBoardReport, renderPressRow, bindSportsCentral: (_root, options) => { mediaBindings.last = options; return () => mediaBindings.disposals++; }, bindPressRow: () => () => {}, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents, setTimeout, clearTimeout, esc: escapeText, athleticText,
-    window: { innerWidth: width, innerHeight: 844, scrollTo() {}, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) },
-    history: { replaceState(_state, _title, url) { location.hash = url.startsWith("#") ? url : ""; } },
-    createPortraitObserver: () => () => {}, renderLogo: async () => "",
-  });
-  vm.runInContext(controllerSource + "\nglobalThis.controllerFactory = createManagement;", context);
-  const controller = context.controllerFactory({ root, session, onLogout() {} });
-  return { root, document, session, controller, location, mediaBindings, flushHash() { listeners.get("hashchange")(); }, navigate(hash) { location.hash = hash; listeners.get("hashchange")(); } };
-}
 
 for (const failureCode of ["CONFLICT", "FINALIZED", "ALREADY_SIGNED"]) test(`${failureCode}: failed reload preserves blocking and recovery; successful reload restores controls`, async () => {
   const env = controllerHarness();
@@ -456,12 +323,6 @@ test('all nine sports combine role and shortlist filters before sorting without 
 
 function boardRows(env) { return env.root.querySelector('tbody')?.querySelectorAll('tr') || []; }
 function boardIds(env) { return boardRows(env).map(row => row.dataset.selectPlayer); }
-function click(env, element) {
-  assert.ok(element, 'Expected an actual rendered control');
-  const previous = env.location.hash;
-  element.trigger('click');
-  if (env.location.hash !== previous) env.flushHash();
-}
 function filterPosition(env, board, position) {
   const select = env.root.querySelector('[data-position-board="' + board + '"]');
   assert.ok(select, board + ' exposes a position control');
@@ -1275,6 +1136,7 @@ test('Week 4 controller binds player selection, rate, target, page switching and
     await env.controller.testing.reload();
     env.navigate('#/home');
     assert.equal(find('[data-assignment-week]'), null);
+    click(env, find('[data-route="front-office"]'));
     click(env, find('[data-route="board-report"]'));
     assert.match(env.root.textContent, /WEEK 4 COMPLETE/);
     assert.ok(find('[data-week-complete="4"]'));
@@ -1389,7 +1251,7 @@ test("a pending save keeps a visible status across navigation and clears it afte
   } finally { env.controller.dispose(); }
 });
 
-test('Week 5 only plays on entry, keeps the assignment until submit and requires an explicit optional night off', async () => {
+test('Week 5 only plays on explicit play, keeps the assignment until submit and requires an explicit optional night off', async () => {
   const record = week3ControllerRecord({completed: true});
   const f = boardFixtures.fixture('womens-basketball');
   const Poll = createRequire(import.meta.url)('../backend/apps_script/Poll.gs');
@@ -1425,6 +1287,8 @@ test('Week 5 only plays on entry, keeps the assignment until submit and requires
     assert.deepEqual(calls, []);
     assert.deepEqual(env.root.querySelectorAll('[data-assignment-week]').map(card => card.dataset.assignmentWeek), ['5']);
     click(env, find('[data-route="coaches-poll"]'));
+    assert.deepEqual(calls, [], "Continue cannot simulate games");
+    click(env, find('[data-poll-open]'));
     assert.match(find('.working-notice').textContent, /Playing games 6 and 7/);
     await settled();
     click(env, find('[data-poll-tab="ballot"]'));

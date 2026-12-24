@@ -1,0 +1,237 @@
+// Nonplayable controller checks use only fictional records, the pure server
+// projection and mocked calls. No browser, transport or persisted student data.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
+import { click, controllerHarness } from "./fixtures/controller.mjs";
+import { validateRecord } from "../site/assets/api.js";
+
+const require = createRequire(import.meta.url);
+const { fixture, selection, sports, at } = require("./fixtures/board.cjs");
+const LeagueCore = require("../backend/apps_script/League.gs");
+const Week2Core = require("../backend/apps_script/Week2.gs");
+const ranking = require("../site/assets/rankings.js");
+const Storage = vm.runInNewContext(
+  readFileSync(new URL("../backend/apps_script/Core.gs", import.meta.url), "utf8") + "\nSportsStorage",
+  { LeagueCore, Week2Core }
+);
+const all = [1, 2, 3, 4, 5, 6];
+
+function project(org, league, open = all) {
+  const organization = { ...org, organizationId: "10000000-0000-4000-8000-000000000001", creationStatus: "created", createdAt: at };
+  const row = { gameId: "league-001", state: { sport: org.sport, organization, league, version: 8, updatedAt: at, receipts: [] } };
+  const weeks = Object.fromEntries(all.map(n => ["week" + n, open.includes(n)]));
+  const { features } = Storage.normalizeFeatures({ weeks });
+  return validateRecord(structuredClone(Storage.publicRecord(row, features)));
+}
+
+// Install student write methods before mounting so even an unexpected mutation
+// on direct entry shows up. Never accept a write as part of browsing.
+function browse(record, run, hash = "#/home") {
+  const writes = [];
+  const actions = ["sign", "shortlist", "recordInterview", "saveLineup", "ensureSeason", "savePlayingTime",
+    "saveBoardReport", "advancePoll", "saveBallot", "saveGameDay"];
+  const methods = Object.fromEntries(actions.map(name => [name, async () => writes.push(name)]));
+  const env = controllerHarness(record, 1280, { hash, methods });
+  const find = selector => env.root.querySelector(selector);
+  const press = (selector, area = env.root) => {
+    const button = area.querySelector(selector);
+    assert.ok(button && !button.disabled, "Expected an enabled button " + selector + " on " + env.location.hash);
+    click(env, button);
+  };
+  try {
+    run({ ...env, find, press });
+    assert.deepEqual(writes, [], "Opening a page must not save, advance or play");
+    assert.deepEqual(env.session.record, record);
+  } finally {
+    env.controller.dispose();
+  }
+}
+
+function resume(record, week, page, control) {
+  browse(record, ({ root, location, find, press }) => {
+    assert.equal(root.querySelectorAll("[data-continue]").length, 1);
+    const next = find("[data-continue]");
+    assert.equal(next.textContent.trim(), "Continue Week " + week);
+    assert.equal(next.dataset.route, page);
+    press("[data-continue]");
+    assert.equal(location.hash.split("?")[0], "#/" + page);
+    assert.ok(find(control), "Week " + week + " should open " + control);
+  });
+}
+
+function decisions(state) {
+  return state.week2.decisions.map(({ slotId, starterId, alternativeId, rateId }) =>
+    ({ slotId, starterId, alternativeId, rateId }));
+}
+
+function earlyLeague(org) {
+  const early = LeagueCore.create({ sport: org.sport, organization: org, seed: "navigation-fixture-" + org.sport, leagueId: "fixture-league" });
+  const playerId = LeagueCore.project(early, org).candidates.find(p => p.recruitable).id;
+  return LeagueCore.apply(early, org, { type: "sign", playerId, recordedAt: at });
+}
+
+for (const sport of sports) test(sport + " resumes saved work across all six weeks without playing or saving", () => {
+  const { org, state, evidence } = fixture(sport);
+  const apply = (league, action) => LeagueCore.apply(league, org, { recordedAt: at, ...action });
+  resume(project(org, earlyLeague(org)), 1, "recruiting", "[data-sign]");
+  const lineup = apply(state, { type: "lineup", decisions: decisions(state).slice(0, 1), confirm: false });
+  resume(project(org, lineup), 2, "lineup", '[data-decision-index="1"]');
+  const { starterId, reserveId, statisticId, adjustment } = state.season.decision;
+  const plan = apply(state, { type: "playingTime", decision: { starterId, reserveId, statisticId, adjustment }, confirm: false });
+  resume(project(org, plan), 3, "playing-time", '[data-save-playing-time="confirm"]');
+  const report = { type: "boardReport", meetingId: "meeting1", selection: selection(evidence), confirm: true };
+  const draft = apply(state, { ...report, confirm: false, selection: { ...report.selection, statisticId: null, playingTime: null } });
+  resume(project(org, draft), 4, "board-report", '[data-report-section="2"][aria-pressed="true"]');
+  const board = apply(draft, report);
+  resume(project(org, board), 5, "coaches-poll", "[data-poll-open]");
+  const opening = apply(board, { type: "pollAdvance", checkpoint: "opening" });
+  const order = opening.poll.teamIds;
+  const ranked = apply(opening, { type: "ballot", order: order.slice(0, 2), evidenceId: null, confirm: false });
+  resume(project(org, ranked), 5, "coaches-poll", "[data-poll-add]");
+  const voted = apply(ranked, { type: "ballot", order, evidenceId: order[0] + ":record", confirm: true });
+  resume(project(org, voted), 6, "game-day", '[data-day-save="prepare"]');
+});
+
+test("waiting, closed scouting, independently relocked and out-of-order weeks hide inaccessible tools", () => {
+  const { org, state } = fixture("softball");
+  const early = earlyLeague(org);
+  browse(project(org, early, []), ({ root, find, press }) => {
+    assert.equal(find("[data-continue]"), null);
+    assert.ok(find(".assignment-status"));
+    press('[data-route="roster"]');
+    assert.ok(find("#roster-position"));
+    assert.equal(find('[data-route="recruiting"]'), null);
+    assert.equal(find('[data-route="lineup"]'), null);
+    press('[data-route="front-office"]');
+    assert.equal(root.querySelectorAll(".office-tile").length, 0);
+  });
+  browse(project(org, early, [1, 6]), ({ root, find, press }) => {
+    assert.ok(find(".assignment-notice"));
+    press('[data-route="front-office"]');
+    assert.deepEqual(root.querySelectorAll(".office-tile").map(el => el.dataset.route).sort(), ["recruiting", "recruiting-history"]);
+    press('.office-tile[data-route="recruiting-history"]');
+    assert.ok(find("[data-history-status]"));
+  });
+  browse(project(org, state, [1, 2, 3]), ({ find, navigate, location }) => {
+    assert.equal(find("[data-continue]"), null);
+    assert.match(find(".assignment-status").textContent, /Week 3/i);
+    for (const path of ["recruiting", "recruiting-history", "board-report", "coaches-poll", "game-day?section=elo"]) {
+      navigate("#/" + path);
+      assert.equal(location.hash, "#/home");
+    }
+  });
+  browse(project(org, state, [1, 2, 4, 6]), ({ find, press, navigate, location }) => {
+    press('[data-route="front-office"]');
+    assert.ok(find('.office-tile[data-route="board-report"]'));
+    assert.equal(find('.office-tile[data-route="press-row"]'), null);
+    for (const page of ["schedule", "results", "press-row", "season-analysis", "playing-time", "game-day"]) {
+      navigate("#/" + page);
+      assert.equal(location.hash, "#/home");
+    }
+  });
+});
+
+test("My Team retains filters, Game Day links to recorded results and Front Office opens existing tools", () => {
+  const { org, state } = fixture("baseball");
+  browse(project(org, state), ({ find, press, location }) => {
+    const nav = () => find(".management-header").querySelector("nav");
+    assert.deepEqual(nav().querySelectorAll("[data-route]").map(el => el.textContent.trim()), ["Team Home", "My Team", "Game Day", "Front Office"]);
+    assert.equal(nav().querySelector("[data-logout]"), null);
+    assert.ok(find("[data-logout]"));
+    press('[data-route="roster"]', nav());
+    assert.equal(nav().querySelector("[aria-current]").dataset.route, "roster");
+    const position = find("#roster-position");
+    position.value = "P";
+    position.trigger("change");
+    for (const page of ["lineup", "season-analysis", "playing-time", "roster"]) {
+      press('[data-route="' + page + '"]', find(".section-nav"));
+      assert.equal(location.hash, "#/" + page);
+    }
+    assert.equal(find("#roster-position").value, "P");
+    press('[data-route="schedule"]', nav());
+    assert.ok(find("[data-season-game]"));
+    assert.equal(find("[data-day-save]"), null);
+    press("[data-season-game]");
+    assert.ok(find(".season-box-score"));
+    press('[data-route="front-office"]', nav());
+    press('.office-tile[data-route="press-row"]');
+    assert.ok(find("[data-press-story]"));
+    press('[data-route="front-office"]', nav());
+    press('.office-tile[data-route="board-report"]');
+    assert.ok(find(".board-report"));
+  });
+});
+
+test("Week 6 rankings open at the authorized stage, followed by the new ballot, completion and a reopened lineup", () => {
+  const { org, state, evidence } = fixture("womens-soccer");
+  let saved = state;
+  const apply = action => { saved = LeagueCore.apply(saved, org, { ...action, recordedAt: at }); };
+  const day = (stage, step, fields) => apply({ type: "gameDay", change: { stage, step, ...fields } });
+  apply({ type: "boardReport", meetingId: "meeting1", selection: selection(evidence), confirm: true });
+  const before = project(org, saved);
+  browse(before, ({ find }) => assert.ok(find("[data-poll-open]")), "#/coaches-poll");
+  apply({ type: "pollAdvance", checkpoint: "opening" });
+  const order = saved.poll.teamIds, evidenceId = order[0] + ":record";
+  apply({ type: "ballot", order, evidenceId, confirm: true });
+  day("prepare", "prepare");
+  const first = project(org, saved);
+  resume(first, 6, "game-day", "[data-day-pick]");
+  browse(first, ({ find, press, navigate }) => {
+    press('[data-route="front-office"]');
+    assert.ok(find('.office-tile[data-section="elo"]'));
+    assert.equal(find('.office-tile[data-section="custom"]'), null);
+    navigate("#/game-day?section=custom");
+    assert.equal(find("[data-day-weight]"), null);
+  });
+  const { predictions: [game], starterIds } = first.league.gameDay;
+  const upsetId = game.picks.poll === game.homeId ? game.awayId : game.homeId;
+  day("first", "simulate", { starterIds, upsetId });
+  const lab = project(org, saved);
+  resume(lab, 6, "game-day", "[data-day-weight]");
+  browse(lab, ({ find, press, location }) => {
+    for (const key of ["elo", "custom", "comparison"]) {
+      press('[data-route="front-office"]');
+      press('.office-tile[data-section="' + key + '"]');
+      assert.equal(location.hash, "#/game-day?section=" + key);
+      assert.ok(find(key === "custom" ? "[data-day-weight]" : ".gd-ratings"));
+    }
+    press('[data-route="home"]');
+    press("[data-continue]");
+    assert.ok(find("[data-day-weight]"), "A prior history view must not hide the lab");
+    find("[data-logout]").trigger("click");
+    assert.equal(location.hash, "");
+  });
+  resume(lab, 6, "game-day", "[data-day-weight]");
+  day("lab", "lock", { formula: { ...ranking.defaults(org.sport), name: "Coastal Index" } });
+  resume(project(org, saved), 6, "game-day", '[data-day-save="simulate"]');
+  day("second", "simulate", { starterIds });
+  resume(project(org, saved), 6, "game-day", '[data-day-save="review"]');
+  day("results", "review");
+  resume(project(org, saved, [6]), 6, "coaches-poll", "[data-poll-add]");
+  day("ballot", "ballot", { order, evidenceId, confirmed: true });
+  const complete = project(org, saved);
+  browse(complete, ({ find }) => {
+    assert.equal(find("[data-continue]"), null);
+    assert.match(find(".assignment-status").textContent, /Week 6/i);
+  });
+  apply({ type: "lineup", decisions: decisions(saved), confirm: false });
+  const reopened = project(org, saved);
+  resume(reopened, 2, "lineup", '[data-save-lineup="confirm"]');
+  browse(reopened, ({ root, find, press, navigate, location }) => {
+    assert.ok(find(".assignment-notice"));
+    press('[data-route="front-office"]');
+    assert.equal(root.querySelectorAll(".office-tile").length, 0);
+    for (const path of ["game-day?section=comparison", "schedule", "coaches-poll", "playing-time", "board-report", "press-row"]) {
+      navigate("#/" + path);
+      assert.equal(location.hash, "#/home");
+    }
+  });
+  apply({ type: "lineup", decisions: decisions(saved), confirm: true });
+  const restored = project(org, saved);
+  assert.deepEqual(restored.league.gameDay, complete.league.gameDay);
+  assert.deepEqual(restored.league.poll, complete.league.poll);
+  assert.deepEqual(restored.league.season, complete.league.season);
+});
