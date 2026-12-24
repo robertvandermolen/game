@@ -94,10 +94,10 @@ function impact(p) {
     <table><thead><tr><th scope="col">Game</th><th scope="col">${esc(info.unitLabel)}</th><th scope="col">${esc(info.statisticLabel)}</th></tr></thead>
     <tbody>${player.logs.map((log, i) => {
       const g = p.schedule.find(g => g.id === log.gameId);
-      return `<tr${i >= 5 ? ' class="cp-new"' : ""}><th scope="row">${gameLink(p, g, String(i + 1))}</th>${log.participated ? `<td>${num(log.usage)}</td><td>${info.statisticFormat === "percent1" && Number.isFinite(log.value) ? log.value.toFixed(1) + "%" : num(log.value)}</td>` : '<td colspan="2">Did not play</td>'}</tr>`;
+      return `<tr${i >= 5 && i < 7 ? ' class="cp-new"' : ""}><th scope="row">${gameLink(p, g, String(i + 1))}</th>${log.participated ? `<td>${num(log.usage)}</td><td>${info.statisticFormat === "percent1" && Number.isFinite(log.value) ? log.value.toFixed(1) + "%" : num(log.value)}</td>` : '<td colspan="2">Did not play</td>'}</tr>`;
     }).join("")}</tbody></table></section>`).join("");
   return `<details class="cp-panel cp-impact"><summary>Your playing-time decision · Games 6 &amp; 7</summary>
-    <p>Your Week 3 choice called for ${adjustment}. Compare the opening five with the two games in blue. A dash marks an unavailable statistic.</p>
+    <p>Your Week 3 choice called for ${adjustment}. Compare the opening five with the two games in blue. A dash marks an unavailable statistic.${p.completedGames > 7 ? " Roles show the opening lineup. Game Day changes apply to individual games." : ""}</p>
     <div class="cp-pair">${rows}</div></details>`;
 }
 function scheduleRow(p, id, g) {
@@ -179,6 +179,9 @@ function ballotCard(p, choice) {
 }
 function ballot(p, view) {
   const { order, review, readOnly, blocked } = view;
+  if (view.waitForReview) return `<section class="cp-panel"><h3>Review the forecasts first</h3>
+    <p>Your next ballot opens after the Game Day results review.</p>
+    <button type="button" class="cp-primary" data-route="game-day">Review results →</button></section>`;
   const leader = order[0];
   const options = p.evidence.filter(item => item.teamId === leader);
   const evidence = options.find(item => item.id === view.evidenceId);
@@ -191,7 +194,7 @@ function ballot(p, view) {
   }
   if (review && valid) return `<section class="cp-panel" tabindex="-1" data-ballot-review>
     <p class="cp-tag">Final check</p><h3>Review my ballot</h3>
-    <p>Submitting locks this ballot, finishes Week 5 and reveals the ASPN Coaches Poll.</p>
+    <p>Submitting locks this ballot, finishes Week ${view.week} and reveals the ASPN Coaches Poll.</p>
     ${ballotCard(p, { order, evidence })}
     <div class="cp-actions"><button type="button" data-poll-edit${disabled(blocked)}>Edit ballot</button>
       <button type="button" class="cp-primary" data-save-ballot="confirm"${disabled(blocked)}>Confirm and submit ballot →</button></div>
@@ -267,7 +270,7 @@ function nightOff(p, view, edition) {
       <ul>${upcoming.map(g => `<li>${name(p, g.awayId)} at ${name(p, g.homeId)}</li>`).join("")}</ul>
     </section>`;
   }
-  if (edition.checkpoint !== "nightOff") return "";
+  if (edition.checkpoint !== "nightOff" || p.throughRound > 10) return "";
   const previous = p.editions.find(e => e.number === edition.number - 1);
   const rows = [previous, edition].map(e => e.rankings.find(s => s.teamId === "student"));
   const games = p.schedule.filter(g => g.round > previous.round && g.round <= edition.round && g.status === "final");
@@ -310,7 +313,9 @@ export function renderPoll(league, view = {}, { completedWeeks, readOnly = false
         <button type="button" class="cp-primary" data-poll-open${disabled(blocked)}>${busy ? "Playing games…" : "Play games 6 and 7"}</button>`}
     </section></main>`;
   view.ids = alphabetical(p).map(t => t.id);
-  view.canEdit = !readOnly && !blocked && !p.ballot?.confirmed;
+  view.week = p.checkpoint === "forecast" ? 6 : 5;
+  view.waitForReview = league.gameDay?.stage === "results";
+  view.canEdit = !view.waitForReview && !readOnly && !blocked && !p.ballot?.confirmed;
   if (!view.order || p.ballot?.confirmed) {
     view.order = [...(p.ballot?.order || [])];
     view.evidenceId = p.ballot?.evidence?.id ?? null;
@@ -318,8 +323,13 @@ export function renderPoll(league, view = {}, { completedWeeks, readOnly = false
   view.pair ??= ["student", view.ids.find(id => id !== "student")];
   view.tab ??= p.ballot?.confirmed ? "official" : p.ballot ? "ballot" : "standings";
   const published = p.editions.length > 0;
-  const voting = !p.ballot?.confirmed;
-  const status = renderWeekStatus(5, {
+  const voting = !view.waitForReview && !p.ballot?.confirmed;
+  const status = view.week === 6 ? renderWeekStatus(6, {
+    completedWeeks, confirmed: league.gameDay?.stage === "complete", draft: true,
+    detail: "Your new ballot and ranking system are final. You can revisit your forecasts on Game Day.",
+    nextStep: view.waitForReview ? "Review the prediction results on Game Day before voting." :
+      "Submit a new ballot with evidence for No. 1. Your computer rankings stay separate."
+  }) : renderWeekStatus(5, {
     completedWeeks, confirmed: published && p.ballot?.confirmed, draft: p.ballot?.confirmed === false,
     detail: p.checkpoint === "opening" ? "Your ballot is final. Day 2, the night off, is optional." :
       "Your ballot is final. No further action is required.",
@@ -334,13 +344,14 @@ export function renderPoll(league, view = {}, { completedWeeks, readOnly = false
     ${status}
     <header class="cp-header">
       <div class="cp-mast">${aspnMark()}<h2>Coaches Poll</h2>
-        <span>${readOnly ? "Read-only preview · " : ""}Week 5 · Who’s Number One?</span>
+        <span>${readOnly ? "Read-only preview · " : ""}${view.week === 6 ? "Week 6 · How Much Is an Upset Worth?" : "Week 5 · Who’s Number One?"}</span>
       </div>
       <div class="cp-line"><div><b>If everybody played tomorrow, who would you pick to win?</b>
         <p>${voting ? `Rank all ${p.teams.length} teams including yours, choose one fact for No. 1 and submit. There’s no single right ballot.` :
           "League standings reflect results. The poll reflects how all five coaches voted."}</p></div>
         ${voting && view.tab !== "ballot" ? tabButton("ballot", view.order.length ? "Continue ballot →" : "Build my ballot →", true) : ""}
-        ${!voting && view.tab === "official" && (!view.edition || view.edition === p.editions.at(-1)?.number) ? '<button type="button" data-jump-night>Day 2 · The night off ↓</button>' : ""}
+        ${league.gameDay ? '<button type="button" data-route="game-day">' + (view.waitForReview ? 'Review Game Day results' : 'Game Day') + ' →</button>' : ""}
+        ${!voting && ["opening", "nightOff"].includes(p.checkpoint) && view.tab === "official" && (!view.edition || view.edition === p.editions.at(-1)?.number) ? '<button type="button" data-jump-night>Day 2 · The night off ↓</button>' : ""}
       </div>
     </header>
     <nav aria-label="Coaches Poll sections" tabindex="-1" class="cp-tabs">

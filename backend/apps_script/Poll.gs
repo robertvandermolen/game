@@ -15,7 +15,9 @@ var PollCore = (function () {
   // Existing entries and published results are immutable.
   var CHECKPOINTS = [
     { key: 'opening', round: 9, mode: 'vote' },
-    { key: 'nightOff', round: 10, mode: 'automatic' }
+    { key: 'nightOff', round: 10, mode: 'automatic' },
+    { key: 'upset', round: 11, mode: 'automatic', managed: true },
+    { key: 'forecast', round: 12, mode: 'vote', managed: true }
   ];
   function checkpointIndex(key) { return CHECKPOINTS.findIndex(function (rule) { return rule.key === key; }); }
   function complete(saved) {
@@ -201,7 +203,7 @@ var PollCore = (function () {
     return Array.isArray(order) && (required ? order.length === ids.length : order.length <= ids.length) &&
       order.every(function (id, index) { return ids.indexOf(id) >= 0 && index === order.indexOf(id); });
   }
-  function advance(league, saved, checkpoint) {
+  function advance(league, saved, checkpoint, starterIds) {
     var step = checkpointIndex(checkpoint), current = saved ? checkpointIndex(saved.checkpoint) : -1;
     if (step < 0) fail('Choose a scheduled poll checkpoint.');
     if (saved) validate(saved);
@@ -210,10 +212,11 @@ var PollCore = (function () {
         !(saved.ballot && saved.ballot.confirmed)) fail('Submit your ballot before advancing.');
     if (!league.season || !league.season.decision || !league.season.decision.confirmed) fail('Confirm your playing-time decision first.');
     var rule = CHECKPOINTS[step];
+    if (!!rule.managed !== Array.isArray(starterIds)) fail('Use Game Day for managed games.');
     var next = saved ? copy(saved) : { schemaVersion: 1, modelVersion: 1,
       teamIds: ['student'].concat(league.opponents.map(function (t) { return t.id; })), segments: [], editions: [] };
     next.checkpoint = checkpoint;
-    next.segments.push(season().playSegment(league, next.segments, rule.round));
+    next.segments.push(season().playSegment(league, next.segments, rule.round, starterIds));
     if (rule.mode === 'vote') next.ballot = null;
     if (rule.mode === 'automatic') publish(league, next, facts(league, next));
     return validate(next);
@@ -277,7 +280,7 @@ var PollCore = (function () {
     var count = 0, active = null;
     saved.segments.forEach(function (part, i) {
       var rule = CHECKPOINTS[i];
-      if (part.throughRound !== rule.round) fail();
+      if (part.throughRound !== rule.round || !!rule.managed !== Array.isArray(part.starterIds)) fail();
       var games, table;
       if (history) {
         games = history.games.filter(function (g) { return g.round <= rule.round; });
@@ -305,7 +308,14 @@ var PollCore = (function () {
     if (saved.editions.length !== count || !same(saved.ballot, active)) fail();
     return saved;
   }
-  function project(league, saved) {
+  // A Week 5 projection and a Week 6 reset stop at the original poll.
+  function through(saved, key) {
+    var count = checkpointIndex(key) + 1;
+    if (count < 1 || count > 2 || !saved.editions[count - 1]) fail();
+    return Object.assign({}, saved, { checkpoint: key, segments: saved.segments.slice(0, count),
+      editions: saved.editions.slice(0, count), ballot: copy(saved.editions[count - 1].ballot) });
+  }
+  function project(league, saved, history) {
     if (!saved) return null;
     validate(saved);
     var view = facts(league, saved);
@@ -318,9 +328,9 @@ var PollCore = (function () {
       schedule: view.schedule, games: view.games.slice(league.season.games.length),
       standings: view.standings, standingsRule: standingsRule(view.sportKey), evidence: view.evidence,
       ballot: copy(saved.ballot), editions: editions, impact: season().usageHistory(view, saved.segments[0]),
-      media: news().pollEdition(view, saved.editions) };
+      media: history && history.length ? news().gameDayEdition(view, history, saved.editions) : news().pollEdition(view, saved.editions) };
   }
-  return { advance: advance, save: save, project: project, complete: complete, validate: validate,
+  return { through: through, advance: advance, save: save, project: project, complete: complete, validate: validate,
     standings: standings, tally: tally, philosophies: philosophies };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = PollCore;

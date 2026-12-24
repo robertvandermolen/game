@@ -676,7 +676,7 @@ for (const sport of sports) test(sport + ': confirmed board unlocks voting, publ
   const receipt = crypto.randomUUID(), revision = record.version;
   record = validateRecord(success(send(ballot, vote, receipt)).record);
   assert.equal(record.progression.completedWeeks.week5, true);
-  assert.equal(record.progression.currentWeek, null);
+  assert.equal(record.progression.currentWeek, 'week6');
   assert.equal(success(send(ballot, vote, receipt, revision)).replayed, true);
   expectError(send(ballot, { ...vote, confirmed: false }, receipt, revision), 'VALIDATION');
   const first = record.league.poll.editions[0];

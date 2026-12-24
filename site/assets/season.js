@@ -51,8 +51,8 @@ function resultLabel(season, game) {
   return teamName(season, game.awayId) + ' ' + game.awayScore + ' · ' + teamName(season, game.homeId) + ' ' + game.homeScore;
 }
 
-// Only results, news and team totals move with the calendar. Week 3
-// analyses and Board Meeting 1 still read the original opening sample.
+// Week 3 analyses and Board Meeting 1 still read the original opening sample.
+// Current-season player totals come from the dated box scores below.
 export function currentLeague(league) {
   const { season, poll } = league;
   if (!season || !poll?.games || !poll.media || season.throughRound >= poll.throughRound) return league;
@@ -70,6 +70,66 @@ export function currentLeague(league) {
     schedule: poll.schedule, games: [...season.games, ...poll.games] } };
 }
 
+const summaryKeys = sport => ({
+  basketball: ["minutes", "points", "rebounds", "assists", "steals", "blocks", "turnovers"],
+  soccer: ["minutes", "goals", "assists", "shots", "shotsOnTarget", "saves", "goalsAllowed"],
+  volleyball: ["sets", "kills", "assists", "digs", "blocks", "aces"],
+  football: ["snaps", "passYards", "rushYards", "receivingYards", "tackles", "sacks", "sacksAllowed", "fgMade", "puntYards"],
+  baseball: ["plateAppearances", "hits", "hr", "rbi", "outs", "earnedRuns", "strikeouts"],
+  softball: ["plateAppearances", "hits", "hr", "rbi", "outs", "earnedRuns", "strikeouts"]
+})[sport.replace(/^(mens|womens)-/, "")];
+
+function seasonLine(season, player) {
+  const totals = {}, games = [];
+  for (const game of season.games) {
+    const box = game.boxScores.find(b => b.teamId === "student");
+    const line = box?.players.find(row => row.playerId === player.id);
+    if (!line) continue;
+    games.push({ game, line });
+    for (const [key, value] of Object.entries(line.stats)) {
+      if (Number.isFinite(value)) totals[key] = (totals[key] || 0) + value;
+    }
+  }
+  return { totals, games };
+}
+function totalColumns(keys, sportKey) {
+  return keys.map(key => `<th scope="col" class="stat-heading">${seasonStatHeading(key, sportKey)}</th>`).join("");
+}
+function totalCells(keys, totals, played) {
+  return keys.map(key => `<td>${!played || totals[key] == null ? "—" : number(totals[key])}</td>`).join("");
+}
+function currentPlayerTotals(league) {
+  if (!league.gameDay) return "";
+  const { sportKey, season } = league, keys = summaryKeys(sportKey);
+  return `<section class="management-panel season-history"><details>
+    <summary>Player totals · Through round ${season.throughRound}</summary>
+    <p class="muted">Choose a player for the full game log. A dash marks an unavailable statistic or no appearances.</p>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Current-season player totals">
+      <table class="season-table game-log-table"><thead><tr><th scope="col">Player</th>
+      <th scope="col">Played</th>${totalColumns(keys, sportKey)}</tr></thead>
+      <tbody>${season.players.map(player => {
+        const { totals } = seasonLine(season, player);
+        return `<tr><th scope="row"><button type="button" class="text-button" data-season-player="${esc(player.id)}">${esc(player.name)}</button><small>${esc(player.position)}</small></th>
+          <td>${totals.gp ?? 0}</td>${totalCells(keys, totals, totals.gp)}</tr>`;
+      }).join("")}</tbody></table>
+    </div></details></section>`;
+}
+function currentPlayerLog(league, player) {
+  const { season, sportKey } = currentLeague(league);
+  const { totals, games } = seasonLine(season, player);
+  const keys = Object.keys(totals).filter(key => key !== 'gp');
+  return `<h3>Through round ${season.throughRound} · ${totals.gp ?? 0} appearances</h3>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Season totals and individual game log">
+      <table class="season-table game-log-table"><thead><tr><th scope="col">Game / Role</th>
+      ${totalColumns(keys, sportKey)}</tr></thead>
+      <tbody><tr class="box-totals"><th scope="row">Season total</th>${totalCells(keys, totals, totals.gp)}</tr>
+      ${games.reverse().map(({ game, line }) => `<tr><th scope="row">
+        <button type="button" class="text-button" data-season-game="${esc(game.id)}">${esc(game.date)}</button>
+        <small>${esc(teamName(season, game.homeId === "student" ? game.awayId : game.homeId))} · ${!line.participated ? "Did not play" : line.starter ? "Starter" : "Reserve"}</small>
+        </th>${totalCells(keys, line.stats, line.participated)}</tr>`).join("")}
+      </tbody></table></div><h3>Opening five · Week 3 analysis</h3>`;
+}
+
 export function renderSeasonHome(league, assignmentMarkup = '') {
   const season = league.season;
   if (!season) return '<main class="management-main"><section class="management-panel season-loading"><p class="round-eyebrow">Current season</p><h2>YOUR SEASON IS GETTING UNDERWAY</h2><p>The opening five games will appear after they are saved.</p></section></main>';
@@ -80,8 +140,9 @@ export function renderSeasonHome(league, assignmentMarkup = '') {
   return '<main class="management-main season-home">' + assignmentMarkup +
     '<section class="management-panel season-scoreboard"><div><p class="round-eyebrow">' + esc(season.seasonLabel) + (season.completedGames === 5 ? ' · Opening five' : ' · Round ' + season.throughRound) + '</p><h2>CURRENT SEASON</h2><p class="season-record">' + esc(recordText(record)) + '</p><p class="muted">' + (record?.rank ? 'League position ' + record.rank + ' · ' : '') + season.completedGames + ' games completed</p>' + (league.poll ? '<button type="button" class="text-button" data-route="coaches-poll">ASPN Coaches Poll →</button>' : '') + '</div><div class="season-team-stats"><h3>TEAM PRODUCTION</h3><dl>' + totals.map(([key, value]) => '<div><dt class="stat-heading">' + seasonStatHeading(key, league.sportKey) + '</dt><dd>' + esc(number(value)) + '</dd></div>').join('') + '</dl><button type="button" class="management-secondary" data-route="season-analysis">Explore opening five performances →</button></div></section>' +
     renderSportsCentral(league) +
+    currentPlayerTotals(league) +
     '<section class="management-panel season-standings"><p class="round-eyebrow">Through round ' + season.throughRound + '</p><h2>LEAGUE STANDINGS</h2><div class="table-scroll" tabindex="0" role="region" aria-label="Current league standings"><table class="season-table"><thead><tr><th scope="col">Rank / Team</th><th scope="col">Played</th><th scope="col">W</th><th scope="col">L</th>' + (league.sportKey.includes('soccer') ? '<th scope="col">D</th><th scope="col">Pts</th>' : '') + '<th scope="col">For</th><th scope="col">Against</th></tr></thead><tbody>' + season.standings.map(team => '<tr' + (team.teamId === 'student' ? ' class="is-your-team"' : '') + '><th scope="row"><span class="standings-rank">' + team.rank + '</span>' + esc(team.name) + (team.teamId === 'student' ? '<small>Your team</small>' : '') + '</th><td>' + team.played + '</td><td>' + team.wins + '</td><td>' + team.losses + '</td>' + (league.sportKey.includes('soccer') ? '<td>' + team.draws + '</td><td>' + team.points + '</td>' : '') + '<td>' + team.for + '</td><td>' + team.against + '</td></tr>').join('') + '</tbody></table></div></section>' +
-    '<section class="management-panel season-results"><h2>RECENT RESULTS</h2><div class="season-result-list">' + recent.map(game => '<button type="button" data-season-game="' + esc(game.id) + '"><span>' + esc(game.date) + '</span><strong>' + esc(resultLabel(season, game)) + '</strong><small>Final · Box score →</small></button>').join('') + '</div>' + (upcoming.length ? '<h3 class="upcoming-heading">UPCOMING SCHEDULE</h3><p class="muted">Additional games begin in a later course week.</p><ul class="season-upcoming">' + upcoming.map(game => '<li><span>' + esc(game.date) + '</span><strong>' + esc(teamName(season, game.awayId) + ' at ' + teamName(season, game.homeId)) + '</strong></li>').join('') + '</ul>' : '') + '</section>' +
+    '<section class="management-panel season-results"><h2>RECENT RESULTS</h2><div class="season-result-list">' + recent.map(game => '<button type="button" data-season-game="' + esc(game.id) + '"><span>' + esc(game.date) + '</span><strong>' + esc(resultLabel(season, game)) + '</strong><small>Final · Box score →</small></button>').join('') + '</div>' + (upcoming.length ? '<h3 class="upcoming-heading">UPCOMING SCHEDULE</h3><p class="muted">' + (league.gameDay && ['prepare','first','lab','second'].includes(league.gameDay.stage) ? '<button type="button" class="text-button" data-route="game-day">Continue Game Day →</button>' : 'Additional games begin in a later course week.') + '</p><ul class="season-upcoming">' + upcoming.map(game => '<li><span>' + esc(game.date) + '</span><strong>' + esc(teamName(season, game.awayId) + ' at ' + teamName(season, game.homeId)) + '</strong></li>').join('') + '</ul>' : '') + '</section>' +
     '<section class="management-panel season-history"><details><summary>Previous seasons and recruiting statistics</summary><p class="muted">Current-season performances are separate from the information used to recruit your roster.</p><dl>' + (league.history || []).map(record => '<div><dt>' + esc(record.seasonLabel) + '</dt><dd>' + esc(recordText(record)) + '</dd></div>').join('') + '</dl><button type="button" class="management-secondary" data-route="roster">Review original roster statistics →</button></details></section></main>';
 }
 
@@ -177,12 +238,12 @@ export function renderPlayerSeason(league, playerId) {
   if (!player) return '<section class="management-panel"><h2>CURRENT-SEASON GAME LOG</h2><p>No saved performances are available.</p></section>';
   const relevant = season.statistics.filter(statistic => statistic.positions.includes(player.position) && player.analyses[statistic.id]);
   const subsequent = (league.poll?.games || []).filter(g => [g.homeId, g.awayId].includes("student"));
-  const followUp = subsequent.length ? '<div class="season-result-list"><h3>After the opening five</h3>' + subsequent.map(g => {
+  const followUp = league.gameDay ? currentPlayerLog(league, player) : subsequent.length ? '<div class="season-result-list"><h3>After the opening five</h3>' + subsequent.map(g => {
     const row = g.boxScores.find(b => b.teamId === "student").players.find(r => r.playerId === playerId);
     return '<button type="button" data-season-game="' + esc(g.id) + '"><strong>' + esc(g.date + " · " + resultLabel(season, g)) + '</strong><small>' +
       (row?.participated ? "Played" : "Did not play") + ' · View box score →</small></button>';
   }).join("") + '</div><h3>Opening five</h3>' : "";
-  return '<section class="management-panel"><p class="round-eyebrow">' + esc(season.seasonLabel) + '</p><h2>CURRENT-SEASON PERFORMANCES</h2><p class="muted">Original recruiting statistics remain in the Statistics tab.</p>' + followUp + '<div class="season-single-analyses">' + relevant.map(statistic => '<details><summary>' + esc(statistic.label) + '</summary>' + (statistic.formula ? '<p>' + esc(statistic.formula.replace(/[A-Za-z][A-Za-z0-9]*/g, key => seasonStatHelp({ key }, league.sportKey)?.name || key)) + '</p>' : '') + analysisCard(player, statistic) + '</details>').join('') + '</div><button type="button" class="management-secondary" data-route="season-analysis">Compare current-season players →</button></section>';
+  return '<section class="management-panel"><p class="round-eyebrow">' + esc(season.seasonLabel) + '</p><h2>CURRENT-SEASON PERFORMANCES</h2><p class="muted">Original recruiting statistics remain in the Statistics tab.</p>' + followUp + '<div class="season-single-analyses">' + relevant.map(statistic => '<details><summary>' + esc(statistic.label) + '</summary>' + (statistic.formula ? '<p>' + esc(statistic.formula.replace(/[A-Za-z][A-Za-z0-9]*/g, key => seasonStatHelp({ key }, league.sportKey)?.name || key)) + '</p>' : '') + analysisCard(player, statistic) + '</details>').join('') + '</div><button type="button" class="management-secondary" data-route="season-analysis">Compare opening five performances →</button></section>';
 }
 
 export function bindSeasonEvents(root, view, onchange, onsave, season = null, assignment = false) {

@@ -221,6 +221,203 @@ var SeasonNews = (function () {
     return media;
   }
 
+
+  // All upsets use the pregame poll and Elo, never a later ballot or a
+  // retrospective formula. Each story carries records as of its own round.
+  function gameDayStories(v, day, editions) {
+    var round = day.round, stories = [], sport = family(v.sportKey);
+    var limits = { basketball: [5, 20], football: [7, 21], soccer: [1, 3],
+      volleyball: [1, 3], baseball: [1, 7], softball: [1, 7] }[sport];
+    function name(id) { return team(v, id).name; }
+    function row(snapshot, id) { return snapshot.teams.find(function (t) { return t.teamId === id; }); }
+    function story(category, priority, author, subject, g, headline, summary, post, value, label) {
+      var eventId = 'event-day-' + round + '-' + category + '-' + subject;
+      var ids = g ? [g.homeId, g.awayId] : [subject], graphicIds = value ? [subject] : ids;
+      if (category === 'gamePick' && ids.indexOf('student') < 0) ids = ids.concat('student');
+      stories.push({ id: eventId + '-' + AUTHORS[author].id, eventId: eventId, category: category,
+        date: 'Season Day ' + round * 7, round: round, priority: priority, involvesStudent: ids.indexOf('student') >= 0,
+        teamId: subject, teamIds: ids, gameId: g ? g.id : null, playerId: null, author: Object.assign({}, AUTHORS[author]),
+        headline: headline, summary: summary, post: post,
+        graphic: { type: value ? 'standings' : 'score', teamIds: graphicIds,
+          records: graphicIds.map(function (id) { return recordAt(v, id, round); }),
+          playerId: null, value: value || null, label: label || null } });
+    }
+    function game(g) {
+      var forecast = day.predictions.find(function (p) { return p.id === g.id; });
+      if (!forecast) return;
+      var picks = forecast.picks, local = own(g);
+      var final = name(g.awayId) + ' ' + g.awayScore + ', ' + name(g.homeId) + ' ' + g.homeScore + '.';
+      var margin = Math.abs(g.homeScore - g.awayScore);
+      var winner = !margin ? null : g.homeScore > g.awayScore ? g.homeId : g.awayId;
+      var loser = winner && (winner === g.homeId ? g.awayId : g.homeId);
+      var before = winner && row(day.before, winner), opponent = loser && row(day.before, loser);
+      var pollUpset = winner && picks.poll === loser, eloUpset = winner && picks.elo === loser;
+      var different = picks.elo && picks.poll && picks.elo !== picks.poll;
+      var headline, category = 'gameFinal', details = [], priority = local ? 116 : 95;
+      var variant = hashText(g.id + '|' + name(g.homeId)) % 2;
+      if (local) details.push(name('student') + ' finish the day at ' + recordWords(recordAt(v, 'student', round)) + '.');
+      if (!winner) {
+        headline = variant ? 'All square in round ' + round : 'A point apiece';
+        details.push('Each side earns one league point. Draws are excluded from prediction accuracy.');
+      } else {
+        var win = name(winner), loss = name(loser), after = row(day.after, winner);
+        var change = after.elo - before.elo;
+        var chance = ((winner === g.homeId ? forecast.homeWin : forecast.awayWin) * 100).toFixed(1) + '%';
+        var size = margin + ' ' + unit(v.sportKey, margin);
+        var streak = 0;
+        gamesFor(v, winner, round).reverse().some(function (match) {
+          if (!record(match, winner).won) return true;
+          streak++;
+          return false;
+        });
+        if (pollUpset) {
+          category = 'pollUpset';
+          headline = opponent.pollRank === 1 ? (round % 2 ? 'No. 1 goes down!' : win + ' knock off No. 1') :
+            variant ? 'No. ' + before.pollRank + ' over No. ' + opponent.pollRank : win + ' flip the poll order';
+          priority = opponent.pollRank === 1 ? 132 : 121;
+          details.push('In Coaches Poll ' + day.before.pollNumber + ', ' + win + ' ranked No. ' +
+            before.pollRank + ' and ' + loss + ' ranked No. ' + opponent.pollRank + '.');
+        } else if (eloUpset) {
+          category = 'eloUpset';
+          headline = variant ? win + ' beat the Elo favorite' : 'Elo upset for ' + win;
+          priority = 120;
+        } else if (margin >= limits[1]) {
+          category = 'gameMargin';
+          headline = sport === 'volleyball' ? 'A clean sweep for ' + win :
+            variant ? win + ' win by ' + size : 'A runaway win for ' + win;
+        } else if (margin <= limits[0]) {
+          category = 'gameMargin';
+          headline = sport === 'volleyball' ? win + ' go the distance' :
+            variant ? 'A narrow escape for ' + win : win + ' hold on by ' + size;
+        } else {
+          headline = variant ? win + ' get past ' + loss : 'Round ' + round + ' goes to ' + win;
+        }
+        if (margin >= limits[1] || margin <= limits[0]) {
+          details.push((margin >= limits[1] ? 'The winning margin reached ' : 'Only ') + size +
+            (margin >= limits[1] ? '.' : ' separated the teams.'));
+        }
+        if (eloUpset) details.push('Elo gave ' + win + ' a ' + chance + ' chance to win. They gained ' + change.toFixed(1) + ' rating points.');
+        if (different) details.push((eloUpset ? 'The Coaches Poll' : 'Elo') + ' had the winner higher.');
+        if (day.formula && picks.custom === winner && (eloUpset || pollUpset)) {
+          details.push(day.formula.name + ' had ' + win + ' ahead before the game.');
+        }
+        if (streak >= 3 && (pollUpset || eloUpset)) {
+          story('gameStreak', 123, 3, winner, g, streak + ' straight, this time as underdogs',
+            win + ' extend their winning streak against the ' + (pollUpset ? 'Coaches Poll' : 'Elo') + ' favorite.',
+            final + ' ' + win + ' have won ' + streak + ' in a row. ' + loss + ' ranked higher in ' +
+            (pollUpset ? 'the pregame Coaches Poll' : 'pregame Elo') + '.', String(streak), 'straight wins');
+        }
+        if (change >= 11 || before.eloRank - after.eloRank >= 2 || before.eloRank > 1 && after.eloRank === 1) {
+          var movement = before.eloRank === after.eloRank ? 'hold at No. ' + after.eloRank :
+            'move from No. ' + before.eloRank + ' to No. ' + after.eloRank;
+          story('eloSwing', 117, 2, winner, g, before.eloRank > 1 && after.eloRank === 1 ?
+            win + ' reach the top of Elo' : win + ' gain ' + change.toFixed(1) + ' Elo points',
+            win + ' ' + movement + ' on the Elo list.',
+            final + ' ' + win + ' started at ' + before.elo.toFixed(1) + ' and ended at ' + after.elo.toFixed(1) +
+            '. They ' + movement + ' in Elo. ' + loss + ' drop ' + change.toFixed(1) + ' rating points.',
+            '+' + change.toFixed(1), 'Elo points');
+        }
+      }
+      var summary = pollUpset ? 'No. ' + before.pollRank + ' ' + win + ' beat No. ' + opponent.pollRank +
+        ' ' + loss + ' in a Coaches Poll upset.' : eloUpset ? 'Elo gave ' + win + ' a ' + chance +
+        ' chance to win before the game.' : details[0] || final;
+      story(category, priority + (local ? 3 : 0), local ? 1 : 0, winner || (local ? 'student' : g.homeId),
+        g, headline, summary, (final + ' ' + details.join(' ')).trim());
+      if (day.upsetId && [g.homeId, g.awayId].indexOf(day.upsetId) >= 0) {
+        var pick = day.upsetId, against = record(g, pick).opponentId;
+        var basis = picks.poll === against ? (picks.elo === against ? 'the Coaches Poll and Elo' : 'the Coaches Poll') : 'Elo';
+        var result = !winner ? 'finish level' : winner === pick ? 'win' : 'fall short';
+        story('gamePick', 126, 4, pick, g, !winner ? 'Your pick earns a draw' :
+          winner === pick ? 'You called the upset!' : 'The upset pick falls short',
+          'Your pick, ' + name(pick) + ', ' + result + ' against ' + name(against) + '.',
+          final + ' Your call was ' + name(pick) + ' to win. They trailed ' + name(against) +
+          ' in ' + basis + ' before the game. ' + (!winner ? 'A draw leaves that win out of reach.' :
+          winner === pick ? 'You had the winner.' : 'This one went to ' + name(against) + '.'));
+      }
+    }
+    function ballot(edition, index) {
+      var previous = editions[index - 1];
+      if (edition.round !== round || !previous) return;
+      previous.rankings.forEach(function (prior) {
+        var id = prior.teamId, current = edition.rankings.find(function (r) { return r.teamId === id; });
+        // The league currently ranks all five. Only a real omission from a
+        // future shorter list would generate a story about becoming unranked.
+        var out = !current || !current.rank, rank = out ? null : current.rank;
+        var fell = prior.rank <= 3 && rank > 3, jump = !out && prior.rank - rank >= 2;
+        if (!out && !fell && !jump) return;
+        var title = out ? ' fall out of the poll' : fell ? ' slip out of the top three' :
+          ' climb ' + (prior.rank - rank) + ' places';
+        var summary = name(id) + ' go from No. ' + prior.rank + ' to ' +
+          (out ? 'unranked' : 'No. ' + rank) + ' in the Coaches Poll.';
+        story('pollMove', 111, 0, id, null, name(id) + title, summary, summary +
+          ' Their record through round ' + round + ' is ' + recordWords(recordAt(v, id, round)) + '.',
+          out ? 'NR' : '#' + rank, 'Coaches Poll ' + edition.number);
+      });
+    }
+    function forecasts() {
+      if (!day.formula) return;
+      var rankings = typeof RankingCore !== 'undefined' ? RankingCore : require('../../site/assets/rankings.js');
+      var comparison = rankings.compare([day.score]), totals = comparison.totals, winners = comparison.winners;
+      var names = { poll: 'Coaches Poll', elo: 'Elo', custom: day.formula.name };
+      var text = winners.length ? Object.keys(names).map(function (k) {
+        return names[k] + ' ' + totals[k].correct + '/' + totals[k].attempts;
+      }).join(' · ') + '.' : 'No decisive games with a pick from all three systems.';
+      var title = !winners.length ? 'No head-to-head decision' : winners.length > 1 ?
+        'A tie at the top of the forecast table' : 'Round ' + round + ' goes to ' + names[winners[0]];
+      story('gameForecast', 128, 2, 'student', null, title, text,
+        'Round ' + round + ' pregame picks in games all three systems called, excluding draws. ' + text +
+        ' One round is a small sample. How will the comparison look after the next one?',
+        String(totals.poll.attempts), 'shared decisions');
+    }
+    v.games.filter(function (g) { return g.round === round; }).forEach(game);
+    editions.forEach(ballot);
+    forecasts();
+    return stories;
+  }
+
+  function gameDayEdition(v, history, editions) {
+    var media = pollEdition(v, editions);
+    if (!history || !history.length) return media;
+    var coverage = history.reduce(function (all, day) {
+      return day.round <= v.throughRound ? all.concat(gameDayStories(v, day, editions)) : all;
+    }, []);
+    var covered = coverage.map(function (s) { return s.gameId; }).filter(Boolean);
+    // Replace routine recaps for these games, while keeping player features,
+    // series history and poll coverage. Only the display is bounded.
+    media.stories = coverage.concat(media.stories.filter(function (s) {
+      return covered.indexOf(s.gameId) < 0 || ['recap','close','dominant','winningStreak'].indexOf(s.category) < 0;
+    })).sort(function (a, b) {
+      return b.round - a.round || b.priority - a.priority || a.id.localeCompare(b.id);
+    }).slice(0, 80);
+    var features = [], headlines = [], categories = [];
+    function add(s) {
+      if (!s || features.length >= 6 || headlines.indexOf(s.headline) >= 0 || categories.indexOf(s.category) >= 0) return;
+      features.push(s);
+      headlines.push(s.headline);
+      categories.push(s.category);
+    }
+    var today = media.stories.filter(function (s) { return s.round === v.throughRound; });
+    add(today.find(function (s) { return s.involvesStudent; }));
+    add(today.find(function (s) { return s.gameId && own(v.games.find(function (g) { return g.id === s.gameId; })); }));
+    add(today.find(function (s) { return !s.involvesStudent; }));
+    add(today.find(function (s) { return s.category === 'upcoming'; }));
+    add(today.find(function (s) { return s.category === 'pollLeader'; }));
+    media.stories.forEach(add);
+    media.featuredIds = features.map(function (s) { return s.id; });
+    media.ticker = media.ticker.filter(function (item) { return item.type !== 'story'; });
+    media.ticker.forEach(function (item) {
+      if (item.gameId) {
+        var lead = media.stories.find(function (s) { return s.gameId === item.gameId; });
+        item.storyId = lead ? lead.id : null;
+      }
+    });
+    features.filter(function (s) { return s.category !== 'upcoming'; }).forEach(function (s, i) {
+      media.ticker.splice(i * 3, 0, { id: 'ticker-' + s.id, type: 'story',
+        label: s.headline + ' · ' + s.summary, teamIds: s.teamIds.slice(), gameId: null, storyId: s.id });
+    });
+    return media;
+  }
+
   // Lossless archive packing stores the actual published words and outlet
   // identity. Reopening never invokes a headline/article template again.
   function encode(text){
@@ -246,6 +443,6 @@ var SeasonNews = (function () {
     return archive.stories.map(function(n){if(!Array.isArray(n)||n.length!==11||!Number.isInteger(n[1])||!archive.outlets[n[1]]||!Array.isArray(n[7]))throw new Error('Invalid published story.');return {id:text(n[0]),outlet:JSON.parse(JSON.stringify(archive.outlets[n[1]])),date:text(n[2]),round:n[3],category:text(n[4]),headline:text(n[5]),preview:text(n[6]),paragraphs:n[7].map(text),gameId:n[8]===null?null:text(n[8]),playerId:n[9]===null?null:text(n[9]),teamId:text(n[10])};});
   }
   function publish(view,seed){var h=0;for(var i=0;i<seed.length;i++)h=(Math.imul(h,31)+seed.charCodeAt(i))>>>0;var archiveTypes=['recap','close','dominant','defense','winningStreak','losingStreak','upset','individual','reserve','emerging','standings'];return select(mediaEvents(view).filter(function(e){return archiveTypes.indexOf(e.type)!==-1;})).map(function(e,i){return render(e,view,i,(h+i)%3);});}
-  return {publish:publish,detect:detect,evaluate:evaluate,select:select,render:render,pack:pack,unpack:unpack,outlets:OUTLETS,edition:edition,mediaEvents:mediaEvents,mediaSelect:mediaSelect,pollEdition:pollEdition};
+  return {publish:publish,detect:detect,evaluate:evaluate,select:select,render:render,pack:pack,unpack:unpack,outlets:OUTLETS,edition:edition,mediaEvents:mediaEvents,mediaSelect:mediaSelect,pollEdition:pollEdition,gameDayEdition:gameDayEdition};
 }());
 if(typeof module!=='undefined'&&module.exports)module.exports=SeasonNews;

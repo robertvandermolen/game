@@ -7,11 +7,13 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { fixture, selection, sports, at } from './fixtures/board.cjs';
 import { escapeText } from '../site/assets/athletic-type.js';
+import { createSession, validateRecord } from '../site/assets/api.js';
 import { filteredAccounts, accountTargets, localDate } from '../site/assets/admin-api.js';
 
 const require = createRequire(import.meta.url);
 const League = require('../backend/apps_script/League.gs');
 const Reset = require('../backend/apps_script/WeekReset.gs');
+const Ranking = require('../site/assets/rankings.js');
 const source = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 const runtime = vm.createContext({ LeagueCore: League, WeekResetCore: Reset,
   Week2Core: require('../backend/apps_script/Week2.gs') });
@@ -67,7 +69,8 @@ function service(sport, report = true) {
     },
     effectiveFeatures: (row, flags) => Admin.effectiveFeatures(db.meta, row.gameId, flags),
     recordStudentActivity(row, request, rows, nextState) {
-      const next = rows.map(item => item.gameId === row.gameId ? { ...item, state: nextState } : item);
+      // A successful login or logout changes account metadata only.
+      const next = rows.map(item => nextState && item.gameId === row.gameId ? { ...item, state: nextState } : item);
       db.meta = read(Admin.recordStudentEvent(db.meta, row, request, at, nextState, next));
       db.rows = read(next);
     }
@@ -98,7 +101,10 @@ test('legacy class settings, per-league overrides and read-only inspection respe
   assert.equal(controls.weeks.week5, false);
   assert.equal(controls.features.coachesPoll, false);
   assert.match(controls.weekCatalog[4].label, /Who.s Number One\?/);
-  assert.ok(controls.weekCatalog.slice(5).every(entry => !entry.implemented));
+  assert.equal(controls.weeks.week6, false);
+  assert.equal(controls.features.gameDay, false);
+  assert.match(controls.weekCatalog[5].label, /How Much Is an Upset Worth\?/);
+  assert.ok(controls.weekCatalog.slice(6).every(entry => !entry.implemented));
   for (const action of ['admin.accounts.detail', 'admin.accounts.resetWeekPreview', 'admin.accounts.resetWeek']) {
     assert.equal(f.send(action, { sessionToken: accessCode, gameId }).error.code, 'AUTH');
   }
@@ -119,7 +125,7 @@ test('legacy class settings, per-league overrides and read-only inspection respe
   assert.deepEqual(f.db.rows, snapshot);
 });
 
-function publish(f) {
+function publish(f, playNight = true) {
   f.override('week5', true);
   const opened = f.write('pollAdvance', { checkpoint: 'opening' });
   const order = opened.league.poll.teams.map(team => team.id).reverse();
@@ -135,6 +141,7 @@ function publish(f) {
   const submitted = f.write('ballot', { ...ballot, confirmed: true });
   assert.equal(submitted.progression.completedWeeks.week5, true);
   assert.equal(submitted.league.poll.editions.length, 1);
+  if (!playNight) return { submitted, draft, poll: submitted.league.poll, order, evidence };
   const nightOff = f.write('pollAdvance', { checkpoint: 'nightOff' });
   assert.deepEqual(nightOff.league.poll.editions[0], submitted.league.poll.editions[0]);
   return { submitted, draft, poll: nightOff.league.poll, order, evidence };
@@ -169,7 +176,7 @@ for (const sport of sports) test(sport + ' · inspect relocked ballot, actual ev
   const [target] = accountTargets([detail.account]);
   const { plan } = f.teacher('accounts.resetWeekPreview', { week: 'week5', target });
   assert.equal(plan.canReset, true);
-  assert.deepEqual(plan.affectedWeeks.map(entry => entry.key), ['week5']);
+  assert.deepEqual(plan.affectedWeeks.map(entry => entry.key), ['week5', 'week6']);
   assert.match(plan.affectedWeeks[0].summary, /submitted ballot.*2 Coaches Poll editions/);
   assert.deepEqual(f.db, before, 'inspection, dashboard and reset preview never write');
   for (let week = 1; week < 5; week++) {
@@ -192,7 +199,7 @@ for (const sport of sports) test(sport + ' · inspect relocked ballot, actual ev
   assert.deepEqual(f.db.rows[1], before.rows[1]);
   assert.deepEqual(f.db.features, before.features);
   assert.deepEqual(f.db.meta.accounts[gameId].weekOverrides, before.meta.accounts[gameId].weekOverrides);
-  assert.deepEqual(f.db.meta.audit.at(-1).details.affectedWeeks, ['week5']);
+  assert.deepEqual(f.db.meta.audit.at(-1).details.affectedWeeks, ['week5', 'week6']);
   const reset = f.detail();
   assert.equal(reset.progress.poll, null);
   assert.equal(reset.account.pollConfirmed, false);
@@ -201,22 +208,291 @@ for (const sport of sports) test(sport + ' · inspect relocked ballot, actual ev
   assert.equal(reset.account.seasonGamesPlayed, 5);
 });
 
+function rejectedDay(f, change, code = 'VALIDATION') {
+  const before = copy(f.db);
+  const response = f.send('student.league.gameDay', { accessCode, change, expectedVersion: f.target().expectedRecordVersion });
+  assert.equal(response.error?.code, code, JSON.stringify(response.error));
+  assert.deepEqual(f.db, before);
+}
+
+test('Week 6 requires both effective access and Week 5 confirmation, including earlier relocks', () => {
+  const f = service('mens-soccer');
+  f.teacher('controls.set', { week: 'week6', enabled: true, expectedFeatureVersion: 2 });
+  const change = { stage: 'prepare', step: 'prepare' };
+  const waiting = f.detail();
+  assert.equal(waiting.account.effectiveWeeks.week6, true);
+  assert.equal(waiting.account.availableWeeks.week6, false);
+  assert.equal(waiting.record.progression.currentWeek, 'week5');
+  assert.equal(waiting.record.progression.behind, true);
+  assert.equal(waiting.record.features.gameDay, false);
+  assert.equal(waiting.record.league.gameDay, undefined);
+  rejectedDay(f, change, 'FEATURE_LOCKED');
+  f.override('week5', true);
+  const opening = f.write('pollAdvance', { checkpoint: 'opening' });
+  const order = opening.league.poll.teams.map(t => t.id);
+  const ballot = { order, evidenceId: order[0] + ':record' };
+  f.write('ballot', { ...ballot, confirmed: false });
+  rejectedDay(f, change, 'FEATURE_LOCKED');
+  f.override('week6', false);
+  const confirmed = f.write('ballot', { ...ballot, confirmed: true });
+  assert.equal(confirmed.league.gameDay, undefined);
+  rejectedDay(f, change, 'FEATURE_LOCKED');
+  f.override('week6', null);
+  f.override('week5', false);
+  f.override('week3', false);
+  const before = copy(f.db);
+  const ready = f.detail();
+  assert.equal(ready.record.features.gameDay, true);
+  assert.equal(ready.record.features.coachesPoll, false);
+  assert.equal(ready.record.league.gameDay.stage, 'prepare');
+  assert.equal(ready.account.gameDayStarted, false);
+  assert.equal(ready.record.league.season, undefined);
+  assert.deepEqual(f.db, before);
+  const prepared = f.write('gameDay', { change });
+  assert.deepEqual(validateRecord(prepared).league.gameDay, prepared.league.gameDay);
+  assert.equal(prepared.league.gameDay.stage, 'first');
+  assert.equal(prepared.league.poll.games, undefined);
+  assert.equal(prepared.league.poll.media, undefined);
+  assert.equal(prepared.league.gameDay.snapshot.throughRound, 10);
+  assert.equal(prepared.league.gameDay.predictions.length, 2);
+  rejectedDay(f, change);
+  f.override('week6', false);
+  assert.equal(f.detail().record.league.gameDay, undefined);
+  assert.equal(f.detail().record.league.poll, undefined);
+  rejectedDay(f, { stage: 'first', step: 'simulate' }, 'FEATURE_LOCKED');
+});
+
+// A dropped response resends the original mutation. A second browser has a
+// different request ID and stale revision. Neither path can play a game twice.
+function simulateOnce(f, stage, choices) {
+  const action = 'student.league.gameDay', requestId = randomUUID();
+  const change = { stage, step: 'simulate', ...choices };
+  const request = { accessCode, change, expectedVersion: f.target().expectedRecordVersion };
+  const first = f.send(action, request, requestId);
+  assert.equal(first.ok, true, JSON.stringify(first.error));
+  const committed = copy(f.db);
+  const replay = f.send(action, request, requestId);
+  assert.equal(replay.data.replayed, true);
+  assert.deepEqual(replay.data.record, first.data.record);
+  assert.equal(first.data.record.version, request.expectedVersion + 1);
+  assert.equal(f.send(action, request).error.code, 'CONFLICT');
+  assert.equal(f.send(action, { ...request, change: { ...change, step: 'draft' } }, requestId).error.code, 'VALIDATION');
+  assert.deepEqual(f.db, committed);
+  rejectedDay(f, change);
+  return first.data.record;
+}
+
+function roundCheck(record, round, starterIds, before) {
+  const { poll, gameDay } = record.league;
+  assert.deepEqual(validateRecord(record).league.gameDay, gameDay);
+  const entry = gameDay.history.at(-1);
+  assert.equal(entry.round, round);
+  assert.deepEqual(entry.starterIds, starterIds);
+  assert.deepEqual(entry.before, before.snapshot);
+  assert.deepEqual(entry.predictions, before.predictions);
+  assert.deepEqual(entry.score, Ranking.score(before.predictions, poll.games));
+  assert.equal(entry.score.games.length, 2);
+  assert.deepEqual(entry.after, gameDay.snapshot);
+  assert.equal(poll.games.filter(g => g.round === round).length, 2);
+  assert.equal(poll.schedule.filter(g => g.status === 'final').length, 2 * round);
+  assert.ok(poll.schedule.filter(g => g.round > round).every(g => !('homeScore' in g) && !('awayScore' in g)));
+  const own = poll.games.filter(g => g.round === round).flatMap(g => g.boxScores).find(b => b.teamId === 'student');
+  assert.deepEqual(own.players.filter(p => p.starter).map(p => p.playerId).sort(), [...starterIds].sort());
+  assert.equal(poll.standings.find(s => s.teamId === 'student').played, round - 3);
+  assert.equal(record.progression.completedWeeks.week6, false);
+}
+
+for (const [index, sport] of sports.entries()) test(sport + ' · Game Day across sessions, locked forecasts, instructor inspection and cascading reset', () => {
+  const f = service(sport);
+  const { poll } = publish(f, index % 2 === 0);
+  const original = copy(f.db.rows[0]);
+  assert.equal(f.detail().record.league.gameDay, undefined);
+  f.override('week6', true);
+  const day = (stage, step, fields) => f.write('gameDay', { change: { stage, step, ...fields } });
+  const login = () => f.send('student.login', { accessCode }).data.record;
+  const logout = () => assert.equal(f.send('student.logout', { accessCode }).data.loggedOut, true);
+  const initial = login();
+  assert.equal(initial.progression.currentWeek, 'week6');
+  assert.deepEqual(f.db.rows[0], original);
+  const ready = poll.checkpoint === 'opening' ? day('prepare', 'prepare') : initial;
+  const first = ready.league.gameDay;
+  assert.equal(first.stage, 'first');
+  assert.equal(first.snapshot.throughRound, 10);
+  assert.equal(first.history.length, 0);
+  assert.ok(first.predictions.every(g => !('homeScore' in g) && !('winnerId' in g) && g.picks.custom === null));
+  const g = first.predictions.find(p => p.homeId !== 'student' && p.awayId !== 'student');
+  const upsetId = g.picks.poll === g.homeId ? g.awayId : g.homeId;
+  const { starterId, reserveId } = f.opening.season.decision;
+  const starterIds = first.starterIds.map(id => id === starterId ? reserveId : id);
+  assert.notDeepEqual(starterIds, first.starterIds);
+  rejectedDay(f, { stage: 'first', step: 'simulate', starterIds, upsetId: null });
+  rejectedDay(f, { stage: 'first', step: 'draft', starterIds: starterIds.map(() => starterIds[0]), upsetId });
+  const draft = day('first', 'draft', { starterIds, upsetId });
+  logout();
+  assert.deepEqual(login(), draft);
+  assert.deepEqual(f.send('student.get', { accessCode }).data.record, draft);
+  assert.equal(f.detail().account.loginCount, 2);
+  const lab = simulateOnce(f, 'first', { starterIds, upsetId });
+  roundCheck(lab, 11, starterIds, first);
+  assert.equal(lab.league.gameDay.stage, 'lab');
+  assert.equal(lab.league.gameDay.history[0].upsetId, upsetId);
+  assert.equal(lab.league.gameDay.history[0].formula, null);
+  assert.deepEqual(lab.league.poll.editions.slice(0, poll.editions.length), poll.editions);
+  const formula = { ...Ranking.defaults(sport), name: 'North Star Index', winPct: 60, sos: 10 };
+  rejectedDay(f, { stage: 'lab', step: 'lock', formula: { ...formula, name: '' } });
+  rejectedDay(f, { stage: 'lab', step: 'lock', formula, predictions: [] });
+  const trial = day('lab', 'draft', { formula });
+  logout();
+  assert.deepEqual(login(), trial);
+  const locked = day('lab', 'lock', { formula });
+  const second = locked.league.gameDay;
+  assert.equal(second.stage, 'second');
+  assert.deepEqual(second.predictions, Ranking.predict(second.snapshot, locked.league.poll.schedule, formula));
+  assert.deepEqual(second.starterIds, starterIds);
+  assert.deepEqual(second.formula, formula);
+  assert.equal(second.history.length, 1);
+  assert.equal(second.predictions.length, 2);
+  assert.ok(second.predictions.every(g => g.round === 12 && !('homeScore' in g)));
+  rejectedDay(f, { stage: 'lab', step: 'lock', formula: { ...formula, winPct: 50 } });
+  const restored = day('second', 'draft', { starterIds: first.starterIds });
+  assert.deepEqual(restored.league.gameDay.predictions, second.predictions);
+  const results = simulateOnce(f, 'second', { starterIds: first.starterIds });
+  roundCheck(results, 12, first.starterIds, second);
+  assert.equal(results.league.gameDay.stage, 'results');
+  assert.deepEqual(results.league.gameDay.history[0], second.history[0]);
+  assert.deepEqual(results.league.gameDay.history[1].formula, formula);
+  assert.equal(results.league.poll.ballot, null);
+  const order = [...poll.ballot.order].reverse(), evidenceId = order[0] + ':record';
+  const ballot = { order, evidenceId, confirmed: true };
+  rejectedDay(f, { stage: 'ballot', step: 'ballot', ...ballot });
+  assert.equal(f.send('student.league.ballot', { ...ballot, accessCode, expectedVersion: results.version }).error.code, 'VALIDATION');
+  assert.equal(day('results', 'review').league.gameDay.stage, 'ballot');
+  rejectedDay(f, { stage: 'ballot', step: 'ballot', ...ballot, evidenceId: null });
+  const pending = day('ballot', 'ballot', { ...ballot, confirmed: false });
+  assert.equal(pending.progression.completedWeeks.week5, true);
+  assert.equal(pending.progression.completedWeeks.week6, false);
+  const complete = day('ballot', 'ballot', ballot);
+  assert.deepEqual(validateRecord(complete).league.gameDay, complete.league.gameDay);
+  assert.equal(complete.progression.completedWeeks.week6, true);
+  assert.equal(complete.league.gameDay.stage, 'complete');
+  assert.deepEqual(complete.league.gameDay.history, results.league.gameDay.history);
+  assert.deepEqual(complete.league.poll.editions.map(e => e.round), [9, 10, 11, 12]);
+  assert.deepEqual(complete.league.poll.editions.at(-1).ballot.order, order);
+  assert.equal(complete.league.poll.editions.at(-1).ballot.evidence.id, evidenceId);
+  assert.deepEqual(f.db.rows[0].state.league.season, f.opening.season);
+  assert.deepEqual(f.db.rows[0].state.league.boardReports, f.opening.boardReports);
+  assert.doesNotMatch(JSON.stringify(complete.league.gameDay), /codeHash|seed|sessionToken|requestId|philosoph|coachBallots/i);
+  rejectedDay(f, { stage: 'lab', step: 'draft', formula });
+  rejectedDay(f, { stage: 'complete', step: 'simulate', starterIds });
+  logout();
+  assert.deepEqual(login(), complete);
+  f.override('week6', false);
+  const before = copy(f.db);
+  const detail = f.detail();
+  assert.equal(detail.readOnly, true);
+  assert.equal(detail.account.gameDayStarted, true);
+  assert.equal(detail.account.gameDayComplete, true);
+  assert.equal(detail.account.seasonGamesPlayed, 9);
+  assert.equal(detail.record.league.gameDay, undefined);
+  assert.equal(detail.record.league.poll.throughRound, 10);
+  assert.deepEqual(detail.progress.gameDay, complete.league.gameDay);
+  assert.deepEqual(detail.progress.poll.editions, complete.league.poll.editions);
+  assert.equal(detail.activity.filter(a => a.type === 'round-played').length, 2);
+  assert.equal(detail.account.loginCount, 4);
+  assert.equal(f.teacher('dashboard.overview').summary.gameDaysCompleted, 1);
+  const target = f.target();
+  const { plan } = f.teacher('accounts.resetWeekPreview', { week: 'week6', target });
+  assert.equal(plan.canReset, true);
+  assert.deepEqual(plan.affectedWeeks.map(w => w.key), ['week6']);
+  assert.deepEqual(f.db, before);
+  for (const key of ['expectedVersion', 'expectedRecordVersion']) {
+    assert.equal(f.send('admin.accounts.resetWeek', { sessionToken, week: 'week6', confirmation: 'RESET WEEK 6',
+      target: { ...target, [key]: target[key] - 1 } }).error.code, 'CONFLICT');
+  }
+  const state = before.rows[0].state;
+  const cascade = Reset.resetFrom(state.league, state.organization, 'week5');
+  assert.deepEqual(cascade.league, f.opening);
+  assert.ok(cascade.plan.laterProgressWeeks.includes('week6'));
+  f.teacher('accounts.resetWeek', { target, week: 'week6', confirmation: 'RESET WEEK 6' });
+  assert.deepEqual(f.db.events.slice(-2), ['backup', 'commit']);
+  assert.deepEqual(f.db.backups.at(-1).rows[0], before.rows[0]);
+  assert.deepEqual(f.db.rows[0].state.league, original.state.league);
+  assert.deepEqual(f.db.rows[0].state.receipts, []);
+  assert.equal(f.db.rows[0].codeHash, original.codeHash);
+  assert.deepEqual(f.db.rows[1], before.rows[1]);
+  assert.equal(f.detail().account.gameDayComplete, false);
+});
+
+test('a dropped Game Day response blocks double clicks, retries the original request and restores after logout', async () => {
+  const f = service('womens-volleyball');
+  publish(f);
+  f.override('week6', true);
+  const sent = [];
+  const student = createSession({
+    makeRequest: (action, fields) => ({ action, requestId: randomUUID(), ...fields }),
+    send({ action, requestId, ...fields }) {
+      const response = f.send(action, fields, requestId);
+      assert.equal(response.ok, true, JSON.stringify(response.error));
+      if (action === 'student.league.gameDay') {
+        sent.push({ requestId, ...fields });
+        if (sent.length === 1) throw new Error('Fictional lost response after commit');
+      }
+      return response.data;
+    }
+  });
+  const first = (await student.login(accessCode)).league.gameDay;
+  const g = first.predictions[0];
+  const change = { stage: 'first', step: 'simulate', starterIds: first.starterIds,
+    upsetId: g.picks.poll === g.homeId ? g.awayId : g.homeId };
+  const request = student.saveGameDay(change);
+  await Promise.all([
+    assert.rejects(request, /lost response/),
+    assert.rejects(student.saveGameDay(change), { code: 'BUSY' })
+  ]);
+  assert.equal(student.hasPendingSave, true);
+  assert.deepEqual(student.record.league.gameDay, first);
+  await assert.rejects(student.saveGameDay(change), { code: 'PENDING' });
+  change.starterIds = [];
+  const archived = await student.retry();
+  assert.equal(archived.league.gameDay.stage, 'lab');
+  assert.equal(student.hasPendingSave, false);
+  assert.deepEqual(sent[0], sent[1]);
+  assert.equal(sent.length, 2);
+  assert.equal((await student.refresh()).league.gameDay.history.length, 1);
+  student.logout();
+  assert.equal(student.record, null);
+  await assert.rejects(student.refresh(), { code: 'AUTH' });
+  assert.deepEqual(await student.login(accessCode), archived);
+  const detail = f.detail();
+  assert.equal(detail.account.loginCount, 2);
+  assert.equal(detail.activity.filter(a => a.type === 'round-played').length, 1);
+  // An altered response cannot replace a saved pick or claim a fabricated score.
+  const forged = copy(detail.record);
+  const prediction = forged.league.gameDay.history[0].predictions[0];
+  prediction.picks.poll = prediction.picks.poll === prediction.homeId ? prediction.awayId : prediction.homeId;
+  assert.throws(() => validateRecord(forged), { code: 'TRANSPORT' });
+  const invalid = copy(f.db.rows[0].state.league);
+  invalid.gameDay.history[0].score.totals.poll.correct++;
+  assert.throws(() => League.validate(invalid, f.db.rows[0].state.organization), { code: 'VALIDATION' });
+});
+
 async function portal() {
   const { featuresForProgress } = await import('../site/assets/management.js');
   const { renderPoll } = await import('../site/assets/poll.js');
+  const { renderGameDay } = await import('../site/assets/game-day.js');
   const { currentLeague, renderSeasonHome, renderSeasonResults } = await import('../site/assets/season.js');
   const { renderPressRow } = await import('../site/assets/press-row.js');
   const { createAdminSession } = await import('../site/assets/admin-api.js');
   const js = source('site/assets/admin.js').replace(/^import .+;\n/gm, '');
   const context = vm.createContext({
     document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, SPORT_IDS: sports,
-    featuresForProgress, renderPoll, currentLeague, renderSeasonHome, renderSeasonResults, renderPressRow,
+    featuresForProgress, renderPoll, renderGameDay, RankingCore: Ranking, currentLeague, renderSeasonHome, renderSeasonResults, renderPressRow,
     esc: escapeText, money: String, localDate
   });
   vm.runInContext(js.slice(0, js.lastIndexOf('\nif (!isAdminLocation(location.href))')) + `
     session={authenticated:true,hasPending:false};
     globalThis.show=(data, tab, student=false) => {
-      detail=data; detailTab=tab; preview=student; pollView={};
+      detail=data; detailTab=tab; preview=student; pollView={}; dayView={};
       return accountDetail();
     };
     globalThis.settings=() => controlsPage();`, context);
@@ -237,7 +513,8 @@ async function portal() {
 test('instructor markup and View as Student isolate saved poll history, media and drafts at each checkpoint', async () => {
   const ui = await portal();
   assert.match(ui.settings(), /data-global-week="week5"/);
-  assert.doesNotMatch(ui.settings(), /data-global-week="week6"/);
+  assert.match(ui.settings(), /data-global-week="week6"/);
+  assert.doesNotMatch(ui.settings(), /data-global-week="week7"/);
   const f = service('womens-soccer');
   f.override('week5', true);
   const ready = await ui.read(f.detail());
@@ -297,4 +574,41 @@ test('instructor markup and View as Student isolate saved poll history, media an
   const invalid = copy(relocked);
   invalid.progress.poll.editions[0].rankings[0].teamId = 'unknown-team';
   await assert.rejects(ui.read(invalid));
+});
+
+test('Week 6 instructor markup exposes the submitted work while preview respects access and cannot simulate', async () => {
+  const ui = await portal();
+  const f = service('softball');
+  const { order, evidence } = publish(f);
+  const noActions = /data-(?:day-save|save-ballot|reset-week|account-operation|rename-team)/;
+  const hidden = await ui.read(f.detail());
+  assert.doesNotMatch(ui.show(hidden, 'overview', true), /data-detail-tab="game-day"/);
+  f.override('week6', true);
+  const ready = await ui.read(f.detail());
+  assert.match(ui.show(ready, 'overview', true), /data-week-assignment="week6"/);
+  assert.match(ui.show(ready, 'game-day', true), /Your matchup/);
+  assert.doesNotMatch(ui.show(ready, 'game-day', true), noActions);
+  assert.equal(f.db.rows[0].state.league.gameDay, undefined);
+  const { starterIds, predictions } = ready.record.league.gameDay;
+  const g = predictions[0], upsetId = g.homeId === g.picks.poll ? g.awayId : g.homeId;
+  const day = (stage, step, fields) => f.write('gameDay', { change: { stage, step, ...fields } });
+  day('first', 'simulate', { starterIds, upsetId });
+  day('lab', 'lock', { formula: { ...Ranking.defaults('softball'), name: 'Prairie Index', margin: 17 } });
+  day('second', 'simulate', { starterIds });
+  day('results', 'review');
+  day('ballot', 'ballot', { order, evidenceId: evidence.id, confirmed: true });
+  f.override('week6', false);
+  const before = copy(f.db);
+  const info = await ui.read(f.detail());
+  const admin = ui.show(info, 'game-day');
+  assert.match(admin, /Complete · Read only/);
+  assert.match(admin, /Prairie Index · Locked/);
+  assert.match(admin, /Margin 17/);
+  assert.match(admin, /Updated ballot · Submitted/);
+  assert.match(admin, /Which system won/);
+  assert.ok(admin.includes('Upset prediction · ' + escapeText(info.progress.poll.teams.find(t => t.id === upsetId).name)));
+  assert.doesNotMatch(admin, noActions);
+  assert.doesNotMatch(ui.show(info, 'game-day', true), /Which system won|Prairie Index|data-day-save/);
+  assert.doesNotMatch(ui.show(info, 'overview', true), /data-week-assignment=|data-detail-tab="game-day"/);
+  assert.deepEqual(f.db, before);
 });

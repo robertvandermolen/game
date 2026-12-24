@@ -61,6 +61,16 @@ var WeekResetCore = (function () {
       // The opening season remains intact in league.season. All later
       // results, including the optional night off, belong to the poll.
       clear: function (league) { delete league.poll; }
+    },
+    week6: {
+      label: 'Week 6 · How Much Is an Upset Worth?',
+      description: 'Clear Game Day lineups, simulations, upset pick, formula, predictions, results, review and updated polls. Restore the prior Week 5 checkpoint.',
+      hasProgress: function (league) { return !!league.gameDay; },
+      clear: function (league) {
+        if (!league.gameDay) return;
+        league.poll = leagueRules().pollRules().through(league.poll, league.gameDay.startCheckpoint);
+        delete league.gameDay;
+      }
     }
   };
   function normalizedRules(rules) {

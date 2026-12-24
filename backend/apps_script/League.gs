@@ -604,9 +604,12 @@ var LeagueCore = (function () {
     if (state.boardReports !== undefined) boardRules().validate(state.boardReports);
     if (state.poll !== undefined) {
       if (!state.season) fail('VALIDATION', 'The Coaches Poll needs a recorded opening season.');
-      pollRules().validate(state.poll, { sportKey: state.sportKey, season: state.season, roster: seasonRoster,
-        opponents: generated.opponents, lineup: state.week2 || null });
-    }
+      var world = { sportKey: state.sportKey, season: state.season, roster: seasonRoster,
+        opponents: generated.opponents, lineup: state.week2 || null };
+      pollRules().validate(state.poll, world);
+      if (state.gameDay !== undefined) dayRules().validate(world, state.poll, state.gameDay);
+      else if (state.poll.segments.length > 2) fail('VALIDATION', 'The saved ranking history is missing.');
+    } else if (state.gameDay !== undefined) fail('VALIDATION', 'The saved Game Day needs a Coaches Poll.');
     // Reads (including instructor inspection) only normalize a copy. The next
     // ordinary save persists any filled assignments through the existing journal.
     return copy(Object.assign({}, state, { portraitAssignments: portraits }));
@@ -658,7 +661,17 @@ var LeagueCore = (function () {
   }
   function apply(state, organization, action) {
     state = validate(state, organization);
+    if (object(action) && action.type === 'gameDay') {
+      var prior = completion(state);
+      if (!prior.week1 || !prior.week2 || !prior.week3 || !prior.week4 || !prior.week5)
+        fail('VALIDATION', 'Finish all five earlier assignments before Game Day.');
+      var dayWorld = project(state, organization);
+      dayWorld.season = state.season;
+      return validate(dayRules().apply(dayWorld, state, action.change), organization);
+    }
     if (object(action) && (action.type === 'pollAdvance' || action.type === 'ballot')) {
+      if (state.gameDay || action.type === 'pollAdvance' && ['opening', 'nightOff'].indexOf(action.checkpoint) < 0)
+        fail('VALIDATION', 'This poll checkpoint is closed. Continue from Game Day.');
       var previous = completion(state);
       if (!previous.week1 || !previous.week2 || !previous.week3 || !previous.week4)
         fail('VALIDATION', 'Confirm your first Board Report and complete Weeks 1–3 before entering the Coaches Poll.');
@@ -740,7 +753,8 @@ var LeagueCore = (function () {
       week2: !!(state.week2 && state.week2.confirmed === true),
       week3: !!(state.season && state.season.decision && state.season.decision.confirmed === true),
       week4: !!(state.boardReports && state.boardReports.meeting1 && state.boardReports.meeting1.confirmed),
-      week5: !!state.poll && pollRules().complete(state.poll) };
+      week5: !!state.poll && pollRules().complete(state.poll),
+      week6: !!state.gameDay && dayRules().complete(state.gameDay, state.poll) };
   }
 
   function pollRules() {
@@ -749,9 +763,20 @@ var LeagueCore = (function () {
     fail('VALIDATION', 'Coaches Poll rules are unavailable.');
   }
 
-  function projectPoll(state, league) {
+  function dayRules() {
+    if (typeof GameDayCore !== 'undefined') return GameDayCore;
+    if (typeof require === 'function') return require('./GameDay.gs');
+    fail('VALIDATION', 'Game Day rules are unavailable.');
+  }
+  function projectGameDay(state, league) {
+    return dayRules().project(Object.assign({}, league, { season: state.season }), state.poll, state.gameDay);
+  }
+  function projectPoll(state, league, weekFiveOnly) {
     if (!state.poll) return null;
-    return pollRules().project(Object.assign({}, league, { season: state.season }), state.poll);
+    var day = state.gameDay;
+    var poll = weekFiveOnly && day ? pollRules().through(state.poll, 'nightOff') : state.poll;
+    return pollRules().project(Object.assign({}, league, { season: state.season }), poll,
+      !weekFiveOnly && day ? day.history : null);
   }
 
   function boardRules() {
@@ -773,6 +798,6 @@ var LeagueCore = (function () {
   }
 
   return { create: create, validate: validate, project: project, apply: apply, completion: completion, sportKeyFor: sportKeyFor,
-    seasonRules: seasonRules, boardRules: boardRules, pollRules: pollRules, projectPoll: projectPoll };
+    seasonRules: seasonRules, boardRules: boardRules, pollRules: pollRules, projectPoll: projectPoll, projectGameDay: projectGameDay };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = LeagueCore;

@@ -6,6 +6,12 @@ Development uses the existing source and nonplayable automated tests. See
 The [live-only cleanup manifest](docs/live-only-cleanup.md) lists the removed
 playable copies and the source, assets, live credentials and backups preserved.
 
+**Week 6 — How Much Is an Upset Worth?** opens Game Day after the first
+published ballot and the Week 6 unlock. Students call an upset, manage two
+league rounds, test and lock a ranking system, compare advance forecasts
+and vote again. The ranking archive retains historical Elo and picks.
+See the [Game Day architecture](docs/week6-architecture.md).
+
 **Week 5 — Who’s Number One?** opens after Board Meeting 1 confirmation and
 the Week 5 unlock. Students compare teams through seven games, rank their
 entire league and choose supporting evidence. The optional night off updates

@@ -338,7 +338,7 @@ test('recruiting validates approved portrait IDs, sport and position, and permit
 });
 
 test('legacy records default to traditional scouting and invalid recruiting payloads remain unconfirmed', () => {
-  assert.deepEqual(validateRecord(fixture()).features, { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false });
+  assert.deepEqual(validateRecord(fixture()).features, { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false });
   const record = recruitingRecord();
   for (const change of [
     input => { input.league.budget = -1; },

@@ -1,3 +1,4 @@
+import {} from "./rankings.js?v=20261224-game6";
 import { meeting1, reportSelection, selectedEvidence } from "./board-data.js?v=20261223-board";
 import { SPORT_IDS } from "./catalog.js?v=20261221-week2";
 import portraits from "./portraits/catalog.mjs?v=20261224-portraits";
@@ -35,7 +36,7 @@ export function validateApiUrl(value) {
 }
 
 export const DEFAULT_BRANDING = Object.freeze({ homeCity: "", nickname: "", primaryColor: "#0D2C6C", secondaryColor: "#61AEE1", logoId: "mustangs" });
-export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false });
+export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false });
 const logoIds = ["foxes", "comets", "summit", "tempest", "wings", "breakers", "royals", "pilots", "mustangs", "anchors", "guardians", "inferno"];
 
 export function validateBranding(value, final = false) {
@@ -361,7 +362,7 @@ function boardReportsProjection(value, sportKey) {
 // five observations. Only the poll has extended finals and voting history.
 export function validatePoll(value, sportKey = value?.sportKey, opening = null) {
   object(value);
-  if (value.schemaVersion !== 1 || value.sportKey !== sportKey || !["opening", "nightOff"].includes(value.checkpoint)) projectionError();
+  if (value.schemaVersion !== 1 || value.sportKey !== sportKey || !["opening", "nightOff", "upset", "forecast"].includes(value.checkpoint)) projectionError();
   const teams = list(value.teams, 5, seasonTeamProjection);
   const ids = new Set(teams.map(item => item.id));
   if (ids.size !== 5 || !ids.has("student")) projectionError();
@@ -433,7 +434,7 @@ export function validatePoll(value, sportKey = value?.sportKey, opening = null) 
     teams, schedule, standings, standingsRule: text(value.standingsRule, 1000), evidence: list(value.evidence, 500, evidence),
     ballot: ballot(value.ballot), editions, impact };
   if (result.completedGames !== finals.filter(game => [game.homeId, game.awayId].includes("student")).length ||
-      Boolean(editions.length) !== Boolean(result.ballot?.confirmed)) projectionError();
+      Boolean(editions.at(-1)?.checkpoint === result.checkpoint) !== Boolean(result.ballot?.confirmed)) projectionError();
   if (value.games !== undefined) result.games = list(value.games, 100, game => {
     const item = gameProjection(game), match = finals.find(final => final.id === item.id);
     if (!match || ["round", "homeId", "awayId", "homeScore", "awayScore"].some(key => match[key] !== item[key])) projectionError();
@@ -444,6 +445,68 @@ export function validatePoll(value, sportKey = value?.sportKey, opening = null) 
     result.media = seasonMedia(value.media, { teams, throughRound, schedule, games });
   }
   return result;
+}
+
+// Allowlist the public model inputs. Check archived predictions against each
+// frozen edition, then count those same picks against the recorded finals.
+export function validateGameDay(value, poll, roster) {
+  const { stage } = object(value), math = globalThis.RankingCore;
+  const round = object(poll).throughRound;
+  if (round !== ({ prepare:9, first:10, lab:11, second:11, results:12, ballot:12, complete:12 })[stage] ||
+      round === 12 && (stage === "complete") !== !!poll.ballot?.confirmed) projectionError();
+  const team = id => { if (!poll.teams.some(t => t.id === id)) projectionError(); return id; };
+  const pick = id => id === null ? null : team(id);
+  const count = n => number(n, true);
+  const starters = raw => {
+    const ids = list(raw, 45, id => text(id, 100));
+    if (!ids.length || new Set(ids).size !== ids.length || ids.some(id => !roster.some(p => p.id === id))) projectionError();
+    return ids;
+  };
+  function settings(f) {
+    if (f === null) return null;
+    if (!math.valid(object(f), poll.sportKey)) projectionError();
+    return { name: text(f.name, 40), winPct: f.winPct, margin: f.margin, sos: f.sos, elo: f.elo, cap: f.cap };
+  }
+  function snapshot(s, at) {
+    if (object(s).version !== 1 || s.sportKey !== poll.sportKey || s.throughRound !== at || at > round) projectionError();
+    const teams = list(s.teams, 5, r => {
+      const margins = list(object(r).margins, 30, n => { if (!Number.isSafeInteger(n)) projectionError(); return n; });
+      if (margins.length !== r.played) projectionError();
+      return { teamId: team(r.teamId), wins: count(r.wins), draws: count(r.draws), losses: count(r.losses),
+        played: count(r.played), winPct: finiteOrNull(r.winPct), sos: finiteOrNull(r.sos), margins,
+        pollRank: r.pollRank === null ? null : count(r.pollRank), elo: number(r.elo), eloRank: count(r.eloRank),
+        previousElo: number(r.previousElo), previousEloRank: count(r.previousEloRank) };
+    });
+    if (new Set(teams.map(t => t.teamId)).size !== 5) projectionError();
+    return { version: 1, sportKey: s.sportKey, throughRound: at, pollNumber: count(s.pollNumber), teams };
+  }
+  function forecast(rows, before, formula) {
+    const expected = math.predict(before, poll.schedule, formula);
+    const frozen = list(rows, 2, (p, i) => {
+      const reference = expected[i];
+      if (!reference || ["id","round","homeId","awayId"].some(k => object(p)[k] !== reference[k]) ||
+          ["poll","elo","custom"].some(k => object(p.picks)[k] !== reference.picks[k])) projectionError();
+      for (const k of ["expected","homeWin","awayWin","draw"]) {
+        if (Math.abs(reference[k] - number(p[k])) > 1e-9) projectionError();
+        reference[k] = p[k];
+      }
+      return reference;
+    });
+    if (frozen.length !== 2) projectionError();
+    return frozen;
+  }
+  const history = list(value.history, 20, (entry, i) => {
+    const round = count(object(entry).round);
+    if (round !== 11 + i) projectionError();
+    const before = snapshot(entry.before, round - 1), formula = settings(entry.formula);
+    const predictions = forecast(entry.predictions, before, formula);
+    return { round, before, after: snapshot(entry.after, round), predictions, upsetId: pick(entry.upsetId),
+      starterIds: starters(entry.starterIds), formula, score: math.score(predictions, poll.schedule) };
+  });
+  if (history.length !== Math.max(0, round - 10)) projectionError();
+  const today = snapshot(value.snapshot, round), formula = settings(value.formula);
+  return { stage, history, starterIds: starters(value.starterIds), upsetId: pick(value.upsetId), formula, snapshot: today,
+    predictions: ["first","lab","second"].includes(stage) ? forecast(value.predictions, today, stage === "second" ? formula : null) : [] };
 }
 
 export function validateLeague(value) {
@@ -489,6 +552,7 @@ export function validateLeague(value) {
   if (value.boardReports !== undefined) result.boardReports = boardReportsProjection(value.boardReports, value.sportKey);
   if (value.season !== undefined) result.season = value.season === null ? null : validateSeason(value.season);
   if (value.poll !== undefined) result.poll = validatePoll(value.poll, value.sportKey, result.season);
+  if (value.gameDay !== undefined) result.gameDay = validateGameDay(value.gameDay, result.poll, result.roster);
   if (value.recruitingHistory !== undefined) result.recruitingHistory = list(value.recruitingHistory, 30, item => {
     object(item); if (!["signed", "shortlisted", "available"].includes(item.status) || typeof item.interviewHistoryAvailable !== "boolean") projectionError();
     const entry = { player: playerProjection(item.player), status: item.status, cost: item.cost == null ? null : number(item.cost),
@@ -546,7 +610,7 @@ export function validateRecord(record) {
   const features = { ...DEFAULT_FEATURES };
   if (record.features != null) {
     for (const key of Object.keys(features)) {
-      if (["recruiting", "recruitingHistory", "statisticalRates", "playerComparisons", "startingLineup", "currentSeason", "performanceAnalysis", "playingTime", "boardReports", "coachesPoll"].includes(key) && record.features[key] === undefined) continue;
+      if (["recruiting", "recruitingHistory", "statisticalRates", "playerComparisons", "startingLineup", "currentSeason", "performanceAnalysis", "playingTime", "boardReports", "coachesPoll", "gameDay"].includes(key) && record.features[key] === undefined) continue;
       if (typeof record.features[key] !== "boolean" || (key === "traditionalScouting" && record.features[key] !== true)) {
         throw new ApiError("TRANSPORT", "The server returned invalid feature settings.", { uncertain: true });
       }
@@ -559,8 +623,12 @@ export function validateRecord(record) {
   if (league && !expectedSportKeys.includes(league.sportKey)) projectionError();
   const weeks = record.weeks === undefined ? null : weekProjection(record.weeks);
   const progression = record.progression === undefined ? null : progressionProjection(record.progression);
-  if (league?.poll && (!features.coachesPoll || !league.complete || !progression?.availableWeeks.week5 ||
-      !progression.unlockedWeeks.week5 || !["week1", "week2", "week3", "week4"].every(key => progression.completedWeeks[key]) ||
+  const pollAccess = features.coachesPoll && league?.complete && progression?.availableWeeks.week5 &&
+    progression.unlockedWeeks.week5 && ["week1", "week2", "week3", "week4"].every(key => progression.completedWeeks[key]);
+  const dayAccess = features.gameDay && league?.complete && progression?.availableWeeks.week6 &&
+    progression.unlockedWeeks.week6 && ["week1", "week2", "week3", "week4", "week5"].every(key => progression.completedWeeks[key]);
+  if (league?.gameDay && (!dayAccess || (league.gameDay.stage === "complete") !== progression.completedWeeks.week6)) projectionError();
+  if (league?.poll && (!pollAccess && !dayAccess || league.poll.throughRound > 10 && !league.gameDay ||
       !features.currentSeason && (league.poll.media || league.poll.games))) projectionError();
   if (league?.boardReports && (!features.boardReports || !league.complete || !progression?.availableWeeks.week4 ||
       !progression.unlockedWeeks.week4 || !["week1", "week2", "week3"].every(key => progression.completedWeeks[key]))) projectionError();
@@ -787,6 +855,16 @@ export function createSession(api) {
           throw new ApiError("VALIDATION", "Check your evidence selections before saving the report.");
         }
         pending = api.makeRequest("student.league.boardReport", { accessCode, meeting, selection, confirmed, expectedVersion: record.version });
+        return confirmSave();
+      });
+    },
+    saveGameDay(change) {
+      return exclusive(async () => {
+        if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
+        if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
+        if (!record.features.gameDay || !record.progression?.availableWeeks.week6 ||
+            change?.stage !== record.league?.gameDay?.stage) throw new ApiError("FEATURE_LOCKED", "This Game Day step is closed.");
+        pending = api.makeRequest("student.league.gameDay", { accessCode, change: structuredClone(change), expectedVersion: record.version });
         return confirmSave();
       });
     },

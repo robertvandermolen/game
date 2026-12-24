@@ -4,6 +4,7 @@
 var SeasonCore = (function () {
   'use strict';
   var VERSION = 1;
+  var GAME_DAY_VERSION = 2;
   function copy(v) { return JSON.parse(JSON.stringify(v)); }
   function family(s) { return s.replace(/^(mens|womens)-/, ''); }
   function fail(message) { var e = new Error(message); e.code = e.leagueCode = 'VALIDATION'; throw e; }
@@ -105,10 +106,13 @@ var SeasonCore = (function () {
     rows.forEach(function(row){var u=unit(sport,row.player.position);if(units[row.player.id]>0){row.stats.gp=1;row.stats[u.key]=units[row.player.id];}});
     return rows;
   }
-  function basketball(a,b,sa,sb,r,gameIndex,adjustment,sport,awayAdjustment){
+  function basketball(a,b,sa,sb,r,gameIndex,adjustment,sport,awayAdjustment,managed){
     var home=participation(sport,a,sa,r,gameIndex,adjustment),away=participation(sport,b,sb,r,gameIndex,awayAdjustment);
     function offense(rows,opponent){
       var active=rows.filter(function(row){return row.stats.gp;}),defense=opponent.reduce(function(t,p){return t+ratio(p,'blocks','minutes',0.03);},0)/opponent.length;
+      if (managed) defense = (rows === home ? away : home).reduce(function (n, row) {
+        return n + row.stats.minutes * ratio(row.player, 'blocks', 'minutes', 0.03);
+      }, 0) / 200;
       active.forEach(function(row){var p=row.player,s=row.stats,form=0.55+r()*0.9,volume=clamp(ratio(p,'fga','minutes',0.38),0.15,0.62);s.fga=Math.max(0,Math.round(s.minutes*volume*form));s.threePa=binomial(r,s.fga,clamp(ratio(p,'threePa','fga',0.25),0,0.65));s.threePm=binomial(r,s.threePa,clamp(ratio(p,'threePm','threePa',0.31)*form,0.16,0.55));s.fgm=s.threePm+binomial(r,s.fga-s.threePa,clamp(ratio(p,'fgm','fga',0.44)*form+0.08-defense,0.22,0.72));s.fta=binomial(r,Math.round(s.minutes*0.22),0.65);s.ftm=binomial(r,s.fta,ratio(p,'ftm','fta',0.75));s.points=2*s.fgm+s.threePm+s.ftm;s.turnovers=binomial(r,s.minutes,clamp(ratio(p,'turnovers','minutes',0.07),0.015,0.14));});
       var made=sum(active.map(function(row){return row.stats.fgm;}));assign(r,active,binomial(r,made,0.6),function(row){return row.stats.minutes*clamp(ratio(row.player,'assists','minutes',0.1),0.03,0.35);},function(row){row.stats.assists++;});
     }
@@ -128,12 +132,26 @@ var SeasonCore = (function () {
     }
     var hs=offense(home,away),as=offense(away,home);return {home:home,away:away,homeScore:hs,awayScore:as,details:{regulationMinutes:90,substitutions:5}};
   }
-  function volleyball(a,b,sa,sb,r,gameIndex,adjustment,sport,awayAdjustment){
+  function volleyball(a,b,sa,sb,r,gameIndex,adjustment,sport,awayAdjustment,managed){
     var home=rowsFor(sport,a),away=rowsFor(sport,b),score=[0,0],sets=[];
     function skill(roster){return roster.reduce(function(t,p){return t+ratio(p,'kills','attacks',0.32)-ratio(p,'attackErrors','attacks',0.14);},0)/roster.length;}
     var chance=clamp(0.5+(skill(a)-skill(b))*0.8,0.25,0.75);
     function usage(row,side){var selected=side===0?adjustment:awayAdjustment;if(!selected||gameIndex<selected.effectiveAfterGame)return 1;return row.player.id===selected.starterId?selected.starterMultiplier:row.player.id===selected.reserveId?selected.reserveMultiplier:1;}
-    while(score[0]<3&&score[1]<3){var index=sets.length,limit=index===4?15:25,h=0,v=0;while((h<limit&&v<limit)||Math.abs(h-v)<2){if(r()<chance)h++;else v++;}var win=h>v?0:1;score[win]++;sets.push([h,v]);var activeSides=[];
+    // Game Day computes a rally chance for each actual rotation. A substitute
+    // affects that set only. Setting and digging use their own opportunities.
+    function rotation(active, side) {
+      var starts = side === 0 ? sa : sb, opportunities = 0, production = 0;
+      active.forEach(function (row) {
+        var player = row.player, weight = usage(row, side) * (starts.indexOf(player.id) < 0 ? 0.35 : 1);
+        var contribution = ratio(player, 'kills', 'attacks', 0.32) - ratio(player, 'attackErrors', 'attacks', 0.14);
+        if (player.position === 'S') contribution = ratio(player, 'assists', 'sets', 9) / 40;
+        if (player.position === 'L') contribution = ratio(player, 'digs', 'sets', 4) / 20;
+        opportunities += weight;
+        production += weight * contribution;
+      });
+      return production / opportunities;
+    }
+    while(score[0]<3&&score[1]<3){var index=sets.length,limit=index===4?15:25,h=0,v=0,activeSides=[];
       [home,away].forEach(function(rows,side){var starts=side===0?sa:sb,sideAdjustment=side===0?adjustment:awayAdjustment,active=[],positions={};rows.forEach(function(row){var pos=row.player.position;if(!positions[pos])positions[pos]=[];positions[pos].push(row);});
         Object.keys(positions).forEach(function(pos){var g=positions[pos],main=g.filter(function(row){return starts.indexOf(row.player.id)!==-1;}),res=g.filter(function(row){return starts.indexOf(row.player.id)===-1;});main.forEach(function(row){active.push(row);});
           // Reserves enter rotations within sets; liberos replace back-row players.
@@ -146,6 +164,12 @@ var SeasonCore = (function () {
           if(sideAdjustment&&gameIndex>=sideAdjustment.effectiveAfterGame&&sideAdjustment.direction==='more'){var target=res.filter(function(row){return row.player.id===sideAdjustment.reserveId;})[0];if(target&&active.indexOf(target)===-1)active.push(target);}
         });active.forEach(function(row){row.stats.gp=1;row.stats.sets++;});activeSides[side]=active;
       });
+      if (managed) chance = clamp(0.5 + (rotation(activeSides[0], 0) - rotation(activeSides[1], 1)) * 0.8, 0.25, 0.75);
+      while ((h < limit && v < limit) || Math.abs(h - v) < 2) {
+        if (r() < chance) h++; else v++;
+      }
+      score[h > v ? 0 : 1]++;
+      sets.push([h, v]);
       [h,v].forEach(function(points,side){var active=activeSides[side],opponent=activeSides[1-side],attackers=active.filter(function(row){return ['OH','OPP','MB'].indexOf(row.player.position)!==-1;}),setters=active.filter(function(row){return row.player.position==='S';}),otherAttackers=opponent.filter(function(row){return ['OH','OPP','MB'].indexOf(row.player.position)!==-1;});
         // Every scored rally has one category. Own kills/aces/blocks plus
         // opponent attack/service errors exactly reconcile the set score.
@@ -160,13 +184,28 @@ var SeasonCore = (function () {
     }
     return {home:home,away:away,homeScore:score[0],awayScore:score[1],details:{sets:sets,format:'Best of five; 25 points, fifth set 15, win by two'}};
   }
-  function football(a,b,sa,sb,r,gameIndex,adjustment,sport,awayAdjustment){
+  function football(a,b,sa,sb,r,gameIndex,adjustment,sport,awayAdjustment,managed){
     var home=participation(sport,a,sa,r,gameIndex,adjustment),away=participation(sport,b,sb,r,gameIndex,awayAdjustment);
     function plays(rows){return sum(rows.filter(function(row){return row.player.position==='QB';}).map(function(row){return row.stats.snaps;}));}
     function defensiveBudget(rows,n){['DL','LB','DB'].forEach(function(pos){var group=rows.filter(function(row){return row.player.position===pos&&row.stats.gp;}),old=sum(group.map(function(row){return row.stats.snaps;})),total=n*(pos==='DL'||pos==='DB'?4:3),left=total;group.forEach(function(row,i){var count=i===group.length-1?left:Math.round(total*row.stats.snaps/old);row.stats.snaps=count;left-=count;});});}
     defensiveBudget(home,plays(away));defensiveBudget(away,plays(home));
     function offense(rows,opposition){var active=rows.filter(function(row){return row.stats.gp;}),qbs=active.filter(function(row){return row.player.position==='QB';}),receivers=active.filter(function(row){return ['RB','WR','TE'].indexOf(row.player.position)!==-1;}),runners=active.filter(function(row){return ['QB','RB'].indexOf(row.player.position)!==-1;}),oline=active.filter(function(row){return row.player.position==='OL';}),def=opposition.filter(function(row){return row.stats.gp&&['DL','LB','DB'].indexOf(row.player.position)!==-1;}),used={};
-      var defense=def.reduce(function(t,row){return t+ratio(row.player,'tackles','gp',5);},0)/Math.max(1,def.length),pressure=clamp((defense-5)*0.02,-0.06,0.07),n=plays(rows),sacks=binomial(r,n,clamp(0.035+pressure*0.4,0.015,0.08)),passAttempts=Math.round((n-sacks)*(0.43+r()*0.14)),rushAttempts=n-sacks-passAttempts,passTd=0,rushTd=0;
+      var defense = def.reduce(function (t, row) { return t + ratio(row.player, 'tackles', 'gp', 5); }, 0) / Math.max(1, def.length);
+      var pressure = (defense - 5) * 0.02;
+      if (managed) {
+        function perGame(group, key, fallback) {
+          var snaps = sum(group.map(function (row) { return row.stats.snaps; }));
+          return snaps ? sum(group.map(function (row) {
+            return row.stats.snaps * ratio(row.player, key, 'gp', fallback);
+          })) / snaps : fallback;
+        }
+        // Protection, coverage and pressure reflect who is actually taking snaps.
+        pressure = (perGame(def, 'tackles', 5) - 5) * 0.02 +
+          (perGame(oline, 'sacksAllowed', 0.5) - 0.5) * 0.04 -
+          (perGame(receivers, 'receptions', 4) - 4) * 0.01;
+      }
+      pressure = clamp(pressure, -0.06, 0.07);
+      var n=plays(rows),sacks=binomial(r,n,clamp(0.035+pressure*0.4,0.015,0.08)),passAttempts=Math.round((n-sacks)*(0.43+r()*0.14)),rushAttempts=n-sacks-passAttempts,passTd=0,rushTd=0;
       function available(group){return group.filter(function(row){return (used[row.player.id]||0)<row.stats.snaps;});}
       function claim(group){var selected=weighted(r,available(group),function(row){return row.stats.snaps-(used[row.player.id]||0);});if(selected)used[selected.player.id]=(used[selected.player.id]||0)+1;return selected;}
       for(var pass=0;pass<passAttempts;pass++){var qb=claim(qbs),s=qb.stats,p=qb.player;s.passAttempts++;if(r()<clamp(ratio(p,'interceptionsThrown','passAttempts',0.03)+pressure*0.2,0.01,0.09)){s.interceptionsThrown++;assign(r,def.filter(function(row){return ['LB','DB'].indexOf(row.player.position)!==-1;}),1,function(row){return row.stats.snaps;},function(row){row.stats.interceptions++;});}else if(r()<clamp(ratio(p,'passCompletions','passAttempts',0.6)*(0.8+r()*0.4)-pressure,0.35,0.8)){var rec=weighted(r,receivers.filter(function(row){return row.stats.receptions<row.stats.snaps;}),function(row){return row.stats.snaps*clamp(ratio(row.player,'receptions','gp',3),0.3,8);}),yds=integer(r,2,19);s.passCompletions++;s.passYards+=yds;rec.stats.receptions++;rec.stats.receivingYards+=yds;if(r()<clamp(ratio(p,'passTd','passCompletions',0.07)-pressure*0.2,0.025,0.16)){s.passTd++;rec.stats.receivingTd++;passTd++;}}}
@@ -179,7 +218,7 @@ var SeasonCore = (function () {
     while(hs===as){ot++;var side=r()<0.5?home:away,runner=side.filter(function(row){return row.stats.gp&&row.player.position==='RB';})[0];runner.stats.rushAttempts++;runner.stats.rushYards+=5;runner.stats.rushTd++;side.filter(function(row){return ['QB','RB','WR','TE','OL'].indexOf(row.player.position)!==-1&&row.stats.gp;}).forEach(function(row){row.stats.snaps++;});var kicker=side.filter(function(row){return row.player.position==='K';})[0];kicker.stats.extraPoints++;kicker.stats.extraPointAttempts++;kicker.stats.snaps++;if(side===home)hs+=7;else as+=7;}
     return {home:home,away:away,homeScore:hs,awayScore:as,details:{quarters:4,overtimes:ot,scoring:'Touchdowns, extra points and field goals'}};
   }
-  function diamond(a,b,sa,sb,r,gameIndex,adjustment,sport,awayAdjustment){
+  function diamond(a,b,sa,sb,r,gameIndex,adjustment,sport,awayAdjustment,managed){
     var f=family(sport),innings=f==='softball'?7:9,home=rowsFor(sport,a),away=rowsFor(sport,b),scores=[0,0],lineScores=[[],[]],orders=[],pitchers=[],batIndex=[0,0];
     [home,away].forEach(function(rows,side){var starts=side===0?sa:sb,sideAdjustment=side===0?adjustment:awayAdjustment,all=rows.filter(function(row){return starts.indexOf(row.player.id)!==-1;});var batting=all.filter(function(row){return f==='softball'||row.player.position!=='P';});
       var plan = sideAdjustment && gameIndex >= sideAdjustment.effectiveAfterGame ? sideAdjustment : null;
@@ -188,6 +227,7 @@ var SeasonCore = (function () {
         var dh = rows.find(function (row) {
           return starts.indexOf(row.player.id) === -1 && row.player.position !== 'P' && !(less && row.player.id === plan.reserveId);
         });
+        if (managed && more && plan.unit !== 'outs') dh = rows.find(function (row) { return row.player.id === plan.reserveId; });
         if (dh) batting.push(dh);
       }
       if (more && plan.unit !== 'outs') {
@@ -198,14 +238,15 @@ var SeasonCore = (function () {
         if (reserve && batting.indexOf(reserve) >= 0) {
           batting.splice(batting.indexOf(reserve), 1);
           batting.unshift(reserve);
-        } else if (reserve && slot >= 0) batting[slot] = reserve;
+        } else if (!managed && reserve && slot >= 0) batting[slot] = reserve;
       }
       orders[side] = batting;
       var ps = rows.filter(function (row) { return row.player.position === 'P'; });
       var chosen = ps.find(function (row) { return starts.indexOf(row.player.id) !== -1; }) || ps[0];
       var rotation = [chosen].concat(ps.filter(function (row) { return row !== chosen; }));
       if (less && plan.unit === 'outs') rotation = rotation.filter(function (row) { return row.player.id !== plan.reserveId; });
-      var first = rotation[gameIndex % Math.min(f === 'softball' ? 3 : 4, rotation.length)];
+      // An explicit Game Day starter always takes the mound first.
+      var first = managed ? chosen : rotation[gameIndex % Math.min(f === 'softball' ? 3 : 4, rotation.length)];
       var relief = rotation.filter(function (row) { return row !== first; });
       pitchers[side] = [first, relief[(gameIndex+1)%relief.length], relief[(gameIndex+2)%relief.length]].filter(Boolean);
       if ((more || less) && plan.unit === 'outs') {
@@ -225,6 +266,10 @@ var SeasonCore = (function () {
             !(plan && plan.direction === 'less' && row.player.id === plan.reserveId);
         });
         var replacement = candidates.length ? candidates[gameIndex % Math.min(2, candidates.length)] : null;
+        if (managed && plan && plan.direction === 'more') {
+          var preferred = candidates.find(function (row) { return row.player.id === plan.reserveId; });
+          if (preferred) replacement = preferred;
+        }
         if (replacement) {
           var ix = order.findIndex(function (row) {
             return row.player.position === replacement.player.position && !(plan &&
@@ -254,7 +299,12 @@ var SeasonCore = (function () {
   // future weeks must supply their own gated transactional advancement action.
   function simulateGame(input){
     if(!input||!ADAPTERS[family(input.sportKey||'')]||!input.home||!input.away||!Array.isArray(input.home.roster)||!Array.isArray(input.away.roster)||!Array.isArray(input.home.starters)||!Array.isArray(input.away.starters)||typeof input.seed!=='string'||!Number.isInteger(input.gameIndex)||input.gameIndex<0)fail('A valid sport, rosters, frozen lineups and game context are required.');
-    return ADAPTERS[family(input.sportKey)](input.home.roster,input.away.roster,input.home.starters,input.away.starters,rng(input.seed),input.gameIndex,input.usageAdjustment||input.home.usageAdjustment||null,input.sportKey,input.awayUsageAdjustment||input.away.usageAdjustment||null);
+    if (input.engineVersion !== undefined && [VERSION, GAME_DAY_VERSION].indexOf(input.engineVersion) < 0) {
+      fail('This simulation engine is unavailable.');
+    }
+    return ADAPTERS[family(input.sportKey)](input.home.roster, input.away.roster, input.home.starters,
+      input.away.starters, rng(input.seed), input.gameIndex, input.usageAdjustment || input.home.usageAdjustment || null,
+      input.sportKey, input.awayUsageAdjustment || input.away.usageAdjustment || null, input.engineVersion === GAME_DAY_VERSION);
   }
   function start(league,seed){
     if(!league||!league.complete||!league.lineup||!league.lineup.confirmed||typeof seed!=='string'||seed.length<8)fail('Complete recruiting and confirm your starting lineup before the season.');
@@ -358,39 +408,72 @@ var SeasonCore = (function () {
         last - first >= 3 || last > 30) fail('Choose a supported season checkpoint.');
     return calendar(1).filter(function (g) { return g.round >= first && g.round <= last; });
   }
+  // The original slot order stays authoritative, including multiple slots
+  // for one position. Later edits of the Week 2 assignment have no effect.
+  function validStarters(league, ids) {
+    var opening = league && league.season && league.season.starters[0];
+    if (!Array.isArray(opening) || !opening.length || !Array.isArray(ids) || ids.length !== opening.length) return false;
+    return opening.every(function (old, i) {
+      var original = league.roster.find(function (p) { return p.id === old; });
+      return original && ids.indexOf(ids[i]) === i && league.roster.some(function (p) {
+        return p.id === ids[i] && p.position === original.position;
+      });
+    });
+  }
+  function segmentLineup(opening, part) {
+    return part.starterIds ? { sportKey: opening.sportKey,
+      starters: [part.starterIds].concat(opening.starters.slice(1)) } : opening;
+  }
   // Each segment contains only the new games, with its own engine/calendar
   // version. Only an authorized mutation can supply a target round. No
   // lookahead or simulation runs when listing fixtures or inspecting results.
-  function playSegment(league, segments, throughRound) {
+  function playSegment(league, segments, throughRound, starterIds) {
     var opening = league.season, decision = opening.decision;
     if (!decision || !decision.confirmed || !decision.usageAdjustment) fail('Confirm your playing-time decision first.');
     var first = (segments.length ? segments[segments.length - 1] : opening).throughRound + 1;
+    var managed = starterIds !== undefined;
+    if (managed && (first < 11 || first !== throughRound || !validStarters(league, starterIds))) {
+      fail('Choose one eligible starter in each Game Day slot.');
+    }
     var previous = segments.reduce(function (n, part) { return n + part.games.filter(studentGame).length; }, 5);
     var teams = seasonTeams(league), adjustment = copy(decision.usageAdjustment);
+    // A new start takes precedence over a Week 3 reserve instruction. The
+    // plan resumes in any game where both players are back in those roles.
+    var applyPlan = !managed || (starterIds.indexOf(adjustment.starterId) >= 0 &&
+      starterIds.indexOf(adjustment.reserveId) < 0);
     function side(index) {
-      return { roster: teams[index].roster, starters: opening.starters[index],
-        usageAdjustment: index === 0 ? adjustment : null };
+      return { roster: teams[index].roster, starters: managed && index === 0 ? starterIds : opening.starters[index],
+        usageAdjustment: index === 0 && applyPlan ? adjustment : null };
     }
+    var engine = managed ? GAME_DAY_VERSION : VERSION;
     var games = fixturesBetween(first, throughRound).map(function (g) {
       var result = simulateGame({ sportKey: league.sportKey, home: side(g.home), away: side(g.away),
-        seed: opening.seed + '|game|' + g.id, gameIndex: previous });
+        seed: opening.seed + '|game|' + g.id, gameIndex: previous, engineVersion: engine });
       if (g.home === 0 || g.away === 0) previous++;
       return [g.round, g.home, g.away, result.homeScore, result.awayScore, result.details,
         encode(league.sportKey, teams[g.home].roster, result.home),
         encode(league.sportKey, teams[g.away].roster, result.away)];
     });
-    return { version: 1, engineVersion: VERSION, fromRound: first, throughRound: throughRound,
+    var part = { version: 1, engineVersion: engine, fromRound: first, throughRound: throughRound,
       usageAdjustment: adjustment, statisticId: decision.statisticId, games: games };
+    if (managed) part.starterIds = starterIds.slice();
+    return part;
   }
   function validateSegments(segments, league) {
     var next = 8;
     if (!Array.isArray(segments) || !segments.length || segments.length > 23) fail('Check the saved season history.');
     var rosters = league && seasonTeams(league).map(function (t) { return t.roster; });
     segments.forEach(function (part) {
-      if (!part || part.version !== 1 || part.engineVersion !== VERSION || part.fromRound !== next ||
+      if (!part || part.version !== 1 || [VERSION, GAME_DAY_VERSION].indexOf(part.engineVersion) < 0 || part.fromRound !== next ||
           !Array.isArray(part.games) || !part.usageAdjustment || typeof part.statisticId !== 'string') {
         fail('This season segment is invalid.');
       }
+      if (part.engineVersion === GAME_DAY_VERSION) {
+        var ids = part.starterIds;
+        if (next < 11 || part.throughRound !== next || !Array.isArray(ids) || !ids.length ||
+            !ids.every(function (id, i) { return typeof id === 'string' && ids.indexOf(id) === i; }) ||
+            league && !validStarters(league, ids)) fail('The saved Game Day lineup is invalid.');
+      } else if (part.starterIds !== undefined) fail('A legacy game cannot change its lineup.');
       var fixtures = fixturesBetween(next, part.throughRound), a = part.usageAdjustment;
       if (fixtures.length !== part.games.length || part.games.some(function (g, i) {
         var f = fixtures[i];
@@ -406,7 +489,7 @@ var SeasonCore = (function () {
               return (opening.starters[0].indexOf(id) !== -1) !== (i === 0) ||
                 !rosters[0].some(function (p) { return p.id === id && p.position === a.position; });
             })) fail('The historical role decision is invalid.');
-        validateScores(opening, part.games, rosters);
+        validateScores(segmentLineup(opening, part), part.games, rosters);
       }
       next = part.throughRound + 1;
     });
@@ -414,10 +497,12 @@ var SeasonCore = (function () {
   // Join recorded vectors without reapplying a later decision.
   function extendedHistory(league, segments) {
     var opening = league.season, sources = seasonTeams(league), fixtures = calendar(1);
-    var recorded = segments.reduce(function (all, part) { return all.concat(part.games); }, opening.games);
-    var games = decodeGames(opening, sources, fixtures, recorded);
+    var games = decodeGames(opening, sources, fixtures, opening.games);
+    segments.forEach(function (part) {
+      games = games.concat(decodeGames(segmentLineup(opening, part), sources, fixtures, part.games));
+    });
     return { sportKey: league.sportKey, throughRound: segments[segments.length - 1].throughRound,
-      teams: teamList(sources), completedGames: recorded.filter(studentGame).length, games: games,
+      teams: teamList(sources), completedGames: games.filter(function (g) { return g.homeId === 'student' || g.awayId === 'student'; }).length, games: games,
       schedule: fixtureList(sources, fixtures, games), players: [] };
   }
   function usageHistory(view, segment) {
@@ -440,6 +525,6 @@ var SeasonCore = (function () {
       }) };
   }
   return {start:start,project:project,applyDecision:applyDecision,validate:validate,summary:summary,analysis:analysis,comparison:comparison,statistics:statistics,version:VERSION,simulateGame:simulateGame,
-    calendar:calendar,playSegment:playSegment,validateSegments:validateSegments,extendedHistory:extendedHistory,usageHistory:usageHistory};
+    calendar:calendar,playSegment:playSegment,validStarters:validStarters,validateSegments:validateSegments,extendedHistory:extendedHistory,usageHistory:usageHistory};
 }());
 if(typeof module!=='undefined'&&module.exports)module.exports=SeasonCore;
