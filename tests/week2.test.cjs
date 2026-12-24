@@ -26,11 +26,29 @@ function choicesFor(league) {
 }
 function rejects(fn) { assert.throws(fn,e=>e.code==='VALIDATION'); }
 
-test('existing v1 players retain byte-identical identity, totals, reports and portraits for every sport', () => {
+test('existing v1 players retain byte-identical identity, totals, reports and all assigned portraits for every sport', () => {
+  // Baseline for this seed before the approved pools expanded. Other soccer
+  // candidates, baseball and softball had explicit nulls in these saves.
+  const soccerPortraits = {
+    'r-1':'ws28', 'r-2':'ws20', 'r-3':'ws26', 'r-4':'ws05', 'r-5':'ws15', 'r-6':'ws39',
+    'r-7':'ws24', 'r-8':'ws08', 'r-9':'ws19', 'r-10':'ws32', 'r-11':'ws09', 'r-12':'ws16',
+    'r-13':'ws06', 'r-14':'ws07', 'r-15':'ws30', 'r-16':'ws04', 'r-17':'ws11', 'r-18':'ws17',
+    'c-1':'ws29', 'c-2':'ws02', 'c-3':'ws10', 'c-4':'ws13', 'c-6':'ws03', 'c-7':'ws12', 'c-8':'ws27', 'c-10':'ws14'
+  };
   const hashes = ['dfe94dcce0caa66f874d61da71f076ed4544c205f324de49c03033f72256b6bb','56d26ceca3eec3d9c574f399a060c480ace87db5e5de81b54a960a9734f48e01','3ed697cd0e182117cce481bb6fbc39ea5a054b3ff07e32b0986961740849b681','8ff5d2e9e5dc092a864ee666da9b5306ff907efde1a7d784db0d98c2bc7e339f','bf7c25f1a1d36e4295bdf7627ece2aae57a54b224729ec4436ba91c6b7e1a215','1b4e7b5f4218e9aeae11409e5d915ee048a02db749165b434441392bad7e480b','1c84d864a6ce2029175f412ea1f31e10ad656b2291c6f92756a645e691c76f66','4f508dee80575e23755ecf4fc04b7bb90152b2a40e870941cf09e0d557410664','70c6cb01e33d444d842b8f8282a86bfcbd2eaf7271c96d48e5af77df68c43b9b'];
   sports.forEach((sport,i)=>{
     const f=fixture(sport,'legacy-compatible-seed-0001');f.state.generatorVersion=1;delete f.state.recruitingEvents;delete f.state.recruitingHistoryComplete;
-    const p=f.project(f.state), players=p.roster.concat(p.candidates,...p.opponents.map(t=>t.roster));
+    if (['womens-soccer','baseball','softball'].includes(sport)) {
+      const assigned = sport === 'womens-soccer' ? soccerPortraits : {};
+      for (const id of Object.keys(f.state.portraitAssignments)) f.state.portraitAssignments[id] = assigned[id] ?? null;
+    }
+    const saved = clone(f.state), p = f.project(f.state);
+    assert.deepEqual(f.state, saved, 'Reading an old save must not persist cosmetic assignments');
+    // Verify every fill, then undo only the new fills for the original full-record checksum.
+    const players = p.roster.concat(p.candidates).map(player => {
+      assert.ok(player.portraitId);
+      return saved.portraitAssignments[player.id] === null ? { ...player, portraitId: null } : player;
+    }).concat(...p.opponents.map(t => t.roster));
     assert.equal(crypto.createHash('sha256').update(JSON.stringify(players)).digest('hex'),hashes[i]);
     assert.ok(p.recruitingHistory.every(e=>!e.interviewHistoryAvailable && e.signedAt===null));
   });

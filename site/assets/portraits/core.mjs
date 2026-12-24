@@ -1,3 +1,5 @@
+import { paintUniform } from './uniforms.mjs?v=20261224-portraits';
+
 let font;
 const requests=new WeakMap();
 const rgb=s=>s.slice(1).match(/../g).map(v=>parseInt(v,16));
@@ -45,11 +47,14 @@ function poolFor(sport){
   return pools[sport];
 }
 // This is a reproducible shuffle for fictional artwork, independent of simulation RNG.
-function allocatePortraits(sport, seed, ids, saved={}){
+function allocatePortraits(sport, seed, ids, saved={}, keeperIds=[]){
   const pool=poolFor(sport), result=Object.create(null), used=new Set();
   if(typeof seed!=='string'||!seed.length||!Array.isArray(ids))throw new TypeError('Supply a nonempty cosmetic seed and player ID array');
+  const keepers=new Set(keeperIds), visible=new Set(ids);
+  const needsKeeper=key=>sport==='womens-soccer'&&keepers.has(key);
   for(const [key,val] of Object.entries(saved)){
     if(val!==null&&(!pool.includes(val)||used.has(val))) throw new Error('Invalid or repeated saved portrait');
+    if(val!==null&&visible.has(key)&&catalog[sport][val].keeper!==needsKeeper(key))throw new Error('Invalid goalkeeper portrait');
     result[key]=val;
     if(val!==null)used.add(val);
   }
@@ -61,9 +66,10 @@ function allocatePortraits(sport, seed, ids, saved={}){
     const j=Math.floor((h/4294967296)*(i+1));
     [free[i],free[j]]=[free[j],free[i]];
   }
-  for(const key of [...new Set(ids)].sort()){
+  const field=free.filter(id=>!catalog[sport][id].keeper), goal=free.filter(id=>catalog[sport][id].keeper);
+  for(const key of [...visible].sort()){
     if(typeof key!=='string'||!key.length)throw new TypeError('Expected fictional player ID strings');
-    if(!Object.hasOwn(result,key))result[key]=free.pop()??null;
+    if(result[key]==null)result[key]=(needsKeeper(key)?goal:field).pop()??null;
   }
   return result;
 }
@@ -94,6 +100,19 @@ async function renderPortrait(canvas,{sport,portraitId,team,number}){
   g.clearRect(0,0,300,rec.h);g.drawImage(photo,0,0);
   const frame=g.getImageData(0,0,300,rec.h),d=frame.data;
   const [r,v,b]=rgb(kit.primary),dark=.299*r+.587*v+.114*b<150;
+  if(rec.fit){
+    paintUniform(g,sport,rec,kit,String(number),!dark);
+    const uniform=g.getImageData(0,0,300,rec.h).data;
+    // Only the fitted cloth carries a tone. Preserve the original face, hair,
+    // arms, background and alpha even when printing across the sleeve edges.
+    for(let k=0;k<d.length;k+=4){
+      if(!m[k])continue;
+      const shade=m[k]/168;
+      for(let j=0;j<3;j++)d[k+j]+=shade*uniform[k+j];
+    }
+    g.putImageData(frame,0,0);
+    return 'photo';
+  }
   const main=rec.keeper?rgb(kit.keeper||(dark?'#0ebda9':'#ffb735')):[r,v,b];
   const edge=rec.keeper?(dark?kit.primary:kit.secondary):kit.secondary;
   const trim=rgb(edge);

@@ -232,22 +232,22 @@ test('shortlists are boolean assignments so repeated clicks do not toggle twice 
   assert.equal(f.project(state).budget, f.project(f.state).budget);
 });
 
-test('approved portraits are unique, permanent, prioritized for visible players and keeper safe', () => {
+test('approved portraits cover every returning player and recruit, stay unique and respect goalkeeper eligibility', () => {
   const catalog = JSON.parse(fs.readFileSync(path.join(__dirname, '../site/assets/portraits/catalog.mjs'), 'utf8').replace(/^export default /, '').replace(/;\s*$/, ''));
   for (const sport of variants) {
-    const f = fixture(sport), league = f.project(f.state), pool = Object.keys(catalog[sport] || {});
+    const f = fixture(sport), league = f.project(f.state), pool = Object.keys(catalog[sport]);
     const visible = league.roster.concat(league.candidates), assigned = Object.values(f.state.portraitAssignments).filter(id => id !== null);
+    assert.equal(assigned.length, visible.length, sport);
     assert.equal(new Set(assigned).size, assigned.length);
     assert.ok(assigned.every(id => pool.includes(id)));
     assert.ok(league.opponents.every(o => o.roster.every(p => p.portraitId === null)));
-    if (sport === 'baseball' || sport === 'softball') assert.ok(visible.every(p => p.portraitId === null));
-    else if (sport !== 'womens-soccer') assert.equal(assigned.length, Math.min(pool.length, visible.length));
-    else {
-      const keepers = visible.filter(p => p.position === 'GK');
-      assert.deepEqual(keepers.slice(0, 2).map(p => p.portraitId), ['ws28', 'ws29']);
-      assert.ok(keepers.slice(2).every(p => p.portraitId === null));
-      assert.ok(visible.filter(p => p.position !== 'GK').every(p => p.portraitId !== 'ws28' && p.portraitId !== 'ws29'));
+    for (const player of visible) {
+      const entry = catalog[sport][player.portraitId];
+      assert.ok(entry, sport + ' ' + player.id);
+      assert.equal(entry.keeper, sport === 'womens-soccer' && player.position === 'GK');
     }
+    const reloaded = f.project(clone(f.state));
+    assert.deepEqual(reloaded.roster.concat(reloaded.candidates), visible);
   }
 });
 

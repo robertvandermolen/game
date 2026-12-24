@@ -1,4 +1,4 @@
-import { createApi, ApiError, validatePoll } from "./api.js?v=20261224-poll";
+import { createApi, ApiError, validatePoll } from "./api.js?v=20261224-portraits";
 
 export const ADMIN_URL = "https://robertvandermolen.github.io/game/admin/";
 export const ADMIN_TIME_ZONE = "America/Indiana/Indianapolis";

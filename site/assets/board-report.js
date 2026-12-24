@@ -4,7 +4,7 @@ import { targetFrequency } from "./season.js?v=20261223-aspn-final";
 import { meeting1, reportSelection, selectedEvidence, validTarget } from "./board-data.js?v=20261223-board";
 
 const loadPDF = () => import("./board-pdf.js?v=20261223-slides");
-const loadSlides = () => import("./board-slides.js?v=20261223-slides");
+const loadSlides = () => import("./board-slides.js?v=20261224-portraits");
 const paths = {
   report: "M5 3h10l4 4v14H5z M14 3v5h5 M9 17v-3m3 3V9m3 8v-5",
   download: "M12 3v12m-5-5 5 5 5-5 M4 15v5h16v-5",
@@ -389,7 +389,10 @@ export function bindBoardReport(root, meeting, view, render, save, roster = []) 
         help.textContent = "Preparing your editable PowerPoint…";
         const { downloadSlides } = await loadSlides();
         if (isCurrent()) {
-          const portraits = roster.map(({ id, name, portraitId, number }) => ({ id, name, portraitId, number }));
+          const portraits = roster.map(({ id, name, portraitId, number, team }) => ({
+            id, name, portraitId, number,
+            ...(team?.name === report.evidence.team.name ? { nickname: team.nickname } : {})
+          }));
           await downloadSlides({ ...report, selection }, isCurrent, portraits);
         }
         return;

@@ -1,7 +1,8 @@
 {
-  "sha256": "5c420d490f069f31fa80da5af42e4841900c0261c13687e4ccaa37f2a55777a4",
-  "files": 499,
-  "photos": 247,
-  "masks": 247,
-  "bytes": 22064478
+  "sha256": "0ecc382fba71892a582ced5ce760ae5b6e39e139c6d1b3825d8ca6ab407b3845",
+  "files": 684,
+  "photos": 339,
+  "masks": 339,
+  "bytes": 31179628,
+  "originalCatalogAndLayersSha256": "1e4eb21276c2b91beb0bc7a8fd6334724f40e0f9ce56c3629477645ecbe0bb5f"
 }

@@ -4,7 +4,7 @@ import PptxGenJS from "./vendor/pptxgen.bundle.js?v=4.0.1";
 import { finishSlides } from "./board-slide-package.js?v=20261223-slides";
 import { meeting1, selectedEvidence } from "./board-data.js?v=20261223-board";
 import { teamArt } from "./board-pdf.js?v=20261223-slides";
-import { renderPortrait } from "./portraits/index.mjs";
+import { renderPortrait } from "./portraits/index.mjs?v=20261224-portraits";
 import { targetFrequency } from "./season.js?v=20261223-aspn-final";
 
 const FONT = "Arial", INK = "14283F", MUTED = "465E73", PAPER = "FFFFFF", PALE = "EDF3F8";
@@ -328,7 +328,7 @@ export async function slideArtwork(report, roster) {
     }
     const canvas = document.createElement("canvas");
     const args = { sport:sportKey, portraitId:match.portraitId ?? null, number:match.number,
-      team:{ name:team.name, primary:team.primaryColor, secondary:team.secondaryColor } };
+      team:{ name:match.nickname || team.name, primary:team.primaryColor, secondary:team.secondaryColor } };
     await renderPortrait(canvas,args).catch(() => renderPortrait(canvas,{ ...args, portraitId:null }));
     portraits.set(player.id,{ data:canvas.toDataURL("image/png"), width:canvas.width, height:canvas.height,
       number:match.number });

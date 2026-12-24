@@ -105,14 +105,23 @@ are described separately in [the recruiting upgrade](recruiting-upgrade.md).
 
 ## Portraits and sport statistics
 
-The approved portrait ID pools are copied exactly from the v3 runtime catalog.
-Assign the active roster first, then all 15 candidates, then persist `null` for
-opponents. Faces never repeat within a league; overflow stays on jersey fallback.
-Women's soccer allocates `ws28` and `ws29` to its first two visible goalkeepers,
-keeps additional goalkeepers on fallback, and excludes both IDs from field
-players. Both keeper portraits are assigned at creation, so no unused keeper
-reservation remains in these defaults. Baseball and softball use `null` for all
-players pending photo approval. No review-only portraits enter the app.
+The backend pools match the 339 approved entries in the runtime catalog.
+The initial roster and all 15 original candidates get distinct photos, even
+after recruiting closes. The original candidate ID keeps the same face through
+signing. Opponent rosters retain `null` and use the jersey fallback.
+
+Women's soccer has 46 portraits. Only goalkeepers use `ws28`, `ws29` and
+`ws40`–`ws44`. The remaining 39 are field players. Softball has 32 Varsity
+portraits. Baseball's 40 Pinstripe portraits have independent `ba` IDs and
+fitted layers, separate from men's soccer. The renderer loads visible players'
+photo and mask pairs on demand and applies the fictional nickname, team
+colors and uniform number. Photographs are courtesy of SMWC Athletics.
+
+Existing saves reserve each assigned face before any empty slot is filled.
+The private seed drives a separate cosmetic shuffle, independent of gameplay
+and of which candidates were signed. Reading an old save fills its explicit
+null slots on a copy. A subsequent game save persists the completed map.
+Instructor inspection never writes a migration.
 
 Column definitions live next to sport configuration and are projected as
 `config.rosterColumns` and `config.statColumns` (`key`, `label`, optional

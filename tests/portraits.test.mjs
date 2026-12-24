@@ -8,7 +8,8 @@ import { pools, allocatePortraits } from "../site/assets/portraits/index.mjs";
 
 const base = new URL("../site/assets/portraits/", import.meta.url);
 const team = { name: "Mustangs", primary: "#183D82", secondary: "#78C5FC" };
-const expectedCounts = { "mens-basketball": 28, "womens-basketball": 28, "mens-soccer": 40, "womens-soccer": 26, "mens-volleyball": 28, "womens-volleyball": 31, football: 66 };
+const expectedCounts = { "mens-basketball": 28, "womens-basketball": 28, "mens-soccer": 40, "womens-soccer": 46, "mens-volleyball": 28, "womens-volleyball": 31, football: 66, softball: 32, baseball: 40 };
+const keeperPortraits = ["ws28", "ws29", "ws40", "ws41", "ws42", "ws43", "ws44"];
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 async function filesAt(folder, prefix = "") {
@@ -21,28 +22,52 @@ async function filesAt(folder, prefix = "") {
   return files.sort();
 }
 
-test("publication contains exactly the byte-identical approved runtime, 247 matched lossless mask/photo pairs, local font and OFL", async () => {
+test("publication matches the 339 approved mask/photo pairs, preserves all original entries, local font and OFL", async () => {
   const files = await filesAt(base);
-  assert.equal(files.length, 499);
-  assert.deepEqual((await readdir(base)).sort(), ["OFL.txt", "catalog.mjs", "core.mjs", "index.mjs", "masks", "photos", "sport.ttf"]);
+  const fixture = JSON.parse(await readFile(new URL("./fixtures/portrait-runtime.json", import.meta.url), "utf8"));
+  assert.equal(files.length, 684);
+  assert.equal(fixture.files, files.length);
+  assert.deepEqual((await readdir(base)).sort(), ["OFL.txt", "catalog.mjs", "core.mjs", "index.mjs", "masks", "photos", "sport.ttf", "uniforms.mjs"]);
+  const { baseball, softball, ...original } = catalog;
+  original["womens-soccer"] = Object.fromEntries(Object.entries(original["womens-soccer"]).filter(([id]) => id < "ws40"));
+  const originalAssets = new Set(Object.values(original).flatMap(rows => Object.values(rows).map(row => row.asset + ".png")));
+  assert.equal(originalAssets.size, 247);
+  const originalDigest = createHash("sha256").update(JSON.stringify(original));
   const digest = createHash("sha256");
+  let size = 0;
   for (const key of files) {
     const bytes = await readFile(new URL(key, base));
+    size += bytes.length;
     digest.update(key + "\0").update(bytes);
+    if (originalAssets.has(key.split("/")[1])) originalDigest.update(key + "\0").update(bytes);
   }
-  const fixture = JSON.parse(await readFile(new URL("./fixtures/portrait-runtime.json", import.meta.url), "utf8"));
+  assert.equal(originalDigest.digest("hex"), fixture.originalCatalogAndLayersSha256);
   assert.equal(digest.digest("hex"), fixture.sha256);
-  assert.equal(fixture.bytes, 22064478);
+  assert.equal(fixture.bytes, size);
+  assert.equal(fixture.photos, 339);
+  assert.equal(fixture.masks, 339);
+  assert.deepEqual(Object.keys(baseball).map(id => id.replace(/^ba/, "ms")), Object.keys(original["mens-soccer"]));
+  assert.ok(["sb51", "sb52", "sb53"].every(id => Object.hasOwn(softball, id)));
   assert.deepEqual(Object.fromEntries(Object.entries(pools).map(([sport, ids]) => [sport, ids.length])), expectedCounts);
   const assets = new Set();
   for (const [sport, rows] of Object.entries(catalog)) for (const [id, record] of Object.entries(rows)) {
     assert.ok(pools[sport].includes(id));
+    assert.equal(id, record.asset);
     assert.equal(assets.has(record.asset), false);
     assets.add(record.asset);
-    assert.equal(record.box.length, 2);
-    for (const box of record.box) {
-      for (const key of ["x", "y", "h", "w"]) assert.ok(Number.isFinite(box[key]) && box[key] > 0);
-      assert.ok(box.stroke === undefined || box.stroke === false || Number.isFinite(box.stroke) && box.stroke >= 0);
+    if (sport === "baseball" || sport === "softball") {
+      assert.equal(record.fit.length, sport === "baseball" ? 16 : 20);
+      assert.ok(record.fit.every(Number.isFinite));
+      for (const key of ["collar", "edgeL", "edgeR"]) {
+        assert.match(record[key], /^M/);
+        assert.doesNotMatch(record[key], /NaN|undefined|Infinity/);
+      }
+    } else {
+      assert.equal(record.box.length, 2);
+      for (const box of record.box) {
+        for (const key of ["x", "y", "h", "w"]) assert.ok(Number.isFinite(box[key]) && box[key] > 0);
+        assert.ok(box.stroke === undefined || box.stroke === false || Number.isFinite(box.stroke) && box.stroke >= 0);
+      }
     }
     for (const directory of ["photos", "masks"]) {
       const image = await readFile(new URL(`${directory}/${record.asset}.png`, base));
@@ -53,29 +78,35 @@ test("publication contains exactly the byte-identical approved runtime, 247 matc
       assert.equal(image[25], 6, "lossless RGBA PNG");
     }
   }
-  assert.equal(assets.size, 247);
-  assert.deepEqual(Object.entries(catalog["womens-soccer"]).filter(([, row]) => row.keeper).map(([id]) => id), ["ws28", "ws29"]);
+  assert.equal(assets.size, 339);
+  assert.deepEqual(Object.entries(catalog["womens-soccer"]).filter(([, row]) => row.keeper).map(([id]) => id), keeperPortraits);
   assert.match(await readFile(new URL("OFL.txt", base), "utf8"), /SIL OPEN FONT LICENSE/);
   for (const forbidden of ["review-only", "sources", "references", "preview.html", "qa/", ".zip"]) assert.equal(files.some(file => file.includes(forbidden)), false);
 });
 
-test("all approved pools allocate reproducibly, preserve saved nulls, and do not recycle a face", () => {
+test("all approved pools allocate reproducibly, retain saved faces, and reserve goalkeeper portraits", () => {
   for (const [sport, pool] of Object.entries(pools)) {
     const ids = Array.from({ length: pool.length + 2 }, (_, i) => `fictional-${i}`);
-    const a = allocatePortraits(sport, "private-cosmetic-fixture", ids);
-    assert.deepEqual(a, allocatePortraits(sport, "private-cosmetic-fixture", [...ids].reverse()));
-    assert.deepEqual(a, allocatePortraits(sport, "other-seed", ids, a));
+    const keepers = sport === "womens-soccer" ? ids.slice(0, keeperPortraits.length) : [];
+    const a = allocatePortraits(sport, "private-cosmetic-fixture", ids, {}, keepers);
+    assert.deepEqual(a, allocatePortraits(sport, "private-cosmetic-fixture", [...ids].reverse(), {}, keepers));
+    assert.deepEqual(a, allocatePortraits(sport, "other-seed", ids, a, keepers));
+    for (const id of ids) assert.equal(keeperPortraits.includes(a[id]), keepers.includes(id));
     const assigned = Object.values(a).filter(id => id !== null);
     assert.equal(new Set(assigned).size, pool.length);
     assert.equal(Object.values(a).filter(id => id === null).length, 2);
-    const extended = allocatePortraits(sport, "other-seed", [...ids, "new-player"], a);
+    const extended = allocatePortraits(sport, "other-seed", [...ids, "new-player"], a, keepers);
     for (const id of ids) assert.equal(extended[id], a[id]);
     assert.equal(extended["new-player"], null);
     assert.throws(() => allocatePortraits(sport, "fixture", ids, { a: pool[0], b: pool[0] }), /repeated/);
   }
-  const a = allocatePortraits("womens-soccer", "fixture", ["field-player"], { "reserved-keeper-one": "ws28", "reserved-keeper-two": "ws29" });
-  assert.ok(!["ws28", "ws29"].includes(a["field-player"]));
-  assert.throws(() => allocatePortraits("baseball", "fixture", ["p1"]), /Unknown/);
+  const saved = { first: "ws28", second: "ws29", third: null, field: null };
+  const a = allocatePortraits("womens-soccer", "fixture", ["third", "field"], saved, ["first", "second", "third"]);
+  assert.equal(a.first, "ws28");
+  assert.equal(a.second, "ws29");
+  assert.ok(keeperPortraits.slice(2).includes(a.third));
+  assert.ok(a.field && !keeperPortraits.includes(a.field));
+  assert.throws(() => allocatePortraits("unknown", "fixture", ["p1"]), /Unknown/);
 });
 
 class FakeContext {
@@ -83,10 +114,19 @@ class FakeContext {
   drawImage(image) { this.calls.push(["drawImage", image]); this.frame = image.pixels || image.getContext?.("2d").frame || null; }
   getImageData(_x, _y, width, height) { const data = new Uint8ClampedArray(width * height * 4); if (this.frame) data.set(this.frame.subarray(0, data.length)); return { data }; }
   putImageData(frame) { this.frame = new Uint8ClampedArray(frame.data); }
-  measureText(text) { return { width: text.length * 50, actualBoundingBoxAscent: 75 }; }
+  measureText(text) { return { width: text.length * 50, actualBoundingBoxAscent: 75, actualBoundingBoxLeft: 0, actualBoundingBoxRight: text.length * 50 }; }
   strokeText(text) { this.calls.push(["strokeText", text]); }
   fillText(text) { this.calls.push(["fillText", text]); }
-  save() {} restore() {} translate() {} scale() {} clearRect() {} fillRect() {} beginPath() {} lineTo() {} closePath() {} fill() {} stroke() {}
+  fillRect() {
+    // Each uniform starts by replacing the entire reusable work surface.
+    this.calls.length = 0;
+    this.frame = Uint8ClampedArray.from([...this.fillStyle.slice(1).match(/../g).map(hex => parseInt(hex, 16)), 255]);
+  }
+  stroke() { this.calls.push(["stroke", this.strokeStyle, this.lineWidth]); }
+  arc(x, y, radius) { this.calls.push(["arc", radius]); }
+  save() {} restore() {} translate() {} scale() {} clearRect() {} beginPath() {} lineTo() {} closePath() {}
+  fill(path, rule) { this.calls.push(["fill", rule]); }
+  rotate() {} clip() {} setLineDash() {}
 }
 class FakeCanvas {
   constructor() { this.width = 300; this.height = 375; this.dataset = {}; this.attributes = {}; this.isConnected = true; this.context = new FakeContext(this); this.box = { width: 100, height: 125, top: 0, right: 100, bottom: 125, left: 0 }; }
@@ -96,24 +136,24 @@ class FakeCanvas {
 }
 
 function installDOM({ fail = false, pending = null } = {}) {
-  const originals = { Image: globalThis.Image, FontFace: globalThis.FontFace, document: globalThis.document };
+  const originals = { Image: globalThis.Image, FontFace: globalThis.FontFace, document: globalThis.document, Path2D: globalThis.Path2D };
   const requests = [];
   globalThis.Image = class {
     set src(url) { this.url = String(url); requests.push(String(url)); }
     async decode() {
       if (pending) await pending;
       if (fail) throw Error("missing local photo");
-      this.pixels = new Uint8ClampedArray(300 * 453 * 4);
       // Recolor one fabric pixel while preserving the next pixel's face/arm data.
-      this.pixels.set(this.url.includes("/masks/") ? [168, 0, 0, 255, 0, 0, 0, 255] : [0, 0, 0, 255, 56, 78, 90, 255]);
+      this.pixels = new Uint8ClampedArray(this.url.includes("/masks/") ? [168, 0, 0, 255, 0, 0, 0, 255] : [0, 0, 0, 255, 56, 78, 90, 255]);
     }
   };
   globalThis.FontFace = class { async load() { return this; } };
-  globalThis.document = { fonts: { add() {} } };
+  globalThis.Path2D = class {};
+  globalThis.document = { fonts: { add() {} }, createElement: () => new FakeCanvas() };
   return { requests, restore() { Object.assign(globalThis, originals); } };
 }
 
-test("runtime renders all 247 catalog records under /game/, preserves unmasked pixels and fits long names with leading zeros", async () => {
+test("runtime renders all 339 catalog records under /game/, preserves unmasked pixels and fits long names with leading zeros", async () => {
   const dom = installDOM();
   try {
     const kit = createKit(catalog, "https://robertvandermolen.github.io/game/assets/portraits/index.mjs");
@@ -124,7 +164,8 @@ test("runtime renders all 247 catalog records under /game/, preserves unmasked p
       assert.equal(canvas.height, catalog[sport][portraitId].h);
       assert.deepEqual([...canvas.context.frame.subarray(4, 8)], [56, 78, 90, 255], "unmasked faces/arms/shoulders remain untouched");
     }
-    assert.equal(dom.requests.length, 494);
+    assert.equal(dom.requests.length, 678);
+    assert.equal(new Set(dom.requests).size, 678);
     assert.ok(dom.requests.every(url => url.startsWith("https://robertvandermolen.github.io/game/assets/portraits/")));
     assert.ok(canvas.context.calls.some(([kind, text]) => kind === "fillText" && text === "02"));
     assert.ok(canvas.context.calls.some(([kind, text]) => kind === "fillText" && text === "A VERY LONG FICTIONAL"));
@@ -135,14 +176,51 @@ test("runtime renders all 247 catalog records under /game/, preserves unmasked p
   } finally { dom.restore(); }
 });
 
-test("missing photo and unsupported sports use the jersey fallback; invalid IDs and colors are rejected", async () => {
+test("Varsity and Pinstripe apply the player's colors, lettering, 10px stripe and 7.2px buttons in order", async () => {
+  const dom = installDOM();
+  try {
+    const kit = createKit(catalog, base);
+    for (const [sport, portraitId] of [["softball", "sb53"], ["baseball", "ba27"]]) {
+      for (const [primary, secondary, number] of [["#69378F", "#EFBB23", "7"], ["#eeeeee", "#224477", "02"]]) {
+        const canvas = new FakeCanvas();
+        const name = "Emerald Lightning Thunderbolts";
+        assert.equal(await kit.renderPortrait(canvas, { sport, portraitId, number, team: { name, primary, secondary } }), "photo");
+        assert.deepEqual([...canvas.context.frame.slice(0, 3)], primary.slice(1).match(/../g).map(v => parseInt(v, 16)));
+        const work = canvas.context.calls.at(-1)[1].context;
+        const stripe = work.calls.findLastIndex(([op, color, width]) => op === "stroke" && color === secondary && width === 10);
+        const letters = work.calls.findLastIndex(([op, value]) => sport === "softball" ? op === "fill" && value === "evenodd" : op === "fillText");
+        const buttons = work.calls.findLastIndex(([op, radius]) => op === "arc" && radius === 3.6);
+        assert.ok(letters >= 0 && letters < stripe && stripe < buttons);
+        assert.equal(work.calls.some(([op, , width]) => op === "stroke" && width === 1.1), sport === "baseball");
+        if (sport === "baseball") {
+          const text = work.calls.filter(([op]) => op === "fillText").map(([, value]) => value).join("");
+          assert.equal(text, name.toUpperCase().replaceAll(" ", "") + number);
+        }
+      }
+    }
+  } finally { dom.restore(); }
+});
+
+test("all seven women's soccer keeper kits contrast with light and dark field uniforms", async () => {
+  const dom = installDOM();
+  try {
+    const kit = createKit(catalog, base);
+    for (const portraitId of keeperPortraits) for (const [primary, expected] of [["#101010", [14, 189, 169]], ["#ffffff", [255, 183, 53]]]) {
+      const canvas = new FakeCanvas();
+      await kit.renderPortrait(canvas, { sport: "womens-soccer", portraitId, number: 1, team: { ...team, primary } });
+      assert.deepEqual([...canvas.context.frame.slice(0, 3)], expected);
+    }
+  } finally { dom.restore(); }
+});
+
+test("missing photos and opponents use the jersey fallback, invalid IDs and colors are rejected", async () => {
   const dom = installDOM({ fail: true });
   try {
     const kit = createKit(catalog, "https://robertvandermolen.github.io/game/assets/portraits/index.mjs");
     const canvas = new FakeCanvas();
     assert.equal(await kit.renderPortrait(canvas, { sport: "football", portraitId: "fb00", team, number: "00" }), "jersey");
     const before = dom.requests.length;
-    for (const sport of ["baseball", "softball"]) assert.equal(await kit.renderPortrait(canvas, { sport, portraitId: null, team, number: "02" }), "jersey");
+    for (const sport of Object.keys(pools)) assert.equal(await kit.renderPortrait(canvas, { sport, portraitId: null, team, number: "02" }), "jersey");
     assert.equal(dom.requests.length, before);
     assert.equal(canvas.height, 375);
     await assert.rejects(kit.renderPortrait(canvas, { sport: "football", portraitId: "wb00", team, number: 1 }), /does not belong/);
@@ -169,7 +247,7 @@ test("a superseded runtime decode cannot repaint a canvas after its newer fallba
 let wrapperImport = 0;
 async function wrapper(renderer) {
   globalThis.__testPortraitRenderer = renderer;
-  const source = (await readFile(new URL("../site/assets/player-portraits.js", import.meta.url), "utf8")).replace('import { renderPortrait } from "./portraits/index.mjs";', "const renderPortrait = globalThis.__testPortraitRenderer;");
+  const source = (await readFile(new URL("../site/assets/player-portraits.js", import.meta.url), "utf8")).replace(/import \{ renderPortrait \} from "\.\/portraits\/index\.mjs(?:\?[^"]+)?";/, "const renderPortrait = globalThis.__testPortraitRenderer;");
   return import(`data:text/javascript;base64,${Buffer.from(source + `\n// ${++wrapperImport}`).toString("base64")}`);
 }
 function fakeView(canvases, intersection = true) {
@@ -185,13 +263,13 @@ function fakeView(canvases, intersection = true) {
   return { root, get io() { return io; }, listeners };
 }
 
-test("the app maps saved keys explicitly and exposes all seven approved variants with baseball/softball fallback", async () => {
+test("the app maps saved keys explicitly and exposes all nine approved variants", async () => {
   const { portraitSportFor } = await wrapper(async () => "photo");
   assert.equal(portraitSportFor("basketball"), "womens-basketball");
   assert.equal(portraitSportFor("soccer"), "womens-soccer");
   assert.equal(portraitSportFor("volleyball"), "womens-volleyball");
   for (const sport of Object.keys(pools)) assert.equal(portraitSportFor(sport), sport);
-  for (const sport of ["baseball", "softball", "toString", "unknown"]) assert.equal(portraitSportFor(sport), null);
+  for (const sport of ["toString", "unknown"]) assert.equal(portraitSportFor(sport), null);
 });
 
 test("only intersecting portraits decode, labels use fictional names, and a visible portrait renders once", async () => {

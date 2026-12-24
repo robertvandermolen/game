@@ -1,6 +1,6 @@
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo } from "./branding.js?v=20261221-week2";
-import { createPortraitObserver } from "./player-portraits.js?v=20261221-week2";
+import { createPortraitObserver } from "./player-portraits.js?v=20261224-portraits";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 
 import { statHelp } from "./stat-help.js?v=20261223-week3";
@@ -10,7 +10,7 @@ import { currentLeague, renderSeasonHome, renderSeasonAnalysis, renderSeasonResu
 import { bindSportsCentral } from "./broadcast.js?v=20261223-aspn-final";
 import { renderPressRow, bindPressRow } from "./press-row.js?v=20261224-poll";
 
-import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261223-slides";
+import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261224-portraits";
 import { workingButton, workingNotice } from "./working.js?v=20261223-progress";
 
 // New mutations get a visible default. Long forms also mark the active button.

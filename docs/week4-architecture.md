@@ -58,8 +58,9 @@ editions for a Week 4 or earlier reset while preserving all prior weeks.
 - board-slides.js creates a four-slide PowerPoint once all three sections
   have evidence. The selected draft or confirmation supplies the facts.
   A matching roster ID and fictional name allow the game to reuse the
-  assigned portrait and jersey. Baseball and softball use the existing
-  jersey artwork. An unsigned recruiting alternative appears in the text
+  assigned portrait and jersey in every sport. The archived palette and
+  matching team's nickname supply the uniform colors and lettering.
+  An unsigned recruiting alternative appears in the text
   comparison only. No recruiting history needs to be reopened.
 - board-slide-package.js groups pictures and text into editable player
   cards and formats the embedded chart workbooks. The game loads the

@@ -4,7 +4,60 @@ var LeagueCore = (function () {
 
   var ALIASES = { basketball: 'womens-basketball', soccer: 'womens-soccer', volleyball: 'womens-volleyball' };
   var CONFIGS = {};
-  var PORTRAIT_POOLS = {"mens-basketball":["mb00","mb01","mb02","mb03","mb04","mb05","mb06","mb07","mb08","mb09","mb10","mb11","mb12","mb13","mb14","mb15","mb16","mb17","mb18","mb19","mb20","mb21","mb22","mb23","mb24","mb25","mb26","mb27"],"womens-basketball":["wb00","wb01","wb02","wb03","wb04","wb07","wb08","wb09","wb10","wb11","wb12","wb13","wb17","wb18","wb21","wb22","wb23","wb26","wb27","wb28","wb34","wb37","wb38","wb39","wb40","wb42","wb43","wb44"],"mens-soccer":["ms02","ms03","ms04","ms05","ms06","ms07","ms08","ms09","ms10","ms11","ms13","ms14","ms15","ms16","ms17","ms19","ms20","ms21","ms22","ms23","ms24","ms26","ms27","ms28","ms30","ms31","ms33","ms34","ms35","ms36","ms37","ms38","ms39","ms46","ms47","ms48","ms50","ms51","ms52","ms53"],"womens-soccer":["ws02","ws03","ws04","ws05","ws06","ws07","ws08","ws09","ws10","ws11","ws12","ws13","ws14","ws15","ws16","ws17","ws19","ws20","ws24","ws26","ws27","ws28","ws29","ws30","ws32","ws39"],"mens-volleyball":["mv00","mv01","mv02","mv04","mv05","mv06","mv07","mv08","mv09","mv12","mv14","mv15","mv16","mv17","mv18","mv19","mv20","mv21","mv22","mv23","mv24","mv25","mv40","mv42","mv43","mv44","mv48","mv49"],"womens-volleyball":["wv00","wv01","wv02","wv03","wv04","wv05","wv06","wv07","wv08","wv09","wv10","wv11","wv12","wv13","wv14","wv15","wv16","wv17","wv18","wv20","wv21","wv22","wv23","wv24","wv25","wv27","wv30","wv31","wv32","wv33","wv34"],"football":["fb00","fb01","fb02","fb03","fb04","fb05","fb06","fb07","fb10","fb12","fb13","fb14","fb18","fb20","fb21","fb22","fb23","fb25","fb27","fb28","fb29","fb30","fb32","fb35","fb36","fb37","fb38","fb39","fb40","fb41","fb42","fb43","fb44","fb46","fb51","fb54","fb55","fb56","fb57","fb58","fb59","fb60","fb62","fb63","fb64","fb65","fb66","fb67","fb69","fb70","fb71","fb72","fb73","fb76","fb77","fb78","fb80","fb82","fb83","fb84","fb85","fb86","fb90","fb91","fb93","fb94"]};
+  var PORTRAIT_POOLS = {
+    'mens-basketball': [
+      'mb00', 'mb01', 'mb02', 'mb03', 'mb04', 'mb05', 'mb06', 'mb07', 'mb08', 'mb09', 'mb10', 'mb11',
+      'mb12', 'mb13', 'mb14', 'mb15', 'mb16', 'mb17', 'mb18', 'mb19', 'mb20', 'mb21', 'mb22', 'mb23',
+      'mb24', 'mb25', 'mb26', 'mb27'
+    ],
+    'womens-basketball': [
+      'wb00', 'wb01', 'wb02', 'wb03', 'wb04', 'wb07', 'wb08', 'wb09', 'wb10', 'wb11', 'wb12', 'wb13',
+      'wb17', 'wb18', 'wb21', 'wb22', 'wb23', 'wb26', 'wb27', 'wb28', 'wb34', 'wb37', 'wb38', 'wb39',
+      'wb40', 'wb42', 'wb43', 'wb44'
+    ],
+    'mens-soccer': [
+      'ms02', 'ms03', 'ms04', 'ms05', 'ms06', 'ms07', 'ms08', 'ms09', 'ms10', 'ms11', 'ms13', 'ms14',
+      'ms15', 'ms16', 'ms17', 'ms19', 'ms20', 'ms21', 'ms22', 'ms23', 'ms24', 'ms26', 'ms27', 'ms28',
+      'ms30', 'ms31', 'ms33', 'ms34', 'ms35', 'ms36', 'ms37', 'ms38', 'ms39', 'ms46', 'ms47', 'ms48',
+      'ms50', 'ms51', 'ms52', 'ms53'
+    ],
+    'womens-soccer': [
+      'ws02', 'ws03', 'ws04', 'ws05', 'ws06', 'ws07', 'ws08', 'ws09', 'ws10', 'ws11', 'ws12', 'ws13',
+      'ws14', 'ws15', 'ws16', 'ws17', 'ws19', 'ws20', 'ws24', 'ws26', 'ws27', 'ws28', 'ws29', 'ws30',
+      'ws32', 'ws39', 'ws40', 'ws41', 'ws42', 'ws43', 'ws44', 'ws45', 'ws46', 'ws47', 'ws48', 'ws49',
+      'ws50', 'ws51', 'ws52', 'ws53', 'ws54', 'ws55', 'ws56', 'ws57', 'ws58', 'ws59'
+    ],
+    'mens-volleyball': [
+      'mv00', 'mv01', 'mv02', 'mv04', 'mv05', 'mv06', 'mv07', 'mv08', 'mv09', 'mv12', 'mv14', 'mv15',
+      'mv16', 'mv17', 'mv18', 'mv19', 'mv20', 'mv21', 'mv22', 'mv23', 'mv24', 'mv25', 'mv40', 'mv42',
+      'mv43', 'mv44', 'mv48', 'mv49'
+    ],
+    'womens-volleyball': [
+      'wv00', 'wv01', 'wv02', 'wv03', 'wv04', 'wv05', 'wv06', 'wv07', 'wv08', 'wv09', 'wv10', 'wv11',
+      'wv12', 'wv13', 'wv14', 'wv15', 'wv16', 'wv17', 'wv18', 'wv20', 'wv21', 'wv22', 'wv23', 'wv24',
+      'wv25', 'wv27', 'wv30', 'wv31', 'wv32', 'wv33', 'wv34'
+    ],
+    'football': [
+      'fb00', 'fb01', 'fb02', 'fb03', 'fb04', 'fb05', 'fb06', 'fb07', 'fb10', 'fb12', 'fb13', 'fb14',
+      'fb18', 'fb20', 'fb21', 'fb22', 'fb23', 'fb25', 'fb27', 'fb28', 'fb29', 'fb30', 'fb32', 'fb35',
+      'fb36', 'fb37', 'fb38', 'fb39', 'fb40', 'fb41', 'fb42', 'fb43', 'fb44', 'fb46', 'fb51', 'fb54',
+      'fb55', 'fb56', 'fb57', 'fb58', 'fb59', 'fb60', 'fb62', 'fb63', 'fb64', 'fb65', 'fb66', 'fb67',
+      'fb69', 'fb70', 'fb71', 'fb72', 'fb73', 'fb76', 'fb77', 'fb78', 'fb80', 'fb82', 'fb83', 'fb84',
+      'fb85', 'fb86', 'fb90', 'fb91', 'fb93', 'fb94'
+    ],
+    'softball': [
+      'sb00', 'sb01', 'sb02', 'sb03', 'sb04', 'sb05', 'sb06', 'sb07', 'sb08', 'sb09', 'sb10', 'sb11',
+      'sb12', 'sb13', 'sb14', 'sb15', 'sb16', 'sb17', 'sb18', 'sb19', 'sb20', 'sb21', 'sb23', 'sb24',
+      'sb25', 'sb28', 'sb29', 'sb35', 'sb50', 'sb51', 'sb52', 'sb53'
+    ],
+    'baseball': [
+      'ba02', 'ba03', 'ba04', 'ba05', 'ba06', 'ba07', 'ba08', 'ba09', 'ba10', 'ba11', 'ba13', 'ba14',
+      'ba15', 'ba16', 'ba17', 'ba19', 'ba20', 'ba21', 'ba22', 'ba23', 'ba24', 'ba26', 'ba27', 'ba28',
+      'ba30', 'ba31', 'ba33', 'ba34', 'ba35', 'ba36', 'ba37', 'ba38', 'ba39', 'ba46', 'ba47', 'ba48',
+      'ba50', 'ba51', 'ba52', 'ba53'
+    ]
+  };
+  var KEEPER_PORTRAITS = ['ws28', 'ws29', 'ws40', 'ws41', 'ws42', 'ws43', 'ws44'];
   var FIRST = ['Avery', 'Jordan', 'Morgan', 'Casey', 'Riley', 'Cameron', 'Taylor', 'Quinn', 'Alex', 'Parker', 'Drew', 'Rowan', 'Reese', 'Skyler', 'Hayden', 'Sage', 'Elliot', 'Jamie', 'Robin', 'Emery', 'Marley', 'Finley', 'Dakota', 'Blair', 'Kendall', 'Micah', 'Remy', 'Shiloh', 'Arden', 'Frankie', 'Lane', 'Dallas', 'Devin', 'Sidney', 'Kerry', 'Tatum', 'Charlie', 'Jules', 'Noel', 'River'];
   var LAST = ['Ashford', 'Bellamy', 'Calder', 'Dunford', 'Ellery', 'Fenwick', 'Grantham', 'Hartwell', 'Ivers', 'Jensen', 'Keaton', 'Larkin', 'Merritt', 'North', 'Oakley', 'Perrin', 'Reed', 'Sutton', 'Thorne', 'Underwood', 'Vale', 'Whitmore', 'York', 'Zeller', 'Bennett', 'Castell', 'Dorsey', 'Everett', 'Fletcher', 'Garrison', 'Hollis', 'Irving', 'Kessler', 'Langford', 'Marlow', 'Norwood', 'Prescott', 'Ramsey', 'Sterling', 'Talbot', 'Voss', 'Winfield', 'Briar', 'Corbin', 'Delaney', 'Fairchild', 'Gentry', 'Haven', 'Lennox', 'Monroe', 'Nash', 'Orton', 'Paxton', 'Roswell', 'Selwyn', 'Tanner', 'Vernon', 'Wren', 'Winslow', 'Lowell'];
   var CITIES = ['Briar Falls', 'Cedar Point', 'Lakehaven', 'Northbridge', 'Ash Grove', 'Silver Creek', 'Westhaven', 'Oak Harbor', 'Pine Crossing', 'Maple Ridge', 'Fox Hollow', 'Riverbend'];
@@ -487,6 +540,39 @@ var LeagueCore = (function () {
     generated.opponents.forEach(function (team) { players = players.concat(team.roster); });
     return players;
   }
+  function completePortraits(state, generated) {
+    var pool = PORTRAIT_POOLS[state.sportKey], saved = state.portraitAssignments;
+    var players = allPlayers(generated), used = {}, missing = [];
+    var womensSoccer = state.sportKey === 'womens-soccer';
+    if (Object.keys(saved).length !== players.length) fail('VALIDATION', 'The saved portrait assignments are incomplete.');
+    // Every save has a key per player. Older saves used explicit nulls for
+    // unfilled slots. Reserve all saved faces before filling any such slot.
+    players.forEach(function (player) {
+      if (!Object.prototype.hasOwnProperty.call(saved, player.id)) fail('VALIDATION', 'The saved portrait assignments are incomplete.');
+      var portrait = saved[player.id], opponent = player.id.indexOf('o-') === 0;
+      if (portrait === null) {
+        if (!opponent) missing.push(player);
+        return;
+      }
+      if (opponent || pool.indexOf(portrait) === -1 || used[portrait]) fail('VALIDATION', 'The saved portrait assignments are invalid.');
+      if (womensSoccer && (player.position === 'GK') !== (KEEPER_PORTRAITS.indexOf(portrait) !== -1))
+        fail('VALIDATION', 'Goalkeeper portraits must stay assigned to goalkeeper roles.');
+      used[portrait] = true;
+    });
+    if (!missing.length) return saved;
+    // Use the original roster and all 15 candidates, independent of signings,
+    // week locks and history visibility. This RNG is isolated from gameplay.
+    var result = Object.assign({}, saved), keepers = [], regular = [];
+    shuffle(pool, rng(state.seed + '|portraits|' + state.sportKey)).forEach(function (id) {
+      if (!used[id]) (KEEPER_PORTRAITS.indexOf(id) !== -1 ? keepers : regular).push(id);
+    });
+    missing.forEach(function (player) {
+      var available = womensSoccer && player.position === 'GK' ? keepers : regular;
+      if (!available.length) fail('VALIDATION', 'There are too few eligible portraits for this roster and recruiting class.');
+      result[player.id] = available.shift();
+    });
+    return result;
+  }
   function validate(state, organization) {
     if (!object(state) || state.schemaVersion !== 1 || (state.generatorVersion !== 1 && state.generatorVersion !== 2) ||
         typeof state.seed !== 'string' || state.seed.length < 16 || state.seed.length > 200 ||
@@ -500,18 +586,7 @@ var LeagueCore = (function () {
     if ([state.signedIds, state.shortlistIds].some(function (list) {
       return list.length > 15 || list.some(function (id, i) { return ids.indexOf(id) === -1 || list.indexOf(id) !== i; });
     }) || state.shortlistIds.some(function (id) { return state.signedIds.indexOf(id) !== -1; })) fail('VALIDATION', 'The saved recruiting decisions are invalid.');
-    var playerIds = allPlayers(generated).map(function (p) { return p.id; });
-    var pool = PORTRAIT_POOLS[state.sportKey] || [], used = {};
-    if (Object.keys(state.portraitAssignments).length !== playerIds.length || playerIds.some(function (id) { return !Object.prototype.hasOwnProperty.call(state.portraitAssignments, id); })) fail('VALIDATION', 'The saved portrait assignments are incomplete.');
-    playerIds.forEach(function (id) {
-      var portrait = state.portraitAssignments[id];
-      if (portrait !== null && (pool.indexOf(portrait) === -1 || used[portrait])) fail('VALIDATION', 'The saved portrait assignments are invalid.');
-      if (portrait !== null) used[portrait] = true;
-    });
-    if (state.sportKey === 'womens-soccer') allPlayers(generated).forEach(function (p) {
-      var portrait = state.portraitAssignments[p.id];
-      if (portrait !== null && ((p.position === 'GK') !== (portrait === 'ws28' || portrait === 'ws29'))) fail('VALIDATION', 'Goalkeeper portraits must stay assigned to goalkeeper roles.');
-    });
+    var portraits = completePortraits(state, generated);
     var current = decisions(state, generated), available = generated.candidates.filter(function (p) { return state.signedIds.indexOf(p.id) === -1; });
     if (state.signedIds.length > configFor(state).needs.length || current.budget < 0 || minimumCompletion(current.needs, available) > current.budget) fail('VALIDATION', 'The saved recruiting decisions cannot complete a legal roster.');
     if (state.recruitingEvents !== undefined && (!Array.isArray(state.recruitingEvents) || state.recruitingEvents.length > 2000 || state.recruitingEvents.some(function (event) {
@@ -532,26 +607,21 @@ var LeagueCore = (function () {
       pollRules().validate(state.poll, { sportKey: state.sportKey, season: state.season, roster: seasonRoster,
         opponents: generated.opponents, lineup: state.week2 || null });
     }
-    return copy(state);
+    // Reads (including instructor inspection) only normalize a copy. The next
+    // ordinary save persists any filled assignments through the existing journal.
+    return copy(Object.assign({}, state, { portraitAssignments: portraits }));
   }
   function create(options) {
     if (!object(options)) fail('VALIDATION', 'League setup is incomplete.');
     var state = { schemaVersion: 1, generatorVersion: 2, seed: options.seed, leagueId: options.leagueId, sportKey: sportKeyFor(options.sport), signedIds: [], shortlistIds: [], portraitAssignments: {}, recruitingEvents: [], recruitingHistoryComplete: true };
     checkOrganization(options.organization, state.sportKey);
     if (typeof state.seed !== 'string' || state.seed.length < 16 || state.seed.length > 200 || typeof state.leagueId !== 'string' || state.leagueId.length < 8 || state.leagueId.length > 100) fail('VALIDATION', 'A private league seed and league ID are required.');
-    var generated = generate(state, options.organization), visible = generated.roster.concat(generated.candidates), pool = shuffle(PORTRAIT_POOLS[state.sportKey] || [], rng(state.seed + '|portraits|' + state.sportKey));
+    var generated = generate(state, options.organization);
     allPlayers(generated).forEach(function (p) { state.portraitAssignments[p.id] = null; });
-    if (state.sportKey === 'womens-soccer') {
-      var keeperIds = ['ws28', 'ws29'];
-      visible.filter(function (p) { return p.position === 'GK'; }).forEach(function (p) { state.portraitAssignments[p.id] = keeperIds.length ? keeperIds.shift() : null; });
-      pool = pool.filter(function (id) { return id !== 'ws28' && id !== 'ws29'; });
-      visible = visible.filter(function (p) { return p.position !== 'GK'; });
-    }
-    visible.forEach(function (p) { state.portraitAssignments[p.id] = pool.length ? pool.shift() : null; });
     return validate(state, options.organization);
   }
   function project(state, organization) {
-    validate(state, organization);
+    state = validate(state, organization);
     var config = configFor(state), generated = generate(state, organization), current = decisions(state, generated);
     var roster = generated.roster.slice();
     state.signedIds.forEach(function (id) {
@@ -587,7 +657,7 @@ var LeagueCore = (function () {
     };
   }
   function apply(state, organization, action) {
-    validate(state, organization);
+    state = validate(state, organization);
     if (object(action) && (action.type === 'pollAdvance' || action.type === 'ballot')) {
       var previous = completion(state);
       if (!previous.week1 || !previous.week2 || !previous.week3 || !previous.week4)

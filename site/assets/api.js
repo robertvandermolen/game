@@ -1,5 +1,6 @@
 import { meeting1, reportSelection, selectedEvidence } from "./board-data.js?v=20261223-board";
 import { SPORT_IDS } from "./catalog.js?v=20261221-week2";
+import portraits from "./portraits/catalog.mjs?v=20261224-portraits";
 
 export const SPORTS = Object.freeze([
   "basketball", "soccer", "volleyball", "baseball", "softball", "football",
@@ -129,7 +130,6 @@ function playerProjection(value, candidate = false) {
     else stats[key] = value.stats[key] === null ? null : key === "hitPct" ? finiteOrNull(value.stats[key]) : number(value.stats[key]);
   }
   if (!Number.isSafeInteger(stats.gp)) projectionError();
-  if (!(value.portraitId === null || (typeof value.portraitId === "string" && /^(?:mb|wb|ms|ws|mv|wv|fb)\d{2,3}$/.test(value.portraitId)))) projectionError();
   const report = value.report;
   const result = { id: text(value.id, 100), name: text(value.name, 150), position: text(value.position, 20), positionLabel: text(value.positionLabel, 100),
     number: text(value.number, 3), age: number(value.age, true), heightIn: number(value.heightIn), weightLb: number(value.weightLb),
@@ -444,8 +444,7 @@ export function validatePoll(value, sportKey = value?.sportKey, opening = null) 
 
 export function validateLeague(value) {
   object(value); object(value.config);
-  const sports = ["mens-basketball", "womens-basketball", "mens-soccer", "womens-soccer", "mens-volleyball", "womens-volleyball", "football", "baseball", "softball"];
-  if (!sports.includes(value.sportKey) || typeof value.complete !== "boolean" ||
+  if (typeof value.sportKey !== "string" || !Object.hasOwn(portraits, value.sportKey) || typeof value.complete !== "boolean" ||
       typeof value.config.currency !== "string" || !/^[A-Z]{3}$/.test(value.config.currency)) projectionError();
   const rawCurrencyLabel = text(value.config.currencyLabel, 32);
   const currencyLabel = rawCurrencyLabel.trim();
@@ -495,6 +494,19 @@ export function validateLeague(value) {
     if (item.interviewIds !== undefined) entry.interviewIds = list(item.interviewIds, 10, item => text(item, 100));
     return entry;
   });
+  // A signed recruit can also appear in history wearing the previous uniform.
+  // The player/face pairing must agree across every projection. Older servers
+  // may still return null while the compatible frontend is rolling out.
+  const catalog = portraits[result.sportKey], faces = new Map(), players = new Map();
+  for (const { id, portraitId, position } of [...result.roster, ...result.candidates, ...(result.recruitingHistory || []).map(entry => entry.player)]) {
+    if (players.has(id) && players.get(id) !== portraitId) projectionError();
+    players.set(id, portraitId);
+    if (portraitId === null) continue;
+    if (typeof portraitId !== "string" || !Object.hasOwn(catalog, portraitId) ||
+        result.sportKey === "womens-soccer" && catalog[portraitId].keeper !== (position === "GK") ||
+        faces.has(portraitId) && faces.get(portraitId) !== id) projectionError();
+    faces.set(portraitId, id);
+  }
   if (result.roster.length > result.totalSpots || result.budget > result.startingBudget || result.complete !== (result.roster.length === result.totalSpots) ||
       result.shortlistIds.some(id => !result.candidates.some(p => p.id === id))) projectionError();
   return result;

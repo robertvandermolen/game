@@ -310,6 +310,33 @@ test('all sport recruiting projections validate and discard nested private data'
   }
 });
 
+test('recruiting validates approved portrait IDs, sport and position, and permits the same player in history', () => {
+  for (const sport of ['soccer', 'softball', 'baseball']) {
+    const incoming = recruitingRecord(sport);
+    const { roster, candidates, recruitingHistory } = validateRecord(incoming).league;
+    const players = roster.concat(candidates);
+    assert.equal(new Set(players.map(p => p.portraitId)).size, players.length);
+    assert.ok(players.every(p => p.portraitId));
+    assert.deepEqual(recruitingHistory.map(entry => entry.player.portraitId), candidates.map(p => p.portraitId));
+    const legacy = structuredClone(incoming);
+    legacy.league.roster[0].portraitId = null;
+    assert.equal(validateRecord(legacy).league.roster[0].portraitId, null);
+  }
+  for (const [sport, id] of [['baseball', 'ms02'], ['softball', 'sb22'], ['baseball', 'ba12'], ['soccer', 'ws99'], ['baseball', '__proto__']]) {
+    const incoming = recruitingRecord(sport);
+    incoming.league.roster[0].portraitId = id;
+    assert.throws(() => validateRecord(incoming), { code: 'TRANSPORT', uncertain: true });
+  }
+  const soccer = recruitingRecord('soccer');
+  const keeper = soccer.league.roster.find(p => p.position === 'GK');
+  const field = soccer.league.roster.find(p => p.position !== 'GK');
+  [keeper.portraitId, field.portraitId] = [field.portraitId, keeper.portraitId];
+  assert.throws(() => validateRecord(soccer), { code: 'TRANSPORT', uncertain: true });
+  const duplicate = recruitingRecord('softball');
+  duplicate.league.roster[0].portraitId = duplicate.league.candidates[0].portraitId;
+  assert.throws(() => validateRecord(duplicate), { code: 'TRANSPORT', uncertain: true });
+});
+
 test('legacy records default to traditional scouting and invalid recruiting payloads remain unconfirmed', () => {
   assert.deepEqual(validateRecord(fixture()).features, { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false });
   const record = recruitingRecord();

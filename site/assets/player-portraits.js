@@ -1,4 +1,4 @@
-import { renderPortrait } from "./portraits/index.mjs";
+import { renderPortrait } from "./portraits/index.mjs?v=20261224-portraits";
 
 // Keep onboarding's saved selection keys explicit; additional approved variants
 // can be enabled by sport configuration without renaming persisted portrait IDs.
@@ -8,7 +8,7 @@ const SPORT_KEYS = Object.freeze({
   "mens-basketball": "mens-basketball", "womens-basketball": "womens-basketball",
   "mens-soccer": "mens-soccer", "womens-soccer": "womens-soccer",
   "mens-volleyball": "mens-volleyball", "womens-volleyball": "womens-volleyball",
-  baseball: null, softball: null,
+  baseball: "baseball", softball: "softball",
 });
 
 export function portraitSportFor(sportKey) {

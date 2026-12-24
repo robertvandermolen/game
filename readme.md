@@ -97,9 +97,11 @@ constraints.
 
 Only `site/` is deployed by Pages. The approved portrait runtime belongs in the
 public frontend; source packages, references, review-only portraits, and local
-data stay outside it. Baseball and softball retain jersey fallback portraits
-pending photo approval. Names, interviews, statistics and scouting reports are
-fictional; photographs are courtesy of SMWC Athletics. Private state and future
+data stay outside it. All nine sports use the 339 approved portraits for
+returning players and the original 15 recruits. Signing changes the uniform
+and retains the face. Opponent rosters use jersey artwork. Names, interviews,
+statistics and scouting reports are fictional. Photographs are courtesy of
+SMWC Athletics. Private state and future
 hidden simulation attributes stay outside public files.
 
 ## Privacy, authorization, and deployment
