@@ -313,7 +313,7 @@ export function renderPoll(league, view = {}, { completedWeeks, readOnly = false
         <button type="button" class="cp-primary" data-poll-open${disabled(blocked)}>${busy ? "Playing games…" : "Play games 6 and 7"}</button>`}
     </section></main>`;
   view.ids = alphabetical(p).map(t => t.id);
-  view.week = p.checkpoint === "forecast" ? 6 : 5;
+  view.week = ["forecast", "coach"].includes(p.checkpoint) ? 6 : 5;
   view.waitForReview = league.gameDay?.stage === "results";
   view.canEdit = !view.waitForReview && !readOnly && !blocked && !p.ballot?.confirmed;
   if (!view.order || p.ballot?.confirmed) {

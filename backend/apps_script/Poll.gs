@@ -17,8 +17,10 @@ var PollCore = (function () {
     { key: 'opening', round: 9, mode: 'vote' },
     { key: 'nightOff', round: 10, mode: 'automatic' },
     { key: 'upset', round: 11, mode: 'automatic', managed: true },
-    { key: 'forecast', round: 12, mode: 'vote', managed: true }
+    { key: 'forecast', round: 12, mode: 'vote', managed: true },
+    { key: 'coach', afterRound: 12, mode: 'automatic', managed: true, coached: true }
   ];
+  function roundOf(rule) { return rule.coached ? season().nextStudentFixture(rule.afterRound).round : rule.round; }
   function checkpointIndex(key) { return CHECKPOINTS.findIndex(function (rule) { return rule.key === key; }); }
   function complete(saved) {
     var first = saved && saved.editions && saved.editions[0];
@@ -203,7 +205,7 @@ var PollCore = (function () {
     return Array.isArray(order) && (required ? order.length === ids.length : order.length <= ids.length) &&
       order.every(function (id, index) { return ids.indexOf(id) >= 0 && index === order.indexOf(id); });
   }
-  function advance(league, saved, checkpoint, starterIds) {
+  function advance(league, saved, checkpoint, starterIds, coached) {
     var step = checkpointIndex(checkpoint), current = saved ? checkpointIndex(saved.checkpoint) : -1;
     if (step < 0) fail('Choose a scheduled poll checkpoint.');
     if (saved) validate(saved);
@@ -213,10 +215,11 @@ var PollCore = (function () {
     if (!league.season || !league.season.decision || !league.season.decision.confirmed) fail('Confirm your playing-time decision first.');
     var rule = CHECKPOINTS[step];
     if (!!rule.managed !== Array.isArray(starterIds)) fail('Use Game Day for managed games.');
+    if (!!rule.coached !== !!coached) fail('Finish the coached game before recording this round.');
     var next = saved ? copy(saved) : { schemaVersion: 1, modelVersion: 1,
       teamIds: ['student'].concat(league.opponents.map(function (t) { return t.id; })), segments: [], editions: [] };
     next.checkpoint = checkpoint;
-    next.segments.push(season().playSegment(league, next.segments, rule.round, starterIds));
+    next.segments.push(season().playSegment(league, next.segments, roundOf(rule), starterIds, coached));
     if (rule.mode === 'vote') next.ballot = null;
     if (rule.mode === 'automatic') publish(league, next, facts(league, next));
     return validate(next);
@@ -274,16 +277,17 @@ var PollCore = (function () {
     season().validateSegments(saved.segments, league);
     var history;
     if (league) {
-      history = season().extendedHistory(league, saved.segments);
+      history = season().scoreHistory(league, saved.segments);
       if (!same(ids, history.teams.map(function (t) { return t.id; }))) fail();
     }
     var count = 0, active = null;
     saved.segments.forEach(function (part, i) {
-      var rule = CHECKPOINTS[i];
-      if (part.throughRound !== rule.round || !!rule.managed !== Array.isArray(part.starterIds)) fail();
+      var rule = CHECKPOINTS[i], round = roundOf(rule);
+      if (part.throughRound !== round || !!rule.managed !== Array.isArray(part.starterIds) ||
+          !!rule.coached !== !!part.coachedGameId) fail();
       var games, table;
       if (history) {
-        games = history.games.filter(function (g) { return g.round <= rule.round; });
+        games = history.games.filter(function (g) { return g.round <= round; });
         table = standings(history.teams, games, history.sportKey);
       }
       var edition = saved.editions[count];
@@ -294,7 +298,7 @@ var PollCore = (function () {
         if (!edition && !(active && active.confirmed)) return;
       }
       if (rule.mode === 'hold') return;
-      if (!edition || edition.number !== count + 1 || edition.checkpoint !== rule.key || edition.round !== rule.round ||
+      if (!edition || edition.number !== count + 1 || edition.checkpoint !== rule.key || edition.round !== round ||
           !active || !active.confirmed || !same(edition.ballot, active) ||
           !Array.isArray(edition.votes) || edition.votes.length !== ids.length ||
           !Array.isArray(edition.rankings) || edition.rankings.length !== ids.length ||
@@ -308,10 +312,12 @@ var PollCore = (function () {
     if (saved.editions.length !== count || !same(saved.ballot, active)) fail();
     return saved;
   }
-  // A Week 5 projection and a Week 6 reset stop at the original poll.
+  // Each reset or relock restores the corresponding already-published
+  // checkpoint and its actual ballot, without recasting a vote.
   function through(saved, key) {
     var count = checkpointIndex(key) + 1;
-    if (count < 1 || count > 2 || !saved.editions[count - 1]) fail();
+    if (['opening', 'nightOff', 'forecast'].indexOf(key) < 0 || !saved.editions[count - 1] ||
+        saved.editions[count - 1].checkpoint !== key) fail();
     return Object.assign({}, saved, { checkpoint: key, segments: saved.segments.slice(0, count),
       editions: saved.editions.slice(0, count), ballot: copy(saved.editions[count - 1].ballot) });
   }

@@ -1,4 +1,4 @@
-import { createApi, ApiError, validatePoll, validateGameDay } from "./api.js?v=20261224-game6";
+import { createApi, ApiError, validatePoll, validateGameDay, validateCoach } from "./api.js?v=20261225-coach7";
 
 export const ADMIN_URL = "https://robertvandermolen.github.io/game/admin/";
 export const ADMIN_TIME_ZONE = "America/Indiana/Indianapolis";
@@ -101,6 +101,8 @@ export function createAdminSession(endpoint, { transport = createApi(endpoint), 
           // never inherit the instructor's poll, games or news.
           if (league?.poll) league.poll = validatePoll(league.poll, league.sportKey, league.season);
           if (progress?.poll) progress.poll = validatePoll(progress.poll, league?.sportKey, progress.season);
+          if (league?.coach) league.coach = validateCoach(league.coach, league.sportKey, league.roster);
+          if (progress?.coach) progress.coach = validateCoach(progress.coach, league.sportKey, league.roster);
           if (league?.gameDay) league.gameDay = validateGameDay(league.gameDay, league.poll, league.roster);
           if (progress?.gameDay) progress.gameDay = validateGameDay(progress.gameDay, progress.poll, league.roster);
         }

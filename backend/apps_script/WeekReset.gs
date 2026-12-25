@@ -71,6 +71,16 @@ var WeekResetCore = (function () {
         league.poll = leagueRules().pollRules().through(league.poll, league.gameDay.startCheckpoint);
         delete league.gameDay;
       }
+    },
+    week7: {
+      label: 'Week 7 · Do You Play It Safe?',
+      description: 'Clear the game lineup, calls, results, news, rankings and Coaching Review. Restore the last Week 6 standings and poll.',
+      hasProgress: function (league) { return !!league.coach; },
+      clear: function (league) {
+        if (!league.coach) return;
+        league.poll = leagueRules().coachRules().throughWeek6(league).poll;
+        delete league.coach;
+      }
     }
   };
   function normalizedRules(rules) {

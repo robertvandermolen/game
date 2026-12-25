@@ -17,6 +17,13 @@ and any focus target in `management.js`, and place it in an existing section
 in `navigation.js`. Both the section links and direct routes use the same
 access checks. The existing nine-sport fixtures cover reopening and relocking.
 
+**Week 7 — Do You Play It Safe?** opens after the second confirmed ballot
+and the Week 7 unlock. Students scout the next scheduled opponent, set a
+lineup and make three coaching calls during an overhead ASPN broadcast.
+They can compare conditional win estimates with recorded outcomes, replay
+each call and save a Coaching Review for Week 8. See the
+[coached game architecture](docs/week7-architecture.md).
+
 **Week 6 — How Much Is an Upset Worth?** opens Game Day after the first
 published ballot and the Week 6 unlock. Students call an upset, manage two
 league rounds, test and lock a ranking system, compare advance forecasts

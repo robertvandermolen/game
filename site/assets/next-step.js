@@ -77,6 +77,17 @@ function gameDay(league) {
 
 // Extend this registry after the backend registers the new week's access and
 // completion rules. A lesson can reuse another lesson's destination and steps.
+function coaching({ coach }) {
+  if (!coach) return null;
+  const copy = {
+    pregame: "Scout your opponent and set the starting lineup.",
+    call: "Resume the game and make coaching call " + (1 + (coach.game?.calls.length || 0)) + " of 3.",
+    finish: "Watch the final stretch and record the result.",
+    review: "Choose a call to defend and a different call to reconsider."
+  };
+  return copy[coach.stage] ? task("coach", "coach", copy[coach.stage]) : null;
+}
+
 const assignments = {
   week1: { feature: "recruiting", resolve: recruiting },
   week2: { feature: "startingLineup", resolve: lineup },
@@ -84,6 +95,7 @@ const assignments = {
   week4: { feature: "boardReports", resolve: boardReport },
   week5: { feature: "coachesPoll", resolve: ballot },
   week6: { feature: "gameDay", resolve: gameDay },
+  week7: { feature: "coach", resolve: coaching },
 };
 
 // Older projections predate the progression block. A redacted assignment

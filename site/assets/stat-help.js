@@ -65,6 +65,7 @@ const COMMON = Object.freeze({
   rbi: ["Runs batted in", "Runs credited as driven in by the batter’s plate appearances."],
   walks: ["Walks", "Plate appearances that award the batter first base on balls."],
   hbp: ["Hit by pitch", "Plate appearances that award the batter first base after being hit by a pitch."],
+  sacHits: ["Sacrifice hits", "Bunts credited with advancing a runner at the cost of a batting out."],
   sacFlies: ["Sacrifice flies", "Fly balls credited with allowing a runner to score after the catch."],
   ip: ["Innings pitched", "Pitching workload in innings. A .1 ending means one out and .2 means two outs, not decimal tenths."],
   outs: ["Pitching outs", "Outs recorded by the pitcher; three outs make one complete inning."],
@@ -92,6 +93,7 @@ function definition(key, sportKey) {
   if (key === "assists" && sport === "soccer") return ["Assists", "Final passes credited with directly setting up a teammate’s goal."];
   if (key === "assists" && sport === "volleyball") return ["Assists", "Passes or sets that directly lead to a teammate’s kill."];
   if (key === "blocks" && sport === "volleyball") return ["Blocks", "Recorded blocks that stop an opponent’s attack at the net."];
+  if (key === "steals" && ["baseball", "softball"].includes(sport)) return ["Stolen bases", "Bases advanced by stealing before the defense can record an out."];
   if (key === "era") return ["Earned run average", "Earned runs allowed per " + (sport === "softball" ? "seven" : "nine") + " innings pitched."];
   return COMMON[key] || null;
 }

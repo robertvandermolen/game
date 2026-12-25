@@ -10,7 +10,8 @@ const hash = value => crypto.createHash('sha256').update(value, 'utf8').digest('
 const MASTER = 'Z'.repeat(43), CODES = ['A'.repeat(43), 'B'.repeat(43), 'C'.repeat(43)];
 const CLIENT = '123456789012-adapter_fixture.apps.googleusercontent.com';
 const SECRET = 'GOCSPX-adapter-test-only-secret';
-const MODULES = ['Week2.gs', 'News.gs', 'Season.gs', 'Board.gs', 'Poll.gs', 'League.gs', 'WeekReset.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
+const MODULES = ['Week2.gs', 'News.gs', 'Season.gs', 'Board.gs', 'Poll.gs', '../../site/assets/rankings.js',
+  'GameDay.gs', 'CoachEngine.gs', 'Coach.gs', 'League.gs', 'WeekReset.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
 const SOURCES = MODULES.map(name => [name, fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8')]);
 
 function fixture({ google = true } = {}) {
@@ -686,4 +687,77 @@ test('journal replays an interrupted segmented Week 5 row, private backup reasse
   assert.ok(row.slice(6).every(cell => cell === ''));
   assert.equal(f.postRequest(vote).error.code, 'CONFLICT');
   assert.equal(f.postRequest(request).error.code, 'CONFLICT');
+});
+
+test('Week 7 journal restores interrupted calls and a final before any read, keeping all segments through backup and reset', () => {
+  const { coachFixture } = require('./fixtures/coach.cjs');
+  const f = fixture(), token = f.login(), sheet = f.sheets.get('Games');
+  const old = sheet.cells[3], state = JSON.parse(old[3]), extras = old.slice(4);
+  state.sport = state.organization.sport = 'football';
+  const initial = coachFixture(state.sport, { branding: state.organization, fullHistory: true }).state;
+  state.league = initial;
+  const row = sheet.cells[3] = clone(f.context.gameCells_({
+    gameId: old[0], codeHash: old[1], enabled: old[2], state
+  }, extras, 6));
+  const prior = f.games().slice(0, 3);
+  const settings = f.admin(token, 'admin.controls.get').data;
+  assert.equal(settings.weeks.week7, false);
+  assert.equal(f.admin(token, 'admin.controls.set', { week: 'week7', enabled: true,
+    expectedFeatureVersion: settings.featureVersion }).ok, true);
+  const read = () => f.post('student.get', { accessCode: CODES[2] }).data.record;
+  let record = read();
+  function submit(change, interrupt) {
+    const req = f.request('student.league.coach', { accessCode: CODES[2], expectedVersion: record.version, change });
+    if (interrupt) {
+      if (interrupt === 'Games') f.failNextWrite('Games', 2, 1, row.length * 2 + 7);
+      else f.failNextWrite(interrupt, 1, 1, 1);
+      assert.equal(f.postRequest(req).error.code, 'UNAVAILABLE');
+      const journal = f.jsonTab('_InstructorJournal');
+      assert.equal(journal.requestId, req.requestId);
+      assert.notEqual(journal.complete, true);
+      const durable = clone(f.context.readGameState_(journal.image.values[2]));
+      const recovered = read();
+      assert.equal(f.jsonTab('_InstructorJournal').complete, true);
+      assert.deepEqual(clone(f.context.readGameState_(row)), durable);
+      const replay = f.postRequest(req);
+      assert.equal(replay.data.replayed, true);
+      assert.deepEqual(replay.data.record, recovered);
+      assert.equal(recovered.version, record.version + 1);
+      record = recovered;
+    } else {
+      const res = f.postRequest(req);
+      assert.equal(res.ok, true, JSON.stringify(res.error));
+      record = res.data.record;
+    }
+    assert.deepEqual(row.slice(4, 6), extras);
+    assert.ok(row.every(cell => String(cell).length < 49000));
+    return req;
+  }
+  submit({ stage: 'pregame', step: 'start', starterIds: record.league.coach.starterIds });
+  for (let index = 0; index < 3; index++) {
+    const optionId = record.league.coach.game.pending.options[0].id;
+    submit({ stage: 'call', step: 'choose', index, optionId }, index === 1 && 'Games');
+    assert.equal(record.league.coach.game.calls.length, index + 1);
+  }
+  const finish = submit({ stage: 'finish', step: 'finish' }, '_InstructorState');
+  const review = submit({ stage: 'review', step: 'review', defend: 0, reconsider: 2 });
+  assert.equal(record.progression.completedWeeks.week7, true);
+  assertStudentProjection(record);
+  const done = clone(f.context.readGameState_(row));
+  assert.equal(done.league.poll.editions.length, 5);
+  assert.deepEqual(done.league.coach.review, { defend: 0, reconsider: 2 });
+  assert.ok(JSON.parse(row[3]).count >= 4);
+  const inspected = detail(f, token, 'league-003');
+  assert.deepEqual(inspected.progress.coach, record.league.coach);
+  const reset = f.admin(token, 'admin.accounts.resetWeek', { target: target(inspected.account), week: 'week7',
+    confirmation: 'RESET WEEK 7' });
+  assert.equal(reset.ok, true, JSON.stringify(reset.error));
+  const snapshot = f.admin(token, 'admin.backups.download', { backupId: reset.data.backup.backupId }).data.snapshot;
+  assert.deepEqual(clone(f.context.readGameState_(snapshot.gamesImage.values[2])), done);
+  assert.deepEqual(snapshot.rows[2].state, done);
+  assert.deepEqual(clone(f.context.readGameState_(row)).league, initial);
+  assert.ok(row.slice(6 + JSON.parse(row[3]).count).every(cell => cell === ''));
+  assert.deepEqual(f.games().slice(0, 3).map(r => r.slice(0, 6)), prior);
+  assert.equal(f.postRequest(finish).error.code, 'CONFLICT');
+  assert.equal(f.postRequest(review).error.code, 'CONFLICT');
 });

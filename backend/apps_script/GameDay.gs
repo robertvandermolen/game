@@ -63,10 +63,10 @@ var GameDayCore = (function () {
   // A new vote may be published later, without rewriting these predictions.
   function play(world, next, rule) {
     var day = next.gameDay;
-    var frozen = rule.custom ? day.locked : forecast(season().extendedHistory(world, next.poll.segments), next.poll, rule, null);
+    var frozen = rule.custom ? day.locked : forecast(season().scoreHistory(world, next.poll.segments), next.poll, rule, null);
     if (!frozen || frozen.before.throughRound !== rule.round - 1) fail();
     next.poll = polls().advance(world, next.poll, rule.checkpoint, day.starterIds);
-    var view = season().extendedHistory(world, next.poll.segments);
+    var view = season().scoreHistory(world, next.poll.segments);
     day.history.push({ round: rule.round, before: frozen.before, predictions: frozen.predictions,
       formula: rule.custom ? copy(day.formula) : null, starterIds: day.starterIds.slice(),
       upsetId: rule.custom ? null : day.upsetId, score: math().score(frozen.predictions, view.games),
@@ -88,7 +88,7 @@ var GameDayCore = (function () {
       day.starterIds = action.starterIds.slice();
       var rule = ROUNDS[day.history.length];
       if (current === 'first') {
-        var view = season().extendedHistory(world, poll.segments);
+        var view = season().scoreHistory(world, poll.segments);
         day.upsetId = action.upsetId == null ? null : action.upsetId;
         if ((day.upsetId !== null || action.step === 'simulate') &&
             !canPick(forecast(view, poll, rule, null).predictions, day.upsetId)) fail('Pick one underdog in the upcoming round.');
@@ -98,7 +98,7 @@ var GameDayCore = (function () {
       fields(action, base.concat('formula'));
       day.formula = checkFormula(action.formula, world.sportKey, action.step === 'lock');
       if (action.step === 'lock') {
-        day.locked = forecast(season().extendedHistory(world, poll.segments), poll, ROUNDS[day.history.length], day.formula);
+        day.locked = forecast(season().scoreHistory(world, poll.segments), poll, ROUNDS[day.history.length], day.formula);
       }
     } else if (current === 'results' && action.step === 'review') {
       fields(action, base);
@@ -109,14 +109,15 @@ var GameDayCore = (function () {
     } else fail('Finish the current Game Day step first.');
     return next;
   }
-  function project(world, poll, saved) {
+  function project(world, poll, saved, coach) {
     var day = saved || start(world, poll), current = stage(day, poll);
-    var view = season().extendedHistory(world, poll.segments);
+    var view = season().scoreHistory(world, poll.segments);
     var today = snapshot(view, poll, view.throughRound);
     var predictions = current === 'second' ? day.locked.predictions :
       current === 'first' || current === 'lab' ? math().predict(today, view.schedule, null) : [];
+    var later = coach && poll.checkpoint === 'coach' ? coach.history : [];
     return copy({ stage: current, starterIds: day.starterIds, upsetId: day.upsetId,
-      formula: day.formula, snapshot: today, predictions: predictions, history: day.history });
+      formula: day.formula, snapshot: today, predictions: predictions, history: day.history.concat(later) });
   }
   function same(a, b) {
     if (a === b) return true;
@@ -127,13 +128,16 @@ var GameDayCore = (function () {
     });
   }
   function validate(world, poll, day) {
+    // Week 6 keeps its original starters, locked picks and two results.
+    // CoachCore validates any later entries against the same ranking math.
+    if (poll && poll.checkpoint === 'coach') poll = polls().through(poll, 'forecast');
     if (!day || day.version !== 1 || !polls().complete(poll) || !Array.isArray(day.history) ||
         ['opening', 'nightOff'].indexOf(day.startCheckpoint) < 0 ||
         day.history.length > ROUNDS.length || poll.segments.length !== day.history.length + 2 ||
         !season().validStarters(world, day.starterIds) || typeof day.reviewed !== 'boolean' ||
         day.reviewed && day.history.length < 2 || !day.reviewed && day.history.length === 2 && poll.ballot ||
         !day.history.length && (day.formula || day.locked) || day.history.length >= 2 && !day.locked) fail();
-    var view = season().extendedHistory(world, poll.segments);
+    var view = season().scoreHistory(world, poll.segments);
     if (day.formula && !same(day.formula, checkFormula(day.formula, world.sportKey, !!day.locked))) fail();
     if (day.upsetId !== null || day.history.length) {
       if (!canPick(forecast(view, poll, ROUNDS[0], null).predictions, day.upsetId)) fail();
@@ -152,6 +156,7 @@ var GameDayCore = (function () {
     if (day.history.length && (day.history.length > 1 || !day.locked) &&
         !same(day.starterIds, day.history[day.history.length - 1].starterIds)) fail();
   }
-  return { apply: apply, validate: validate, project: project, complete: complete };
+  return { apply: apply, validate: validate, project: project, complete: complete,
+    forecast: forecast, snapshot: snapshot, same: same };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = GameDayCore;

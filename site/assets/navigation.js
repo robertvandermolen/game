@@ -65,15 +65,17 @@ function link(page, label, active, symbol, section) {
 export function renderNavigation(route, allowed, league, busy) {
   const day = league?.gameDay;
   const play = allowed("game-day");
+  const coaching = !!league?.coach && allowed("coach");
   const games = allowed("schedule") && !!league?.season;
   const inTeam = myTeam.some(([page]) => route.page === page);
-  const inGames = ["schedule", "results", "game-day"].includes(route.page);
+  const inGames = ["schedule", "results", "game-day", "coach"].includes(route.page);
   const tools = inTeam ? myTeam : inGames ? [
+    ...(coaching ? [["coach", league.coach.review ? "Coaching Review" : "Coach Game"]] : []),
     ["game-day", ({ prepare: "Night Off", first: "Matchups", lab: "Ranking Lab", second: "Matchups" })[day?.stage] || "Predictions"],
     ["game-day", "Lineup", "lineup"], ["schedule", "Schedule"], ["results", "Results"],
     ["game-day", "Elo", "elo"], ["game-day", "Comparisons", "comparison"]
   ] : [];
-  const links = tools.filter(([key, , section]) => allowed(key, section) && (inTeam || key === "game-day" || games))
+  const links = tools.filter(([key, , section]) => allowed(key, section) && (inTeam || key === "game-day" || key === "coach" || games))
     .map(([page, title, section]) => link(page, title, route.page === page &&
       (route.section === section || route.section === "custom" && !section && day.stage === "lab"), null, section));
   const inOffice = !inTeam && !inGames && route.page !== "home";
@@ -90,7 +92,7 @@ export function renderNavigation(route, allowed, league, busy) {
     <nav aria-label="Team navigation">
       ${link("home", "Team Home", route.page === "home", "home")}
       ${link("roster", "My Team", inTeam, "team")}
-      ${play || games ? link(play ? "game-day" : "schedule", "Game Day", inGames, "day") : ""}
+      ${coaching || play || games ? link(coaching ? "coach" : play ? "game-day" : "schedule", "Game Day", inGames, "day") : ""}
       ${link("front-office", "Front Office", inOffice, "office")}
     </nav>
     <button type="button" class="management-logout" data-logout${busy ? " disabled" : ""}>${icon("exit")}Log Out</button>

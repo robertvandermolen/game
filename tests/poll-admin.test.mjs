@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { fixture, selection, sports, at } from './fixtures/board.cjs';
+import { coachFixture } from './fixtures/coach.cjs';
 import { escapeText } from '../site/assets/athletic-type.js';
 import { createSession, validateRecord } from '../site/assets/api.js';
 import { filteredAccounts, accountTargets, localDate } from '../site/assets/admin-api.js';
@@ -28,9 +29,9 @@ const copy = value => JSON.parse(JSON.stringify(value));
 
 // Begin with a pre-poll record and feature configuration. Calls go through the
 // shared lock, role checks, activity tracking and instructor transaction hooks.
-function service(sport, report = true) {
-  const { org, state, evidence } = fixture(sport);
-  const league = report ? League.apply(state, org, { type: 'boardReport', meetingId: 'meeting1',
+function service(sport, report = true, prepared = null) {
+  const { org, state, evidence } = prepared || fixture(sport);
+  const league = report && !prepared ? League.apply(state, org, { type: 'boardReport', meetingId: 'meeting1',
     selection: selection(evidence), recordedAt: at, confirm: true }) : state;
   const organization = { ...org, organizationId: randomUUID(), createdAt: at, creationStatus: 'created' };
   const first = { gameId, enabled: true, codeHash: hash(accessCode), state: Storage.normalizeState({
@@ -104,7 +105,10 @@ test('legacy class settings, per-league overrides and read-only inspection respe
   assert.equal(controls.weeks.week6, false);
   assert.equal(controls.features.gameDay, false);
   assert.match(controls.weekCatalog[5].label, /How Much Is an Upset Worth\?/);
-  assert.ok(controls.weekCatalog.slice(6).every(entry => !entry.implemented));
+  assert.equal(controls.weeks.week7, false);
+  assert.equal(controls.features.coach, false);
+  assert.match(controls.weekCatalog[6].label, /Do You Play It Safe\?/);
+  assert.ok(controls.weekCatalog.slice(7).every(entry => !entry.implemented));
   for (const action of ['admin.accounts.detail', 'admin.accounts.resetWeekPreview', 'admin.accounts.resetWeek']) {
     assert.equal(f.send(action, { sessionToken: accessCode, gameId }).error.code, 'AUTH');
   }
@@ -176,7 +180,7 @@ for (const sport of sports) test(sport + ' · inspect relocked ballot, actual ev
   const [target] = accountTargets([detail.account]);
   const { plan } = f.teacher('accounts.resetWeekPreview', { week: 'week5', target });
   assert.equal(plan.canReset, true);
-  assert.deepEqual(plan.affectedWeeks.map(entry => entry.key), ['week5', 'week6']);
+  assert.deepEqual(plan.affectedWeeks.map(entry => entry.key), ['week5', 'week6', 'week7']);
   assert.match(plan.affectedWeeks[0].summary, /submitted ballot.*2 Coaches Poll editions/);
   assert.deepEqual(f.db, before, 'inspection, dashboard and reset preview never write');
   for (let week = 1; week < 5; week++) {
@@ -199,7 +203,7 @@ for (const sport of sports) test(sport + ' · inspect relocked ballot, actual ev
   assert.deepEqual(f.db.rows[1], before.rows[1]);
   assert.deepEqual(f.db.features, before.features);
   assert.deepEqual(f.db.meta.accounts[gameId].weekOverrides, before.meta.accounts[gameId].weekOverrides);
-  assert.deepEqual(f.db.meta.audit.at(-1).details.affectedWeeks, ['week5', 'week6']);
+  assert.deepEqual(f.db.meta.audit.at(-1).details.affectedWeeks, ['week5', 'week6', 'week7']);
   const reset = f.detail();
   assert.equal(reset.progress.poll, null);
   assert.equal(reset.account.pollConfirmed, false);
@@ -403,7 +407,7 @@ for (const [index, sport] of sports.entries()) test(sport + ' · Game Day across
   const target = f.target();
   const { plan } = f.teacher('accounts.resetWeekPreview', { week: 'week6', target });
   assert.equal(plan.canReset, true);
-  assert.deepEqual(plan.affectedWeeks.map(w => w.key), ['week6']);
+  assert.deepEqual(plan.affectedWeeks.map(w => w.key), ['week6', 'week7']);
   assert.deepEqual(f.db, before);
   for (const key of ['expectedVersion', 'expectedRecordVersion']) {
     assert.equal(f.send('admin.accounts.resetWeek', { sessionToken, week: 'week6', confirmation: 'RESET WEEK 6',
@@ -476,7 +480,7 @@ test('a dropped Game Day response blocks double clicks, retries the original req
   assert.throws(() => League.validate(invalid, f.db.rows[0].state.organization), { code: 'VALIDATION' });
 });
 
-async function portal() {
+async function portal(renderCoach) {
   const { featuresForProgress } = await import('../site/assets/management.js');
   const { renderPoll } = await import('../site/assets/poll.js');
   const { renderGameDay } = await import('../site/assets/game-day.js');
@@ -486,7 +490,7 @@ async function portal() {
   const js = source('site/assets/admin.js').replace(/^import .+;\n/gm, '');
   const context = vm.createContext({
     document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, SPORT_IDS: sports,
-    featuresForProgress, renderPoll, renderGameDay, RankingCore: Ranking, currentLeague, renderSeasonHome, renderSeasonResults, renderPressRow,
+    featuresForProgress, renderPoll, renderGameDay, renderCoach, RankingCore: Ranking, currentLeague, renderSeasonHome, renderSeasonResults, renderPressRow,
     esc: escapeText, money: String, localDate
   });
   vm.runInContext(js.slice(0, js.lastIndexOf('\nif (!isAdminLocation(location.href))')) + `
@@ -514,7 +518,8 @@ test('instructor markup and View as Student isolate saved poll history, media an
   const ui = await portal();
   assert.match(ui.settings(), /data-global-week="week5"/);
   assert.match(ui.settings(), /data-global-week="week6"/);
-  assert.doesNotMatch(ui.settings(), /data-global-week="week7"/);
+  assert.match(ui.settings(), /data-global-week="week7"/);
+  assert.doesNotMatch(ui.settings(), /data-global-week="week8"/);
   const f = service('womens-soccer');
   f.override('week5', true);
   const ready = await ui.read(f.detail());
@@ -611,4 +616,201 @@ test('Week 6 instructor markup exposes the submitted work while preview respects
   assert.doesNotMatch(ui.show(info, 'game-day', true), /Which system won|Prairie Index|data-day-save/);
   assert.doesNotMatch(ui.show(info, 'overview', true), /data-week-assignment=|data-detail-tab="game-day"/);
   assert.deepEqual(f.db, before);
+});
+
+test('Week 7 stays gated with earlier work missing, even if the instructor unlocks it', () => {
+  const f = service('baseball');
+  f.override('week7', true);
+  const original = copy(f.db), detail = f.detail();
+  assert.equal(detail.account.effectiveWeeks.week7, true);
+  assert.equal(detail.account.availableWeeks.week7, false);
+  assert.equal(detail.record.progression.currentWeek, 'week5');
+  assert.equal(detail.record.progression.behind, true);
+  assert.equal(detail.record.features.coach, false);
+  assert.equal(detail.record.league.coach, undefined);
+  assert.equal(f.send('student.league.coach', { accessCode, expectedVersion: 17,
+    change: { stage: 'pregame', step: 'start', starterIds: f.opening.season.starters[0] } }).error.code, 'FEATURE_LOCKED');
+  assert.deepEqual(f.db, original);
+});
+
+function coachService(sport) {
+  const f = service(sport, true, coachFixture(sport));
+  f.db.features.weeks.week5 = f.db.features.weeks.week6 = true;
+  return f;
+}
+
+for (const [idx, sport] of sports.entries()) test(sport + ' · Week 7 transport, receipts, read-only inspection and reset', () => {
+  const f = coachService(sport), action = 'student.league.coach';
+  const get = () => validateRecord(f.send('student.get', { accessCode }).data.record);
+  const starterIds = f.opening.gameDay.starterIds;
+  const start = { stage: 'pregame', step: 'start', starterIds };
+  const version = () => f.db.rows[0].state.version;
+  function reject(change, code, expectedVersion = version(), id = randomUUID()) {
+    const rows = copy(f.db.rows);
+    assert.equal(f.send(action, { accessCode, change, expectedVersion }, id).error?.code, code);
+    assert.deepEqual(f.db.rows, rows);
+  }
+  function commit(change, testRetry) {
+    const expectedVersion = version(), id = randomUUID();
+    const request = { accessCode, change, expectedVersion };
+    const response = f.send(action, request, id);
+    assert.equal(response.ok, true, JSON.stringify(response.error));
+    const record = validateRecord(response.data.record);
+    assert.equal(record.version, expectedVersion + 1);
+    if (testRetry) {
+      const saved = copy(f.db);
+      const retry = f.send(action, request, id);
+      assert.equal(retry.data.replayed, true);
+      assert.deepEqual(validateRecord(retry.data.record), record);
+      reject({ ...change, step: 'draft' }, 'VALIDATION', expectedVersion, id);
+      reject(change, 'CONFLICT', expectedVersion);
+      assert.deepEqual(f.db, saved, 'retry and stale tabs cannot post a second change');
+    }
+    return record;
+  }
+  assert.equal(get().league.coach, undefined);
+  reject(start, 'FEATURE_LOCKED');
+  f.override('week7', true);
+  const ready = get();
+  assert.equal(ready.league.coach.stage, 'pregame');
+  assert.equal(ready.progression.currentWeek, 'week7');
+  assert.equal(ready.progression.completedWeeks.week7, false);
+  assert.equal(f.db.features.weeks.week7, undefined);
+  assert.deepEqual(f.db.rows[0].state.league, f.opening, 'opening pregame cannot save');
+  let record = commit(start, idx === 0);
+  assert.equal(record.league.coach.stage, 'call');
+  for (let i = 0; i < 3; i++) {
+    const game = record.league.coach.game;
+    const optionId = game.pending.options[(idx + i) % game.pending.options.length].id;
+    const change = { stage: 'call', step: 'choose', index: i, optionId };
+    if (i === 1 && idx === 0) {
+      f.override('week7', false);
+      reject(change, 'FEATURE_LOCKED');
+      const before = copy(f.db), detail = f.detail();
+      assert.equal(detail.record.league.coach, undefined);
+      assert.equal(detail.progress.coach.game.calls.length, 1);
+      assert.equal(detail.account.seasonGamesPlayed, 9);
+      assert.deepEqual(f.db, before);
+      f.override('week7', true);
+      f.override('week6', false);
+      f.override('week3', false);
+      const relocked = get();
+      assert.equal(relocked.league.gameDay, undefined);
+      assert.equal(relocked.league.season, undefined);
+      assert.equal(relocked.league.poll.games, undefined);
+      assert.equal(relocked.league.poll.media, undefined);
+      assert.deepEqual(relocked.league.coach, record.league.coach);
+    }
+    record = commit(change, i === 1 && idx === 0);
+    assert.equal(record.league.coach.game.calls.length, i + 1);
+    assert.equal(record.league.coach.game.calls[i].selection, optionId);
+    if (i === 1) {
+      assert.equal(f.send('student.logout', { accessCode }).data.loggedOut, true);
+      const restored = f.send('student.login', { accessCode }).data.record;
+      assert.deepEqual(validateRecord(restored), record);
+    }
+  }
+  assert.equal(record.league.coach.stage, 'finish');
+  assert.equal(f.db.rows[0].state.league.poll.checkpoint, 'forecast');
+  if (idx === 0) {
+    f.override('week3', true);
+    f.override('week6', true);
+  }
+  const posted = commit({ stage: 'finish', step: 'finish' }, idx === 0);
+  assert.equal(posted.league.coach.stage, 'review');
+  assert.equal(posted.progression.completedWeeks.week7, false);
+  assert.equal(posted.league.poll.completedGames, 10);
+  assert.equal(posted.league.poll.editions.length, 5);
+  assert.equal(posted.league.gameDay.history.length, 3);
+  assert.deepEqual(posted.league.gameDay.history.slice(0, 2), ready.league.gameDay.history);
+  const complete = commit({ stage: 'review', step: 'review', defend: 1, reconsider: 0 }, idx === 0);
+  assert.equal(complete.progression.completedWeeks.week7, true);
+  assert.equal(complete.progression.availableWeeks.week8, false);
+  assert.equal(complete.league.coach.stage, 'complete');
+  assert.deepEqual(complete.league.coach.review, { defend: 1, reconsider: 0 });
+  assert.deepEqual(complete.league.coach.game, posted.league.coach.game);
+  f.override('week7', false);
+  if (idx === 0) {
+    const relocked = get();
+    assert.equal(relocked.league.coach, undefined);
+    assert.deepEqual(relocked.league.poll, ready.league.poll);
+    assert.deepEqual(relocked.league.gameDay, ready.league.gameDay);
+    f.override('week7', true);
+    const reopened = get();
+    assert.deepEqual(reopened.league.coach, complete.league.coach);
+    assert.deepEqual(reopened.league.poll, complete.league.poll);
+    assert.deepEqual(reopened.league.gameDay, complete.league.gameDay);
+    f.override('week7', false);
+  }
+  const before = copy(f.db), detail = f.detail();
+  assert.equal(detail.readOnly, true);
+  assert.equal(detail.account.coachStarted, true);
+  assert.equal(detail.account.coachComplete, true);
+  assert.equal(detail.account.loginCount, 1);
+  assert.equal(detail.account.seasonGamesPlayed, 10);
+  assert.equal(detail.record.league.coach, undefined);
+  assert.equal(detail.record.league.poll.throughRound, 12);
+  assert.equal(detail.record.league.gameDay.history.length, 2);
+  assert.equal(detail.progress.poll.throughRound, 13);
+  assert.equal(detail.progress.coach.stage, 'complete');
+  assert.deepEqual(detail.progress.coach.review, complete.league.coach.review);
+  assert.equal(detail.activity.filter(e => e.type === 'coach-call').length, 3);
+  assert.equal(detail.activity.filter(e => e.type === 'coach-final').length, 1);
+  assert.equal(f.teacher('dashboard.overview').summary.coachReviewsCompleted, 1);
+  const target = f.target();
+  const { plan } = f.teacher('accounts.resetWeekPreview', { week: 'week7', target });
+  assert.equal(plan.canReset, true);
+  assert.deepEqual(plan.affectedWeeks.map(w => w.key), ['week7']);
+  assert.deepEqual(f.db, before);
+  f.teacher('accounts.resetWeek', { target, week: 'week7', confirmation: 'RESET WEEK 7' });
+  assert.deepEqual(f.db.events.slice(-2), ['backup', 'commit']);
+  assert.deepEqual(f.db.backups.at(-1).rows[0], before.rows[0]);
+  assert.deepEqual(f.db.rows[0].state.league, f.opening);
+  assert.deepEqual(f.db.rows[0].state.receipts, []);
+  assert.equal(f.db.rows[0].codeHash, before.rows[0].codeHash);
+  assert.deepEqual(f.db.rows[1], before.rows[1]);
+  assert.equal(f.detail().account.coachComplete, false);
+});
+
+test('Week 7 lost response retry, View as Student and instructor inspection never duplicate calls', async () => {
+  const f = coachService('womens-basketball'), sent = [];
+  const { renderCoach } = await import('../site/assets/coach.js');
+  const ui = await portal(renderCoach);
+  f.override('week7', true);
+  const student = createSession({
+    makeRequest: (action, fields) => ({ action, requestId: randomUUID(), ...fields }),
+    send({ action, requestId, ...fields }) {
+      const response = f.send(action, fields, requestId);
+      assert.equal(response.ok, true, JSON.stringify(response.error));
+      if (action === 'student.league.coach' && fields.change.step === 'choose') {
+        sent.push({ requestId, ...fields });
+        if (sent.length === 1) throw new Error('Fictional lost response after commit');
+      }
+      return response.data;
+    }
+  });
+  const starterIds = (await student.login(accessCode)).league.coach.starterIds;
+  const initial = await student.saveCoach({ stage: 'pregame', step: 'start', starterIds });
+  const optionId = initial.league.coach.game.pending.options[0].id;
+  const action = { stage: 'call', step: 'choose', index: 0, optionId };
+  await Promise.all([assert.rejects(student.saveCoach(action), /lost response/),
+    assert.rejects(student.saveCoach(action), { code: 'BUSY' })]);
+  assert.equal(student.hasPendingSave, true);
+  assert.deepEqual(student.record, initial);
+  const restored = await student.retry();
+  assert.deepEqual(sent[0], sent[1]);
+  assert.equal(restored.league.coach.game.calls.length, 1);
+  const snapshot = copy(f.db), inspected = await ui.read(f.detail());
+  assert.equal(inspected.account.loginCount, 1);
+  assert.equal(inspected.progress.coach.game.calls.length, 1);
+  for (const preview of [true, false]) {
+    const html = ui.show(inspected, 'coach', preview);
+    assert.match(html, /Read only/);
+    assert.doesNotMatch(html, /data-coach-save|data-reset-week|data-account-operation/);
+  }
+  assert.deepEqual(f.db, snapshot);
+  f.override('week7', false);
+  const locked = await ui.read(f.detail());
+  assert.doesNotMatch(ui.show(locked, 'coach', true), /data-coach-save|class="c7"/);
+  assert.match(ui.show(locked, 'coach'), /Saved coaching decisions/);
 });

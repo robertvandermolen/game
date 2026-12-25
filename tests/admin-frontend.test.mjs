@@ -440,7 +440,7 @@ test("weekly controls show independent class defaults, descriptions and preserve
   assert.match(markup, /recruiting history/); assert.match(markup, /three starting lineup decisions/);
   assert.match(markup, /Always available:.*team creation/);
   assert.match(markup, /data-global-week="week1"/); assert.match(markup, /data-global-week="week2"/);
-  assert.match(markup, /Individual override/); assert.match(markup, /Weeks 7–16 remain locked/);
+  assert.match(markup, /Individual override/); assert.match(markup, /Weeks 8–16 remain locked/);
   assert.doesNotMatch(markup, /data-global-feature/);
 });
 

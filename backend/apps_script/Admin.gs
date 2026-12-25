@@ -16,7 +16,8 @@ var AdminCore = (function () {
     week3: ['Boom or Bust?', 'Opening five games, sports news, performance variability and one playing-time decision.'],
     week4: ['The Board Meeting', 'Select evidence from Weeks 1–3 and confirm a two-page report for Board Meeting 1.'],
     week5: ["Who's Number One?", 'Compare the teams, rank the full league and confirm a Coaches Poll ballot with evidence for the top choice. The night off is optional.'],
-    week6: ['How Much Is an Upset Worth?', 'Play two rounds, call an upset, lock a ranking formula, review predictions and submit an updated Coaches Poll ballot.']
+    week6: ['How Much Is an Upset Worth?', 'Play two rounds, call an upset, lock a ranking formula, review predictions and submit an updated Coaches Poll ballot.'],
+    week7: ['Do You Play It Safe?', 'Coach one scheduled game, compare the risks of each play and save a Coaching Review for Week 8.']
   };
   function weekCatalog() {
     return SportsStorage.weekRules().map(function (rule, index) {
@@ -26,7 +27,7 @@ var AdminCore = (function () {
         implemented: rule.implemented, features: rule.features.slice() };
     });
   }
-  var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed', 'season-started', 'playing-time-saved', 'playing-time-confirmed', 'board-report-saved', 'board-report-confirmed', 'poll-started', 'ballot-saved', 'ballot-confirmed', 'poll-night-off', 'game-day-draft', 'round-played', 'rankings-locked', 'results-reviewed', 'updated-ballot'];
+  var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed', 'season-started', 'playing-time-saved', 'playing-time-confirmed', 'board-report-saved', 'board-report-confirmed', 'poll-started', 'ballot-saved', 'ballot-confirmed', 'poll-night-off', 'game-day-draft', 'round-played', 'rankings-locked', 'results-reviewed', 'updated-ballot', 'coach-lineup', 'coach-start', 'coach-call', 'coach-final', 'coach-review'];
   var OPERATIONS = ['disable', 'reactivate', 'archive', 'restore', 'reset', 'regenerate', 'set-code', 'delete'];
   var FIELDS = {
     'admin.dashboard.overview': [],
@@ -129,6 +130,10 @@ var AdminCore = (function () {
     else if (action === 'student.league.playingTime') types = [request.confirmed ? 'playing-time-confirmed' : 'playing-time-saved'];
     else if (action === 'student.league.boardReport') types = [request.confirmed ? 'board-report-confirmed' : 'board-report-saved'];
     else if (action === 'student.league.pollAdvance') types = [request.checkpoint === 'nightOff' ? 'poll-night-off' : 'poll-started'];
+    else if (action === 'student.league.coach') {
+      types = [{ draft: 'coach-lineup', start: 'coach-start', choose: 'coach-call',
+        finish: 'coach-final', review: 'coach-review' }[request.change.step]];
+    }
     else if (action === 'student.league.gameDay') {
       var step = request.change.step;
       types = [step === 'simulate' ? 'round-played' : step === 'lock' ? 'rankings-locked' :
@@ -218,6 +223,7 @@ var AdminCore = (function () {
         boardReportConfirmed: progression.completedWeeks.week4 === true, boardReportDraft: !!(report && report.draft),
         pollConfirmed: progression.completedWeeks.week5 === true, pollStarted: !!poll,
         pollDraft: !!(poll && !poll.editions.length && poll.ballot && !poll.ballot.confirmed),
+        coachStarted: !!(state.league && state.league.coach), coachComplete: progression.completedWeeks.week7 === true,
         gameDayStarted: !!(state.league && state.league.gameDay), gameDayComplete: progression.completedWeeks.week6 === true,
         weekOverrides: clone(account.weekOverrides), effectiveWeeks: progression.unlockedWeeks,
         availableWeeks: progression.availableWeeks, progression: progression,
@@ -240,6 +246,7 @@ var AdminCore = (function () {
       if (league.poll && (!poll || !poll.games || poll.checkpoint !== league.poll.checkpoint)) poll = LeagueCore.projectPoll(league, full);
       var gameDay = league.gameDay ? LeagueCore.projectGameDay(league, full) : null;
       return { teamCreated: !!state.organization, recruitingComplete: full.complete, boardReports: reports, poll: poll, gameDay: gameDay,
+        coach: league.coach ? LeagueCore.projectCoach(league, full) : null,
         signedRecruits: full.roster.filter(function (player) { return league.signedIds.indexOf(player.id) !== -1; }),
         recruitingHistory: full.recruitingHistory || null,
         lineup: full.lineup || null, season: season, playingTime: season ? season.decision : null,
@@ -464,6 +471,7 @@ var AdminCore = (function () {
           lineupsConfirmed: all.filter(function (account) { return account.lineupConfirmed; }).length,
           playingTimeConfirmed: all.filter(function (account) { return account.playingTimeConfirmed; }).length,
           boardReportsConfirmed: all.filter(function (account) { return account.boardReportConfirmed; }).length,
+          coachReviewsCompleted: all.filter(function (account) { return account.coachComplete; }).length,
           gameDaysCompleted: all.filter(function (account) { return account.gameDayComplete; }).length,
           pollsConfirmed: all.filter(function (account) { return account.pollConfirmed; }).length };
         all.forEach(function (account) { summary[account.status]++; if (account.historicalLoginStatus === 'unknown' && account.loginCount === 0) summary.unknownLoginHistory++; else if (account.loginCount === 0) summary.neverLoggedIn++; if (account.stage === 'team-home') summary.teamsCreated++; if (account.recruitingComplete) summary.recruitingComplete++; });
