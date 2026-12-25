@@ -1,14 +1,14 @@
 import { renderMeeting, bindMeeting } from "./meeting.js?v=20261225-depth";
 import { bindStatHelp } from "./stat-help.js?v=20261225-board2";
 import { renderCoach, bindCoach } from "./coach.js?v=20261225-depth";
-import { renderGameDay, bindGameDay } from "./game-day.js?v=20261225-depth";
+import { renderGameDay, bindGameDay } from "./game-day.js?v=20261225-scores";
 import { SPORT_IDS, sportLabel } from "./catalog.js?v=20261224-poll";
 import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261225-depth";
 import { workingButton, workingNotice } from "./working.js?v=20261224-poll";
 import { escapeText as esc } from "./athletic-type.js?v=20261224-poll";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261224-poll";
 import { createPortraitObserver } from "./player-portraits.js?v=20261225-analytics";
-import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261225-depth";
+import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261225-scores";
 import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261225-board2";
 import { meeting1 } from "./board-data.js?v=20261224-poll";
 import { activeReport } from "./board-report.js?v=20261225-depth";

@@ -218,11 +218,15 @@
 .gd-away summary span { margin-left: .8em; color: #e1edf8; font-weight: 400; }
 .gd-away .cp-pair { margin-block: 1em; align-items: center; }
 .gd-other { display: flex; align-items: center; gap: 1em; justify-content: space-between; padding: .3em 0; text-align: center; }
+.gd-score-pair { white-space: nowrap; }
+.gd-other > span { text-wrap: balance; }
 .gd-other .cp-logo { width: 34px; height: 34px; }
 .gd-results .gd-change { color: #e5f2ff; font-size: 1.06em; }
 .gd-finals .cp-link { margin-bottom: .5em; }
 @media (max-width: 750px) {
   .gd-away summary span { display: block; margin: .45em 0 0; font-size: .9em; }
+  .gd-away .cp-pair { grid-template-columns: minmax(0, 1fr); }
   .gd-other { gap: .45em; }
-  .gd-away table { font-size: .85em; }
+  .gd-away table { font-size: .95em; }
+  .gd-away thead th, .gd-away td { white-space: nowrap; }
 }

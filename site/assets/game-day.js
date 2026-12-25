@@ -26,7 +26,7 @@ const rise = n => n > 0 ? "cp-up" : n < 0 ? "cp-down" : "";
 const move = n => n == null ? "—" : n === 0 ? "Even" :
   `<b class="${rise(n)}"><span aria-hidden="true">${n > 0 ? "▲" : "▼"}</span><span class="sr-only">${n > 0 ? "Up" : "Down"} </span>${Math.abs(n)}</b>`;
 const change = n => `<b class="${rise(n)}">${n > 0 ? "+" : ""}${n.toFixed(1)}</b>`;
-const scoreLine = (view, g) => `${name(view, g.awayId)} ${g.awayScore}–${g.homeScore} ${name(view, g.homeId)}`;
+const scoreLine = (view, g) => `${name(view, g.awayId)} <span class="gd-score-pair">${g.awayScore}–${g.homeScore}</span> ${name(view, g.homeId)}`;
 const units = (sport, n) => {
   const plural = ranking.limits(sport).unit;
   return `${n} ${n === 1 ? plural.replace(/s$/, "") : plural}`;

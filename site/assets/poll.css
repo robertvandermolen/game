@@ -234,3 +234,6 @@
 .cp-new-results strong { font: 700 1.7em SM400Condensed, sans-serif; white-space: nowrap; }
 .cp-new-results article p { color: var(--cp-ice); margin: .5em 0; }
 .cp-new-results .cp-link { margin-top: .5em; }
+@media (max-width: 480px) {
+  .cp-new-results .cp-pair { grid-template-columns: minmax(0, 1fr); }
+}
