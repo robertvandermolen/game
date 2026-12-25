@@ -21,7 +21,7 @@
 .c7 [hidden] { display: none !important; }
 .c7-stage {
   min-width: min(100%,916px);
-  width: min(100%, calc((100svh - 60px) * 5 / 3));
+  width: min(100%, calc((100svh - 64px) * 5 / 3));
   margin: auto;
   container-type: inline-size;
   background: var(--ink);

@@ -290,6 +290,13 @@ export function bindBroadcast(root,c,view,rerender,{blocked,readOnly,save}) {
     dialog.showModal();
     dialog.scrollTop = 0;
   }
+  // Focusing the toolbar can scroll the score strip out of view. Keep a
+  // laptop broadcast together, but leave stacked phone controls in reach.
+  function alignBroadcast() {
+    if (stage.clientWidth >= 916 && !readOnly) {
+      stage.scrollIntoView({block:"start",behavior:"instant"});
+    }
+  }
   function tools() {
     const waiting = frame.phase === "preview";
     const stopped = frame.atEnd || frame.final;
@@ -333,6 +340,7 @@ export function bindBroadcast(root,c,view,rerender,{blocked,readOnly,save}) {
       const period = at("period");
       period.textContent = final ? "Final" : e.period;
       tools();
+      if (phase === "preview" || final) alignBroadcast();
     }
     const clock = final && sportFamily(c.sportKey) === "volleyball" ? "Sets" : preview ? e.clock : clockAt(e,t);
     if (at("clock").textContent !== clock) at("clock").textContent = clock;
@@ -374,12 +382,13 @@ export function bindBroadcast(root,c,view,rerender,{blocked,readOnly,save}) {
       panel.querySelectorAll("[data-c7-option]").forEach(el => el.setAttribute("aria-pressed",el === button));
       panel.querySelector(".c7-caption").textContent = o.description;
       panel.querySelector(".c7-run").disabled = false;
+      alignBroadcast();
       update();
     } else if (button.dataset.coachSave === "choose" && frame.selection) {
       save({stage:"call",step:"choose",index:g.calls.length,optionId:frame.selection.id});
     }
   });
-  dialog.addEventListener("close", () => { clearFocus(); update(); });
+  dialog.addEventListener("close", () => { clearFocus(); update(); alignBroadcast(); });
   at("close").addEventListener("click",() => dialog.close());
   finish?.addEventListener("click", () => {
     if (frame.final && !blocked && !readOnly) save({stage:"finish",step:"finish"});
@@ -414,6 +423,7 @@ export function bindBroadcast(root,c,view,rerender,{blocked,readOnly,save}) {
       case "log": return showDetail("Play-by-play",transcript(c,end));
     }
     update();
+    alignBroadcast();
   }));
   paint(0);
   Promise.all(c.teams.map((team,i) => {

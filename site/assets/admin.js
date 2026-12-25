@@ -1,4 +1,4 @@
-import { renderCoach, bindCoach } from "./coach.js?v=20261225-coach7";
+import { renderCoach, bindCoach } from "./coach.js?v=20261225-coach7b";
 import { renderGameDay, bindGameDay } from "./game-day.js?v=20261224-game6";
 import { SPORT_IDS, sportLabel } from "./catalog.js?v=20261224-poll";
 import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261225-coach7";
@@ -6,7 +6,7 @@ import { workingButton, workingNotice } from "./working.js?v=20261224-poll";
 import { escapeText as esc } from "./athletic-type.js?v=20261224-poll";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261224-poll";
 import { createPortraitObserver } from "./player-portraits.js?v=20261224-portraits";
-import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261225-coach7";
+import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261225-coach7b";
 import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261224-poll";
 import { meeting1 } from "./board-data.js?v=20261224-poll";
 import { activeReport } from "./board-report.js?v=20261224-completion";

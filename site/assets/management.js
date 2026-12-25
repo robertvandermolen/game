@@ -1,4 +1,4 @@
-import { bindCoach, renderCoach } from "./coach.js?v=20261225-coach7";
+import { bindCoach, renderCoach } from "./coach.js?v=20261225-coach7b";
 import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261225-coach7";
 import { nextStep } from "./next-step.js?v=20261225-coach7";
 import { renderGameDay, bindGameDay } from "./game-day.js?v=20261224-nav";
@@ -729,7 +729,7 @@ export function createManagement({ root, session, onLogout }) {
     }
     if (top && resumeTask?.page === route.page) focusSection(resumeTask.selector);
     if ((top || focusToRestore === "coach") && route.page === "coach")
-      root.querySelector(".c7-stage, .c7")?.scrollIntoView?.({ block: "start" });
+      (root.querySelector(".c7-stage") || root.querySelector(".c7"))?.scrollIntoView?.({ block: "start", behavior: "instant" });
     if (top) resumeTask = null;
     if (route.page === "press-row" && pressRowView.storyId) {
       const story = [...root.querySelectorAll("[data-press-story]")].find(element => element.dataset.pressStory === pressRowView.storyId);
