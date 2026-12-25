@@ -449,3 +449,19 @@ test("typing while artwork loads still fills all twelve logos in the latest team
   assert.equal(h.element("preview-city").textContent, "Terre Haute");
   assert.match(h.element("preview-nickname").innerHTML, /NEWEST NAME|Newest Name/);
 });
+
+test("team setup retains a live jersey fallback when mascot rendering is unavailable", async () => {
+  const fixture = await sessionFixture(record({ sport: "football" }));
+  const h = harness(fixture.session);
+  h.ui.showTeam();
+  await tick();
+  assert.equal(h.element("mascot-preview").hidden, true);
+  assert.equal(h.element("jersey-preview").hidden, false);
+  assert.match(h.element("jersey-preview").innerHTML, /jersey-football/);
+  await h.edit("nickname", "Storm");
+  await h.document.querySelector('[data-logo="tempest"]').trigger("click");
+  await tick();
+  assert.match(h.element("jersey-preview").innerHTML, /STORM Football jersey/);
+  assert.equal(h.element("nickname").value, "Storm");
+  assert.equal(h.element("preview-loading").hidden, true);
+});

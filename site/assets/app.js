@@ -28,6 +28,7 @@ let activeWrite = null;
 let pendingIntent = null;
 let needsReload = false;
 let previewRevision = 0;
+let mascotArtwork, teamPreview;
 let sportRevision = 0;
 let homeRevision = 0;
 let sessionRevision = 0;
@@ -96,6 +97,7 @@ function syncControls() {
 
 function showWelcome(message = "") {
   const loading = !api && !message;
+  teamPreview = null;
   view = "welcome";
   window.scrollTo?.(0, 0);
   document.body.dataset.screen = "welcome";
@@ -154,6 +156,7 @@ function showSavedStage() {
 }
 
 function showSports() {
+  teamPreview = null;
   view = "sports";
   window.scrollTo?.(0, 0);
   document.body.dataset.screen = "sports";
@@ -235,6 +238,8 @@ function selectDivision(id) {
 
 async function continueToTeam() {
   if (!sportChoice || activeWrite || session.hasPendingSave) return;
+  // Overlap the single artwork request with the sport save.
+  void loadMascotArtwork();
   if (session.record.sport === sportChoice) { notify(); showTeam(); return; }
   const keepDraft = { ...draft }, keepEdits = hasUnsavedTeamSetup();
   const success = await write(() => session.save(sportChoice), "sport");
@@ -250,7 +255,10 @@ function showTeam() {
   view = "team";
   window.scrollTo?.(0, 0);
   document.body.dataset.screen = "team";
-  root.innerHTML = `<div class="game-shell">${header()}<main class="team-screen"><div class="team-editor"><h1 class="screen-heading team-heading">${athleticText("CREATE YOUR TEAM")}</h1><form id="team-form" novalidate><div class="form-row names-row"><div class="field"><label for="home-city">Home city</label><input id="home-city" value="${esc(draft.homeCity)}" placeholder="Terre Haute" maxlength="48" autocomplete="off" spellcheck="false"></div><div class="field"><label for="nickname">Team nickname</label><input id="nickname" value="${esc(draft.nickname)}" placeholder="Mustangs" maxlength="32" autocomplete="off" spellcheck="false"></div></div><div class="form-row colors-row">${colorField("primaryColor", "Primary color")}${colorField("secondaryColor", "Secondary color")}</div><fieldset class="logos-field"><legend>Team logo</legend><div class="logo-grid" role="radiogroup" aria-label="Team logo">${LOGOS.map((logo) => `<button type="button" class="logo-card${draft.logoId === logo.id ? " is-selected" : ""}" data-logo="${logo.id}" role="radio" aria-checked="${draft.logoId === logo.id}" aria-label="${logo.label}" tabindex="${draft.logoId === logo.id ? "0" : "-1"}"><span aria-hidden="true"></span></button>`).join("")}</div></fieldset></form><button class="back-button" type="button" id="back-to-sports" data-write-control>${backArrow}<span>Back to sports</span></button></div><div class="team-preview-column"><section class="team-preview" aria-label="Live team branding preview"><div class="preview-brand"><div class="preview-logo" id="preview-logo"></div><div class="preview-name"><p id="preview-city"></p><div id="preview-nickname"></div></div></div><div class="jersey-preview" id="jersey-preview" aria-label="Jersey preview"></div></section><button type="button" class="primary-button create-submit" id="create-team" data-write-control><span>Create Team</span>${arrow}</button></div>${statusMarkup()}</main></div>`;
+  root.innerHTML = `<div class="game-shell">${header()}<main class="team-screen"><div class="team-editor"><h1 class="screen-heading team-heading">${athleticText("CREATE YOUR TEAM")}</h1><form id="team-form" novalidate><div class="form-row names-row"><div class="field"><label for="home-city">Home city</label><input id="home-city" value="${esc(draft.homeCity)}" placeholder="Terre Haute" maxlength="48" autocomplete="off" spellcheck="false"></div><div class="field"><label for="nickname">Team nickname</label><input id="nickname" value="${esc(draft.nickname)}" placeholder="Mustangs" maxlength="32" autocomplete="off" spellcheck="false"></div></div><div class="form-row colors-row">${colorField("primaryColor", "Primary color")}${colorField("secondaryColor", "Secondary color")}</div><fieldset class="logos-field"><legend>Team logo</legend><div class="logo-grid" role="radiogroup" aria-label="Team logo">${LOGOS.map((logo) => `<button type="button" class="logo-card${draft.logoId === logo.id ? " is-selected" : ""}" data-logo="${logo.id}" role="radio" aria-checked="${draft.logoId === logo.id}" aria-label="${logo.label}" tabindex="${draft.logoId === logo.id ? "0" : "-1"}"><span aria-hidden="true"></span></button>`).join("")}</div></fieldset></form></div>
+    <section class="team-preview" aria-label="Live team branding preview"><div class="preview-brand"><div class="preview-logo" id="preview-logo"></div><div class="preview-name"><p id="preview-city"></p><div id="preview-nickname"></div></div></div><div class="uniform-preview"><canvas id="mascot-preview" role="img" hidden></canvas><div class="jersey-preview" id="jersey-preview" hidden></div><span id="preview-loading" role="status"><span class="work-spinner" aria-hidden="true"></span>Loading preview…</span></div></section>
+    <button class="back-button" type="button" id="back-to-sports" data-write-control>${backArrow}<span>Back to sports</span></button>
+    <button type="button" class="primary-button create-submit" id="create-team" data-write-control><span>Create Team</span>${arrow}</button>${statusMarkup()}</main></div>`;
   for (const [id, key] of [["home-city", "homeCity"], ["nickname", "nickname"]]) {
     $(id).maxLength = key === "homeCity" ? 96 : 64;
     $(id).addEventListener("input", () => {
@@ -294,7 +302,7 @@ function showTeam() {
   $("create-team").addEventListener("click", () => void openConfirmation());
   paintSwatches();
   bindRecovery();
-  void paintBranding(true);
+  startTeamPreview();
 }
 
 function setColor(slot, value) {
@@ -307,7 +315,7 @@ function setColor(slot, value) {
   const hex = details.querySelector("[data-hex]");
   if (document.activeElement !== hex) hex.value = draft[slot];
   paintSwatches();
-  changedDraft(true);
+  changedDraft();
 }
 
 function paintSwatches() {
@@ -316,11 +324,11 @@ function paintSwatches() {
   }
 }
 
-function changedDraft(repaintLogos = false) {
+function changedDraft() {
   if (session.hasPendingSave) notify("Save not confirmed. Retry the same save or reload saved progress.", true);
   else if (needsReload) notify("Your saved progress changed elsewhere. Reload to continue.", true);
   else notify("Preview only. Save your choices by confirming Create Team.");
-  void paintBranding(repaintLogos);
+  void paintBranding();
   validDraft();
 }
 
@@ -338,23 +346,90 @@ function isComplete() {
   return validName(current.homeCity, 48, true) && validName(current.nickname, 32, true);
 }
 
-async function paintBranding(repaintLogos = false) {
-  const revision = ++previewRevision;
-  const current = { ...draft };
-  const logo = await renderLogo(current.logoId, current);
-  if (view !== "team" || revision !== previewRevision) return;
-  $("preview-logo").innerHTML = logo;
-  $("preview-city").textContent = current.homeCity || "Terre Haute";
-  $("preview-nickname").innerHTML = athleticText(current.nickname || "Mustangs");
-  $("jersey-preview").innerHTML = renderJersey({ ...current, sport: session.record.sport, logoSvg: logo, number: 40, nickname: current.nickname || "Mustangs" });
-  {
-    const rendered = await Promise.all(LOGOS.map((item) => renderLogo(item.id, current)));
-    if (view !== "team" || revision !== previewRevision) return;
-    LOGOS.forEach((item, index) => {
-      const target = document.querySelector(`[data-logo="${item.id}"] span`);
-      if (target) target.innerHTML = rendered[index];
-    });
+function loadMascotArtwork() {
+  if (!window.Image?.prototype.decode || !window.Path2D) return Promise.resolve(null);
+  if (!mascotArtwork) {
+    const atlas = new Image();
+    atlas.src = "./assets/images/mascot-heads.png?v=20261225-mascots";
+    mascotArtwork = Promise.all([import("./mascot.js?v=20261225-mascots"), atlas.decode()])
+      .then(([module]) => ({ ...module, atlas }))
+      .catch(() => { mascotArtwork = null; return null; });
   }
+  return mascotArtwork;
+}
+
+function startTeamPreview() {
+  const canvas = $("mascot-preview");
+  const preview = { canvas, loading: true };
+  teamPreview = preview;
+  const fallback = () => {
+    if (teamPreview !== preview) return;
+    preview.update = null;
+    preview.loading = false;
+    void paintBranding();
+  };
+  loadMascotArtwork().then(art => {
+    if (teamPreview !== preview) return;
+    if (!art) return fallback();
+    preview.update = art.mountMascot(canvas, art.atlas, fallback);
+    preview.colors = art.previewColors;
+    preview.loading = false;
+    void paintBranding();
+  }).catch(fallback);
+  void paintBranding();
+}
+
+async function paintBranding() {
+  const revision = ++previewRevision;
+  const preview = teamPreview;
+  if (!preview) return;
+  const current = { ...draft };
+  const nickname = normalizeName(current.nickname) || "Mustangs";
+  const city = normalizeName(current.homeCity) || "Terre Haute";
+  $("preview-city").textContent = city;
+  $("preview-nickname").textContent = nickname;
+  $("preview-city").classList.toggle("long", Array.from(city).length > 19);
+  $("preview-nickname").classList.toggle("long", Array.from(nickname).length > 11);
+  $("preview-nickname").classList.toggle("very-long", Array.from(nickname).length > 20);
+  const colors = preview.colors ? preview.colors(current) : current;
+  const palette = colors.primaryColor + colors.secondaryColor;
+  // Share in-flight logo work with subsequent keystrokes and logo selections.
+  if (preview.palette !== palette) {
+    preview.palette = palette;
+    preview.grid = Promise.all(LOGOS.map(item => renderLogo(item.id, colors).catch(() => "")));
+  }
+  const rendered = await preview.grid;
+  if (view !== "team" || revision !== previewRevision || teamPreview !== preview) return;
+  if (preview.painted !== palette) {
+    LOGOS.forEach((item, index) => {
+      document.querySelector(`[data-logo="${item.id}"] span`).innerHTML = rendered[index] || esc(item.label);
+    });
+    preview.painted = palette;
+    if (rendered.includes("")) preview.palette = preview.painted = null;
+  }
+  const index = LOGOS.findIndex(item => item.id === current.logoId);
+  const logo = rendered[index];
+  if (preview.logo !== logo) {
+    $("preview-logo").innerHTML = logo;
+    preview.logo = logo;
+    preview.logoPaths = Array.from($("preview-logo").querySelectorAll("path"), path => ({
+      d: path.getAttribute("d"), fill: path.getAttribute("fill"),
+    }));
+  }
+  if (preview.loading) return;
+  const sport = session.record.sport;
+  const canvas = preview.canvas;
+  if (preview.update) {
+    canvas.closest(".team-preview").style.setProperty("--kit-light", current.secondaryColor + "33");
+    canvas.setAttribute("aria-label", `${LOGOS[index].label} mascot wearing the ${nickname} ${sportLabel(sport)} uniform, number 40`);
+    preview.update({ ...current, nickname, sport, logoPaths: preview.logoPaths });
+    if (!preview.update) return;
+  } else {
+    $("jersey-preview").innerHTML = renderJersey({ ...current, sport, logoSvg: logo, number: 40, nickname });
+  }
+  $("preview-loading").hidden = true;
+  canvas.hidden = !preview.update;
+  $("jersey-preview").hidden = !!preview.update;
 }
 
 // Use the initiating button and the visible screen's live region together.
@@ -461,6 +536,7 @@ async function openConfirmation() {
 }
 
 async function showHome() {
+  teamPreview = null;
   view = "home";
   management?.dispose();
   management = createManagement({ root, session, onLogout: () => void logout() });

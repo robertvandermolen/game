@@ -38,6 +38,8 @@ const glyphs = {
   "9": "M3 0H17L20 3V29L17 32H0V26H14V19H3L0 16V3ZM6 6V13H14V6Z",
 };
 
+export function athleticGlyph(letter) { return glyphs[letter]; }
+
 export function escapeText(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 }
