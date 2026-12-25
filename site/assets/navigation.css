@@ -244,3 +244,9 @@
   .banner-numbers > div { padding-inline: 8px; }
   .banner-numbers > div:last-child { flex: 1.75; }
 }
+
+.next-summary { display: inline-block; color: #aae1ff; margin-left: .4em; text-underline-offset: .2em; }
+.home-bye, .home-reports { grid-column: 1 / -1; min-width: 0; }
+.home-bye .sim-preview { margin-block: 0; }
+.home-reports { display: flex; gap: .6em 1.6em; flex-wrap: wrap; }
+.home-reports button.text-button { margin: 0; }

@@ -143,11 +143,13 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
 .signing-cost strong { font-family: SM400Condensed, sans-serif; font-size: 1.6em; }
 .signing-card > p { color: var(--light); margin: 10px 0 20px; }
 .signing-buttons { display: grid; gap: 12px; }
-.signing-card .signing-reason { color: #e3cda6; font-size: .8em; margin-bottom: 0; line-height: 1.55; }
-.signing-result { background: #153e4b; border: 1px solid #5d9a99; border-radius: 12px; padding: 24px 30px; margin-bottom: 28px; }
-.signing-result h2 { font-size: 1.6em; }
-.signing-result p { margin: 12px 0 0; }
-.signing-result .text-button { color: #9edbff; font: inherit; margin-top: 10px; }
+.signing-card .signing-reason { color: #ffda94; font-size: .92em; line-height: 1.5; }
+.signing-unavailable:disabled { background: transparent; border: 0; color: #b1c6de; padding: 6px; opacity: 1; }
+.signing-card .signing-impact, .signing-confirmation .signing-impact { color: #a4dbff; font-weight: bold; margin-top: .8em; }
+.signing-result { display: flex; flex-wrap: wrap; gap: 6px 1em; align-items: center; background: #153e4b; border: 1px solid #5d9a99; border-radius: 10px; padding: 10px 18px; margin-bottom: 18px; }
+.signing-result strong { color: #95eac1; text-transform: uppercase; font-size: .9em; }
+.signing-result .text-button { display: inline-flex; align-items: center; gap: .6em; margin-left: auto; color: #9edbff; font: inherit; }
+.recruiting-main .text-button svg { width: 1.25em; height: .9em; }
 .feature-lock { position: relative; display: inline-flex; align-items: stretch; }
 .feature-lock > button { border: 0; background: none; color: var(--light); display: flex; align-items: center; gap: 12px; white-space: nowrap; }
 .feature-lock svg { width: .85em; height: 1.1em; color: #85cdfb; flex-shrink: 0; }
@@ -234,13 +236,14 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
 .loading-league { max-width: 650px; margin: 55px auto; text-align: center; }
 .loading-league .management-primary { margin-top: 30px; }
 .management-dialog { width: min(92vw, 620px); }
-.signing-confirmation { padding: clamp(27px, 3vw, 45px); font-size: 17px; }
+.signing-confirmation { padding: clamp(20px, 3vw, 40px); font-size: 17px; line-height: 1.4; }
 .signing-confirmation h2 { font-size: 33px; }
-.confirm-player { font-size: 27px; font-weight: 750; margin: 28px 0 5px; }
-.signing-confirmation dl { border-top: 1px solid #42617c; border-bottom: 1px solid #42617c; padding: 15px 0; margin: 25px 0; }
-.signing-confirmation dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; margin: 14px 0; }
+.signing-confirmation .confirm-player { color: white; font-size: 25px; font-weight: 750; margin: 18px 0 4px; }
+.signing-confirmation > p { margin: 0; }
+.signing-confirmation dl { border-top: 1px solid #42617c; border-bottom: 1px solid #42617c; padding: 6px 0; margin: 18px 0; }
+.signing-confirmation dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin: 10px 0; }
 .signing-confirmation dt, .signing-confirmation > p { color: #c1d3e4; }
-.signing-confirmation dd { margin: 0; font-weight: 750; }
+.signing-confirmation dd { margin: 0; text-align: right; font-weight: 750; font-variant-numeric: tabular-nums; }
 .signing-confirmation .management-primary { width: auto; font-size: 16px; }
 @media (max-width: 1350px) {
   .management-header { gap: 22px; }
@@ -356,9 +359,10 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
   .league-history { grid-column: auto; }
   .opponent-grid { grid-template-columns: 1fr; }
   .home-totals { font-size: 14px; }
-  .signing-result { padding: 22px; }
+  .signing-result { padding: 14px; }
   .management-footer { font-size: 12px; }
-  .signing-confirmation .confirmation-actions { flex-direction: column-reverse; gap: 15px; }
+  .signing-confirmation { font-size: 15px; }
+  .signing-confirmation .confirmation-actions { flex-direction: column-reverse; gap: 6px; margin-top: 16px; }
   .signing-confirmation .management-primary { width: 100%; }
 }
 @media (max-width: 380px) {
@@ -372,7 +376,74 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
 }
 
 .player-name { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.recruit-availability { font-size: .68em; line-height: 1.3; color: var(--light); white-space: normal; }
+.recruit-slot { font-size: max(.8em, 12px); line-height: 1.3; color: #a4dbff; white-space: normal; }
+.recruit-slot.is-blocked { color: #ffda94; }
+
+/* Match the roster layout while keeping the remaining spots above both columns. */
+.recruiting-banner { padding-block: clamp(16px, 1.4vw, 32px); min-height: 0; }
+.recruiting-banner .banner-numbers > div:nth-child(2) { flex: 1.45; }
+.recruiting-main { margin-top: clamp(16px, 1.5vw, 32px); }
+.recruiting-main .section-heading { flex-wrap: wrap; gap: .4em 1em; margin-bottom: .8em; }
+.recruiting-main .section-heading h2 { margin-right: auto; }
+.recruiting-main .section-heading .text-button { color: #a4dbff; font-size: .94em; }
+.recruit-needs { display: flex; flex-wrap: wrap; gap: 10px; }
+.recruit-needs .recruit-need {
+  display: flex; align-items: center; gap: .8em; flex: 1 1 155px; max-width: 20em;
+  min-height: 60px; padding: .7em .9em; border: 1px solid #527694; border-radius: 8px;
+  color: #f7faff; text-align: left; background: #123153; font-size: .95em; line-height: 1.25;
+}
+.recruit-need strong { font: 700 1.7em/1.1 SM400Condensed, sans-serif; color: #a4dbff; }
+.recruit-need span { font-weight: 700; }
+.recruit-need small { display: block; color: #c7d9ea; font-weight: 400; margin-top: .22em; font-size: max(.84em, 12px); }
+.recruit-need.extra { border-style: dashed; border-color: #8cbeda; }
+.recruit-need.used { background: transparent; color: var(--light); border-color: var(--line); }
+.recruit-need.used strong { color: #95eac1; font-family: Arial, sans-serif; }
+.recruit-needs button:hover, .recruit-needs button:focus-visible { border-color: #a4dbff; background: #21486c; }
+.recruit-needs button[aria-pressed="true"] { border-color: #8bd3ff; background: #1b426a; box-shadow: inset 0 -3px #8bd3ff; }
+.recruit-key { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5em 1.4em; margin: .9em 0 2em; color: var(--light); font-size: max(.85em, 13px); }
+.recruit-key span { color: #a4dbff; font-weight: 700; }
+.recruiting-main .recruit-filters { font-size: max(.9em, 14px); align-items: center; }
+.recruiting-main .shortlist-star { min-width: 36px; min-height: 44px; }
+.recruiting-main .player-cell { min-width: 165px; }
+.recruiting-main .mini-stats dt { overflow-wrap: anywhere; }
+.recruiting-main .roster-sidebar { gap: 14px; min-width: 0; }
+.recruiting-main .roster-sidebar .management-panel { padding: clamp(16px, 1.4vw, 28px); }
+.recruiting-main .mini-stats { margin-block: 16px; padding-top: 14px; }
+.recruiting-main .selection-identity { grid-template-columns: 35% minmax(0,1fr); gap: 14px; }
+.recruiting-main .selection-identity h3, .recruiting-main .selection-identity .player-bio { margin-block: 8px 0; line-height: 1.3; }
+.recruiting-main .selection-identity .player-role { padding: 0; }
+.recruiting-main .selection-identity h3 { font-size: clamp(22px, 1.8vw, 44px); margin-bottom: 4px; }
+.recruiting-main .roster-sidebar :is(.management-primary,.management-secondary) { padding-block: 10px; min-height: 44px; }
+.recruiting-main .signing-card p { margin-block: 6px 12px; }
+.back-to-recruits { display: none; }
+@media (min-width: 761px) {
+  .recruiting-main .roster-sidebar { position: sticky; top: 12px; max-height: calc(100dvh - 24px); overflow-y: auto; }
+}
+@media (max-width: 760px) {
+  .recruiting-banner { gap: 14px; }
+  .recruiting-banner .banner-numbers > div { padding-inline: 9px; }
+  .recruiting-banner .banner-numbers > div:first-child { padding-left: 0; }
+  .recruiting-banner .banner-numbers > div:last-child { padding-right: 0; text-align: right; }
+  .recruiting-main .section-heading h2 { font-size: 24px; }
+  .recruiting-main .section-heading { gap: 0 8px; }
+  .recruiting-main .section-heading .text-button { font-size: 13px; }
+  .recruit-needs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .recruit-needs .recruit-need { gap: 9px; padding: 8px; font-size: 14px; max-width: none; }
+  .recruit-key { font-size: 13px; margin-bottom: 22px; }
+  .recruiting-main .recruit-filters { gap: 8px; align-items: end; margin-bottom: 12px; }
+  .recruiting-main .recruit-filters label { min-width: 0; flex: 1; max-width: none; }
+  .recruiting-main .recruit-filters select { width: 100%; }
+  .recruiting-main .recruit-filters > span { display: block; flex-basis: 100%; font-size: 13px; }
+  .recruiting-main :is(.recruit-filters,.mobile-sort-controls) select { font-size: 16px; }
+  .recruiting-main .player-table :is(th,td):first-child { display: none; }
+  .recruiting-main .player-cell { min-width: 105px; }
+  .recruiting-main .player-select { gap: 7px; }
+  .recruiting-main .player-table :is(th,td):last-child { padding-right: 6px; }
+  .recruiting-main .player-table :is(th,td) { padding-inline: 4px; }
+  .recruiting-main .player-table :is(th,td):nth-child(2) { padding-left: 10px; }
+  .recruiting-main .player-table .money-cell .column-sort { white-space: normal; max-width: 6em; }
+  .back-to-recruits { display: block; justify-self: start; color: #a4dbff; }
+}
 
 /* Week progression tools share the existing management palette and type. */
 .rate-controls, .comparison-pickers, .decision-controls { display: flex; flex-wrap: wrap; gap: 16px; margin: 20px 0; }

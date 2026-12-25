@@ -29,6 +29,7 @@ function meetingTask(meeting, page) {
   const { bank, draft } = meeting.brief;
   const start = page === "board-report" ? "Explore your first five games and prepare Board Meeting 1." :
     "Compare the new results and revisit both coaching decisions for Board Meeting 2.";
+  if (!bank && meeting.draft) return task(page, "original-draft", "Continue your original-format report or start a new edition.");
   if (!bank) return task(page, "brief-start", start);
   const missing = bank.groups.find(g => !draft?.choices[g.key]);
   return task(page, "brief-edit", missing ? "Choose evidence for " + missing.label + "." :
@@ -67,7 +68,7 @@ function gameDay(league) {
   if (!day || !league.poll) return null;
   const game = (focus, description) => task("game-day", focus, description);
   switch (day.stage) {
-    case "prepare": return game("prepare", "Play the league’s night off to reach your next matchup.");
+    case "prepare": return game("prepare", "Your team has a bye. The other teams play before you pick an upset.");
     case "first": return day.upsetId
       ? game("lineup", "Check your starters and simulate the first round.")
       : game("matchup", "Review both matchups and predict one upset.");

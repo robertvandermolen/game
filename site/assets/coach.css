@@ -290,3 +290,4 @@
   .c7 dd { text-align: left; }
   .c7-overflow th:first-child { max-width: 120px; white-space: normal; }
 }
+.c7 .c7-consequence { text-align: center; font-weight: 700; margin-block: .75em; }

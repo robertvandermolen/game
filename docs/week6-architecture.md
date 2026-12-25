@@ -18,7 +18,12 @@ script lock, segmented row image, transaction journal and activity receipt.
 The last saved draft survives logout. Reads never start a round.
 
 GameDayCore records which Week 5 checkpoint preceded the first change.
-An explicit prepare action plays the round 10 bye if it is still pending.
+When round 10 is pending, Team Home and Game Day show the same fixtures.
+**Simulate League Games & View Matchups** issues the existing prepare action once.
+If Week 5 already played the round, opening Week 6 goes straight to matchups.
+The collapsible recap reads the pre-bye and post-bye editions and the two
+recorded finals. Each managed round shows the score and actual pregame picks
+before the next decision. The coached review remains separate.
 The first managed lineup starts with the starters from Games 6 and 7.
 Each simulation records the Game Day starters and the latest confirmed
 playing-time plan. It applies the adjustment when both roles match. The

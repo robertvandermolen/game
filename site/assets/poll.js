@@ -1,8 +1,8 @@
-import { openingCard, byeCard } from "./simulation.js?v=20261225-analytics";
+import { openingCard, byeCard } from "./simulation.js?v=20261225-depth";
 import { evidenceTerm, metricNumber, statTerm } from "./stat-help.js?v=20261225-analytics";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261225-analytics";
+import { aspnMark } from "./broadcast.js?v=20261225-depth";
 
 // Archive, evidence and statistics are all server-derived. Only navigation
 // and edits to an unpublished ballot live in this view.
@@ -98,6 +98,32 @@ function calculation(p, view) {
 function form(p, id) {
   const games = finals(p, id).slice(-3);
   return `<span class="cp-form" aria-label="Last ${games.length} results, oldest first">${games.map(g => `<span data-result="${result(g, id)}" title="${esc(g.date)} · ${name(p, opponent(g, id))} · ${score(g, id)}">${result(g, id)}</span>`).join("")}</span>`;
+}
+// Games 6 and 7 belong to the first ballot. The impact rows already
+// contain the observed statistic and participation for each of these games.
+function openingResults(p) {
+  const own = standing(p, "student"), info = p.impact;
+  const recent = finals(p, "student").slice(5, 7);
+  if (recent.length !== 2) return "";
+  const stat = info && { id: info.statisticId, format: info.statisticFormat };
+  return `<section class="cp-panel cp-new-results" tabindex="-1">
+    <div class="cp-line"><div><p class="cp-tag">Games 6 &amp; 7 · Final · ${scoreUnit(p)}</p>
+      <h3>${name(p, "student")} · ${record(p, own)}</h3>
+      <p>${term(p, "League position", "standingRank")} #${own.rank} of ${p.teams.length} · ${term(p, "Strength of schedule", "sos")} ${percent(own.sos.value)}</p>
+    </div></div>
+    <div class="cp-pair">${recent.map((g, i) => {
+      const other = opponent(g, "student");
+      return `<article><div class="cp-line"><div class="cp-club">${logo(p, other)}
+        <span>Game ${6+i} · ${g.homeId === "student" ? "vs." : "at"} ${name(p, other)}</span></div>
+        <strong>${score(g, "student")}</strong></div>
+        ${info ? `<p>${evidenceTerm(info, p.sportKey, [], info.statisticLabel)}</p>${info.players.map(player => {
+          const log = player.logs.find(item => item.gameId === g.id);
+          return `<div class="cp-line"><span>${esc(player.name)}</span><b>${!log ? "Unavailable" : log.participated ? metricNumber(stat, log.value) : "Did not play"}</b></div>`;
+        }).join("")}` : ""}
+        ${p.games ? gameLink(p,g,"Box score") : ""}</article>`;
+    }).join("")}</div>
+    ${info?.applies === false ? "<p>A lineup change paused your playing-time plan for these games.</p>" : ""}
+  </section>`;
 }
 function standings(p, view) {
   const showPoints = soccer(p);
@@ -386,6 +412,7 @@ export function renderPoll(league, view = {}, { completedWeeks, review, readOnly
   view.tab ??= p.ballot?.confirmed ? "official" : p.ballot ? "ballot" : "standings";
   const published = p.editions.length > 0;
   const voting = !view.waitForReview && !p.ballot?.confirmed;
+  const recap = p.checkpoint === "opening" && view.tab === "standings" && !published;
   const status = view.week === 6 ? renderWeekStatus(6, {
     completedWeeks, confirmed: league.gameDay?.stage === "complete", draft: true,
     detail: "Your new ballot and ranking system are final. You can revisit your forecasts on Game Day.",
@@ -408,6 +435,7 @@ export function renderPoll(league, view = {}, { completedWeeks, review, readOnly
       <div class="cp-mast">${aspnMark()}<h2>Coaches Poll</h2>
         <span>${readOnly ? "Read-only preview · " : ""}${view.week === 6 ? "Week 6 · How Much Is an Upset Worth?" : "Week 5 · Who’s Number One?"}</span>
       </div>
+      ${recap ? openingResults(p) : ""}
       <div class="cp-line"><div><b>If everybody played tomorrow, who would you pick to win?</b>
         <p>${voting ? `Rank all ${p.teams.length} teams including yours, choose one fact for No. 1 and submit. There’s no single right ballot.` :
           "League standings reflect results. The poll reflects how all five coaches voted."}</p></div>

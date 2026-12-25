@@ -6,34 +6,36 @@ identity, model, or future performance rating. All names, reports, interviews,
 statistics, teams and history are fictional. Photographs are supplied separately
 by SMWC Athletics and are never used to infer a player record.
 
-Existing onboarding selections map explicitly: `basketball` →
+The original onboarding selections map to the corresponding women’s variants. `basketball` →
 `womens-basketball`, `soccer` → `womens-soccer`, and `volleyball` →
 `womens-volleyball`. `football`, `baseball`, and `softball` retain their keys.
-The generator also supports the three corresponding `mens-` variants for
-configuration and automated fixtures, without adding a student setup step. A
-variant may use an existing organization with the same sport family.
+Both men’s and women’s variants share the same rules within each sport family.
 
 ## Defaults
 
 All amounts are whole US dollars in a fictional professional setting. Salary
 is an annual commitment. One signing deducts that displayed salary exactly once
-from the dedicated recruiting fund; existing annual payroll does not consume
-that fund. Signing a player increases annual payroll by the same salary. This
+from the dedicated recruiting fund. Existing payroll is separate. Signing a player increases annual payroll by the same salary. This
 milestone does not simulate contract payments or later seasons.
 
-| Sport (both variants where available) | Total roster | Initial roster | Vacancies | Starting recruiting fund | Scheduled games in fictional prior season |
-| --- | ---: | ---: | --- | ---: | ---: |
-| Basketball | 12 | 9 | PG, SF, C | $420,000 | 30 |
-| Soccer | 22 | 18 | GK, DEF, MID, FWD | $500,000 | 22 |
-| Volleyball | 16 | 13 | S, OH, MB | $360,000 | 30 |
-| Football | 45 | 40 | QB, WR, OL, DL, DB | $650,000 | 12 |
-| Baseball | 26 | 22 | P, C, IF, OF | $500,000 | 60 |
-| Softball | 20 | 16 | P, C, IF, OF | $400,000 | 48 |
+Generator 4 supplies one additional roster spot at any position for **each**
+team. A new student team must fill that spot and every required vacancy in
+the table. Each opponent starts with its additional player already assigned.
 
-Role capacities are defined in the `configure(...)` calls:
+| Sport | Total roster | Returning | Required vacancies | Candidates | Recruiting fund | Prior season games |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| Basketball | 13 | 9 | PG, SF, C | 18 | $520,000 | 30 |
+| Soccer | 23 | 18 | GK, DEF, MID, FWD | 20 | $600,000 | 22 |
+| Volleyball | 17 | 13 | S, OH, MB | 15 | $440,000 | 30 |
+| Football | 46 | 40 | QB, WR, OL, DL, DB | 25 | $750,000 | 12 |
+| Baseball | 27 | 22 | P, C, IF, OF | 18 | $600,000 | 60 |
+| Softball | 21 | 16 | P, C, IF, OF | 16 | $500,000 | 48 |
 
+The `configure(...)` totals describe minimum coverage for new teams and
+fixed capacities for versions 1–3. Each new team finishes with one player
+above these minimums at exactly one position.
 
-| Sport | Final position capacities |
+| Sport | Required coverage |
 | --- | --- |
 | Basketball | PG 2, SG 2, SF 3, PF 2, C 3 |
 | Soccer | GK 2, DEF 7, MID 7, FWD 6 |
@@ -56,18 +58,27 @@ configuration. Existing generator-v1 saves retain their current USD settings;
 a currency revision needs the same versioning/migration review as other saved
 league configuration. Students cannot supply or override currency settings.
 
-Each league starts with 15 candidates. Players have one position in this round;
-the display does not imply secondary-position eligibility. Some candidates may
-have a position already filled, so the board explains that no opening remains.
-Prices vary independently of generated statistics and observations. There is
-no combined rating or guaranteed best choice.
+Generator 4 offers at least three contracts per required position and two
+per other position, including kickers and punters. Independently seeded
+shuffles assign contract ranges and board order. Experience and workload
+slightly affect price within a range. The simulator never uses price or
+interview answers as performance inputs.
 
-The server checks position capacity, affordability and the least expensive
-remaining completion before accepting every signing. Because each player has
-one role, summing the cheapest needed candidates for each role gives an exact
-completion check. A signing that would prevent filling every remaining role
-is rejected with an explanation. The public candidate fields `recruitable` and
-`signingBlockReason` use these same rules for the confirmation screen.
+The server applies signings in saved order. Each signing satisfies a required
+vacancy first. Once a position reaches its minimum, a signing there uses
+the discretionary spot. With one position per player, the exact minimum
+completion cost is the sum of the cheapest remaining contracts for required
+roles plus the cheapest unused contract if the extra spot remains. A player
+cannot count twice. The server rejects signings that would leave an
+infeasible remainder. It never returns a suggested combination.
+
+`openings` describes required vacancies. The separate `discretionary`
+field gives availability and the signed player ID, or is null on legacy
+leagues. The same server function computes `recruitable`, `signingBlockReason`
+and `signingPreview` and rechecks the signing at save time. The preview
+includes the remaining money, roster spots, required vacancies and the
+effect on the additional spot. The original recruiting history marks the
+discretionary signing even when it happened first.
 
 ## Stable generation and storage
 
@@ -89,6 +100,13 @@ chooses **Simulate First 5 Games**.
 Compact state stores `schemaVersion: 1`, the league's `generatorVersion`, `seed`,
 `leagueId`, `sportKey`, `signedIds`, `shortlistIds`, and `portraitAssignments`.
 Every permanent player ID has a persisted portrait entry, including `null`.
+Generator 4 packs each recruiting event as `[type, playerId, recordedAt]` with
+a fourth value for the interview question ID or shortlist boolean. This
+retains exact timestamps and bounds the cost of a larger pool. Generators
+1–3 keep their existing event objects when present. They retain all 15 original
+candidates, salary structures, roster sizes, completion rules and statistics,
+including on a targeted week reset. Only creation of a new league selects
+the current generator.
 The generator reconstructs content from that version and seed on read. Signing
 changes the player's team and uniform number, preserves their ID, photograph,
 statistics and report, removes them from available candidates and shortlist,
@@ -107,7 +125,7 @@ are described separately in [the recruiting upgrade](recruiting-upgrade.md).
 ## Portraits and sport statistics
 
 The backend pools match the 339 approved entries in the runtime catalog.
-The initial roster and all 15 original candidates get distinct photos, even
+The initial roster and every original candidate get distinct photos, even
 after recruiting closes. The original candidate ID keeps the same face through
 signing. Opponent rosters retain `null` and use the jersey fallback.
 
@@ -149,19 +167,21 @@ are available for traditional scouting. Scouting never advances the season.
 
 ## Automated verification
 
-Run `node --test tests/league.test.cjs` (or use the Node binary bundled with the
+Run `node --test tests/league.test.cjs tests/recruiting-balance.test.cjs` (or use the Node binary bundled with the
 local ChatGPT application if Node is not on `PATH`). The suite covers all nine
 variants, explicit defaults, deterministic reconstruction in an Apps Script V8
 context, distinct private seeds, legal and illegal spending, preservation of
 an affordable completion after each accepted signing, immutable decisions,
 duplicate player protection, stable interviews, unique persistent photographs,
 goalkeeper restrictions, fictional-name uniqueness, sport-specific totals/rates,
-and corrupt-state rejection. Storage/API suites cover version conflicts,
+and corrupt-state rejection. The balance suite tests 50 independent markets
+per variant against a separate completion-cost calculation, including first
+available, low-cost and alternate signing orders. Storage/API suites cover version conflicts,
 duplicate request receipts, failed saves and second-session retrieval.
 
 ## Player statistics and lineup evidence
 
-New leagues use generator version 3. Versions 1 and 2 retain their original
+New leagues use generator version 4. Versions 1–3 retain their original
 deterministic generation. New opportunity counts come from a separate seeded
 stream. Missing historical counts remain unavailable. Compact league state includes recruiting events,
 history completeness metadata and optional Week 2 decisions/assignments. No read

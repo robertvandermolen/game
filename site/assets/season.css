@@ -109,3 +109,139 @@
 
 .season-stat-explanation { color: #b8cfe4; font-size: .8em; }
 .season-stat-explanation summary { cursor: pointer; color: #8bd3ff; }
+
+/* Opening finals use the club palette and the same score cards during the
+   reveal and on a return visit. Keep the full table usable on narrow screens. */
+.season-home .opening-link { display: block; color: #9ddaff; }
+.season-home .season-results:only-of-type,
+.season-home:not(:has(.season-standings)) .season-results { grid-column: 1 / -1; }
+.opening-five {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(14px, 1.3vw, 26px);
+  align-items: start;
+  max-width: 1720px;
+  container: opening / inline-size;
+}
+.opening-header {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(14px, 2vw, 28px);
+  padding: 20px clamp(20px, 2.4vw, 40px);
+  border: 1px solid #416785;
+  border-top: 3px solid var(--club-light, #91cff6);
+  border-radius: 12px;
+  background: linear-gradient(108deg, var(--club-shade, #12345a), #0b2240 85%);
+}
+.opening-header .broadcast-team-logo { width: clamp(70px, 6.7vw, 106px); }
+.opening-header p, .opening-task .round-eyebrow {
+  margin: 0 0 5px;
+  color: var(--club-light, #b4d6ed);
+  font-size: .84em;
+  font-weight: 750;
+  line-height: 1.25;
+  letter-spacing: .075em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+.opening-header .opening-title { font-size: clamp(36px, 3.9vw, 70px); line-height: 1.05; text-transform: uppercase; }
+.opening-record {
+  text-align: right;
+  color: #a1dcff;
+  font: 700 clamp(56px, 5vw, 90px)/1 SM400Condensed, "Arial Narrow", sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.opening-record small {
+  display: block;
+  color: #e2f0fa;
+  font: 600 clamp(13px, 1.05vw, 18px)/1.3 system-ui, sans-serif;
+  margin-top: 9px;
+}
+.opening-task {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 18px;
+  gap: 18px;
+}
+.opening-task .round-eyebrow { color: #85cdfb; font-size: .74em; }
+.opening-task p:not(.round-eyebrow) { color: #cedfee; margin: 5px 0 0; font-size: .93em; }
+.opening-task .management-primary { flex: none; width: auto; }
+.opening-task .week-status { margin: 10px 0 0; padding: 10px 16px; }
+.opening-games .section-heading, .opening-performances .section-heading { margin-bottom: 8px; gap: 6px 20px; flex-wrap: wrap; }
+.opening-games small, .opening-performances p { font-size: .8em; color: var(--light); }
+.opening-games .section-heading small { text-align: right; }
+.opening-list { list-style: none; margin: 0; padding: 0; }
+.opening-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 13px;
+  padding: 10px 0;
+  border-top: 1px solid #365572;
+}
+.opening-row:last-child { padding-bottom: 0; }
+.opening-row[hidden] { display: none; }
+.opening-row .broadcast-team-logo { width: clamp(42px, 3.5vw, 60px); }
+.opening-row small, .opening-row strong { display: block; line-height: 1.3; }
+.opening-row small { margin-bottom: 3px; }
+.opening-final { text-align: right; font-variant-numeric: tabular-nums; }
+.opening-final span { font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: .75em; }
+.opening-win { color: #95eac1; }
+.opening-loss { color: #ffb7ab; }
+.opening-draw { color: #f2d28d; }
+.opening-final strong { font-size: 1.28em; }
+.opening-five .text-button { color: #90d4ff; font-weight: 650; font-size: .9em; min-height: 40px; }
+.opening-five .text-button:hover { color: white; text-decoration: underline; }
+.opening-five button:focus-visible, .opening-five select:focus-visible { outline: 2px solid #9ddaff; outline-offset: 3px; }
+.opening-five .opening-performances { grid-column: 1 / -1; }
+.opening-performances label { display: inline-flex; align-items: center; gap: 10px; font-size: .86em; color: var(--light); max-width: 100%; }
+.opening-performances select { padding: 10px; background: #0a213d; color: white; border: 1px solid #527694; border-radius: 6px; min-width: 0; }
+.opening-performances .section-heading p { margin: 5px 0; }
+.opening-performances .table-scroll { margin-top: 8px; }
+.opening-performances .season-table { font-size: max(15px, .95em); border-collapse: separate; border-spacing: 0; }
+.opening-performances .season-table th, .opening-performances .season-table td { padding-block: 6px; }
+.opening-performances .season-table th:first-child { position: sticky; left: 0; background: #0b213c; z-index: 1; min-width: 165px; }
+.opening-performances .season-table .text-button { text-align: left; min-height: 30px; }
+.opening-performances .season-table .player-log-link { font-size: .82em; }
+.opening-performances .season-table tr:hover td { background: #1b426a; }
+.opening-five.opening-reveal { max-width: 840px; }
+.opening-reveal .opening-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .opening-reveal .opening-row { animation: opening-arrival 240ms ease-out; }
+  @keyframes opening-arrival { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+}
+@media (min-width: 1190px) {
+  .opening-five:not(.opening-reveal) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); }
+  .opening-five .sports-central { grid-column: 2; }
+  .opening-five .broadcast-story { padding: 25px; gap: 14px; }
+  .opening-five .broadcast-copy h3 { font-size: clamp(28px, 2.35vw, 40px); }
+  .opening-five .sports-central-brand h2 { font-size: 25px; }
+  .opening-five .broadcast-matchup .broadcast-team-logo { width: 75px; }
+  .opening-games { align-self: stretch; display: flex; flex-direction: column; }
+  .opening-games .opening-list { flex: 1; display: flex; flex-direction: column; }
+  .opening-row { flex: 1; }
+  .admin-season-view .opening-five { grid-template-columns: minmax(0,1fr); }
+  .admin-season-view .opening-five .sports-central { grid-column: 1; }
+}
+@container opening (max-width: 646px) {
+  .opening-header, .opening-five .management-panel { padding: 16px; }
+  .opening-header { grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
+  .opening-header .broadcast-team-logo { width: 56px; }
+  .opening-header .opening-title { font-size: 30px; }
+  .opening-header p { font-size: 12px; }
+  .opening-record { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 46px; text-align: left; }
+  .opening-record small { margin: 0; }
+  .opening-task { flex-direction: column; align-items: stretch; gap: 12px; }
+  .opening-task .management-primary { min-height: 44px; padding: 12px; }
+  .opening-five .opening-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 10px; }
+  .opening-row .broadcast-team-logo { width: 35px; }
+  .opening-row .text-button { grid-column: 2 / -1; text-align: left; padding: 3px 0; min-height: 36px; }
+  .opening-final strong { font-size: 1.05em; }
+  .opening-performances .season-table th:first-child { min-width: 118px; max-width: 140px; }
+  .opening-performances .text-button { text-align: left; }
+}

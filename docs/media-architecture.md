@@ -13,6 +13,12 @@ outcomes and private inputs are excluded. The client validates bounded fields
 and links against the public season. All media inherits the authoritative Week 3
 `currentSeason` gate; incomplete earlier weeks receive no season or media.
 
+Opening editions omit standings and league position stories. Coaches Poll
+coverage introduces those stories with the later standings. The Opening Five
+summary limits its carousel and ticker to the original recorded segment,
+excluding previews and the subsequent playing-time decision. The full
+Press Row feed remains available separately.
+
 `broadcast.js` renders the original red-and-white ASPN identity, Sports Central
 and varied story graphics. Its eight-second carousel and independent continuous
 ticker have explicit pause controls, hover/focus pausing, reduced-motion support

@@ -32,7 +32,7 @@ function fixturesPanel(stage, preview) {
 // each mutation, including the interactive game's separate start and final.
 export function simulationCard(stage, {
   preview = {}, roster = [], starterIds = preview.starterIds, review = {}, blocked, readOnly,
-  kicker, action, note = "", className = "", planText
+  kicker, action, note = "", className = "", planText, title = titles[stage]
 } = {}) {
   const link = (page, label, enabled) => enabled && !readOnly
     ? `<button type="button" data-review-before-sim data-route="${page}"${blocked ? " disabled" : ""}>${label}</button>`
@@ -88,7 +88,7 @@ export function simulationCard(stage, {
   return `<section class="sim-preview ${className}" data-simulation="${stage}" tabindex="-1" aria-labelledby="sim-title">
     <div class="sim-copy">
       <p class="sim-eyebrow">${esc(kicker)}</p>
-      <h2 id="sim-title">${titles[stage]}</h2>
+      <h2 id="sim-title">${esc(title)}</h2>
       <p>${introduction}</p>
       ${lineupCopy}${changed}
       ${coach ? `<p data-c7-plan>${esc(planText || planCopy)}</p>` : planCopy ? `<p>${esc(planCopy)}</p>` : ""}
@@ -115,6 +115,8 @@ export function openingCard(league, stage, { review, blocked, readOnly } = {}) {
 export function byeCard(poll, view, action, optional) {
   const preview = { teams: poll.teams, fixtures: poll.schedule.filter(g => g.round === poll.throughRound + 1) };
   return simulationCard("nightOff", { preview, readOnly: view.readOnly, action,
-    kicker: optional ? "Day 2 · Optional" : "Week 6 · Your team has a bye",
+    kicker: optional ? "Week 5 · Day 2 · Optional" : "Week 6 · How much is an upset worth?",
+    title: optional ? "The night off" : "Your team has a bye",
+    note: optional ? "" : "<p>After these games, review the new matchups and pick one underdog to win.</p>",
     className: optional ? "cp-night" : "gd-bye" });
 }

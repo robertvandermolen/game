@@ -15,8 +15,12 @@ signing, one of the student's three lineup decisions and the original playing-ti
 comparison. Students choose a fan concern tied to their evidence and a plan.
 League standings, rankings, polls and subsequent games stay out of this report.
 
-- A recruiting alternative must fit the same position and original budget with
-  the other signings held fixed. Availability says nothing about prior interest.
+- A replacement for a required signing must fit that position. For the additional
+  signing, the other contracts already meet every required minimum. An unsigned
+  recruit from any position can replace that signing if the original fund covers
+  the swap. The preparation table shows costs, prior production, appearances
+  and the resulting balance. Cross-position comparisons keep each role's own
+  totals. Availability says nothing about prior interest.
 - New seasons retain the opening Week 2 comparison across later edits. If an
   older season lacks that history, the report labels the surviving saved
   comparison and marks earlier revisions unavailable. The first confirmed
@@ -35,7 +39,9 @@ for `meeting1` and [`meeting2`](week8-architecture.md). Both use the existing
 authenticated request ID and game revision. The API remains version 1 with
 save schema 3.
 
-1. **Start report** sends `selection: {version: 2, start: true}` with
+1. **Start Week 4 Report** or **Start Week 8 Report** on Team Home or in
+   Front Office starts the meeting once and opens its builder on success. A direct
+   link waits for the same explicit action. The request sends `selection: {version: 2, start: true}` with
    `confirmed: false`. It saves a fixed set of eligible evidence, sources,
    definitions, team branding and option order. Before this action the
    meeting's `brief.bank` is null. Login, navigation and inspection never start it.

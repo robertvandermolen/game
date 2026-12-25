@@ -2,13 +2,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const League = require('../backend/apps_script/League.gs');
+const { createFixtureLeague } = require('./fixtures/league.cjs');
 const { fixture, sports, selection, at } = require('./fixtures/board.cjs');
 
-function create(sport, sample = 0) {
+function create(sport, sample = 0, version = 4) {
   const org = { sport, homeCity: 'Example', nickname: 'Wild Cats', logoId: 'mustangs',
     primaryColor: '#000000', secondaryColor: '#FFFFFF' };
-  return { org, state: League.create({ sport, organization: org, leagueId: 'fixture001',
-    seed: 'fictional-portrait-seed-' + sample }) };
+  return { org, state: createFixtureLeague(League, { sport, organization: org, leagueId: 'fixture001',
+    seed: 'fictional-portrait-seed-' + sample }, version) };
 }
 
 test('the nine independent backend pools can assign every approved runtime ID and no others', async () => {
@@ -31,7 +32,7 @@ test('the nine independent backend pools can assign every approved runtime ID an
 
 test('legacy backfill reserves even passed-over recruits, stays read-only and survives signing', () => {
   for (const sport of sports) {
-    const { state, org } = create(sport);
+    const { state, org } = create(sport, 0, 3);
     const faces = state.portraitAssignments;
     // Simulate a saved face that a fresh allocation would give to an earlier
     // player. Filling the first hole must respect this later reservation.
@@ -97,7 +98,7 @@ test('older null assignments can be completed without changing saved Week 1–5 
 test('validation rejects opponent photos, crossed baseball/soccer IDs and keeper mismatches', () => {
   for (const [sport, id, invalid] of [
     ['softball', 'o-1-1', 'sb51'], ['baseball', 'r-1', 'ms02'], ['mens-soccer', 'c-1', 'ba02'],
-    ['womens-soccer', 'r-1', 'ws50'], ['womens-soccer', 'c-2', 'ws44']
+    ['womens-soccer', 'r-1', 'ws50'], ['womens-soccer', 'c-6', 'ws44']
   ]) {
     const { state, org } = create(sport);
     for (const key of Object.keys(state.portraitAssignments)) state.portraitAssignments[key] = null;

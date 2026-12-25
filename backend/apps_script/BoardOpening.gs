@@ -504,7 +504,8 @@ var BoardOpening = (function () {
         return r.positions.indexOf(p.position) >= 0 && entries.every(function (a) { return week2().calculate(a, r).value !== null; });
       });
       var rates = rate ? entries.map(function (a) { return week2().calculate(a, rate); }) : [];
-      var label = p.name + ' · ' + p.position;
+      var extra = c.league.discretionary && c.league.discretionary.playerId === p.id;
+      var label = (extra ? 'Additional spot · ' : '') + p.name + ' · ' + p.position;
       c.sources[key] = table('Week 1 · ' + p.positionLabel + ' · prior season',
         ['Player','Status','Cost','Games'].concat(rate ? [rate.label,'Calculation'] : ['Production']),
         roster.map(function (row, j) { return [row.name, j ? 'Available' : 'Signed', money(row.cost, e.currency),
@@ -517,7 +518,7 @@ var BoardOpening = (function () {
           prep:[prep('Check the signing price', 'Front Office → Board Reports → Recruiting',
             'Find ' + p.name + ' at ' + price + '. ' + task, question, [key, key + 'usage'])] });
       }
-      var paid = 'We signed ' + p.name + ' (' + p.position + ') for ' + price + '. ';
+      var paid = (extra ? 'Additional spot · ' : 'We signed ') + p.name + ' (' + p.position + ') for ' + price + '. ';
       add('use', 'cost-and-use', 'Cost and opportunity', paid + (used ? last(p) + ' played in ' + used + ' of 5 games.' : 'No appearances yet.'),
         'Compare ' + p.played + ' of ' + p.scheduled + ' games last season with actual use from ' + c.games[0].date +
         ' to ' + c.games[4].date + '.', 'How much evidence do we have about the return on this signing?');
@@ -530,6 +531,34 @@ var BoardOpening = (function () {
         add(a.id, 'price-comparison', 'vs. ' + a.name, paid + a.name + ' was available for ' + money(a.cost, e.currency) + '.',
           'Compare the cost and prior production with ' + a.name + (rate ? ' using ' + rate.label : '') + '.',
           'Which change in opportunity or cost could shift your view of these two players?');
+      });
+      if (!extra) return;
+      // Removing just this signing still covers every required position.
+      // Keep the other contracts fixed and use only the original unsigned
+      // pool. Unlike same-role comparisons, compare costs and role-specific
+      // totals without pretending that different jobs share a common rate.
+      var otherRoles = c.league.recruitingHistory.filter(function (h) {
+        return h.status !== 'signed' && h.player.position !== p.position && h.cost <= p.cost + c.league.budget;
+      });
+      if (!otherRoles.length) return;
+      var source = key + 'depth';
+      c.sources[source] = table('Additional spot · affordable swaps with other signings unchanged',
+        ['Player','Position','Cost','Games','Prior production','Funds left'],
+        [[p.name,p.position,price,p.played + '/' + p.scheduled,p.history,money(c.league.budget,e.currency)]]
+        .concat(otherRoles.map(function (h) {
+          var report = h.player.report;
+          return [h.player.name, h.player.position, money(h.cost,e.currency),
+            report.availability.played + '/' + report.availability.total,
+            report.strengths[1].replace(/^Season record: /, ''), money(c.league.budget + p.cost - h.cost,e.currency)];
+        })));
+      otherRoles.forEach(function (h) {
+        var a = h.player;
+        var intro = 'Additional spot · ' + p.name + ' (' + p.position + ') at ' + price +
+          ' instead of ' + a.name + ' (' + a.position + ') at ' + money(h.cost,e.currency) + '.';
+        out.push({id:p.id + '-depth-' + a.id, angle:'roster-depth', label:label + ' vs. ' + a.name + ' · ' + a.position,
+          intro:intro, detail:intro, prep:[prep('Where to add depth', 'Front Office → Board Reports → Recruiting',
+            'Compare the two roles, prior totals and funds left. Check how often ' + p.name + ' appeared in the first five games.',
+            'Why use the additional spot at ' + p.position + ' instead of ' + a.position + '?', [source,key + 'usage'])]});
       });
     });
     return out;

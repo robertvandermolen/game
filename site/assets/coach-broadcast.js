@@ -2,7 +2,7 @@
 import { statTerm, seasonStatHelp, helpTerm } from "./stat-help.js?v=20261225-analytics";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261225-analytics";
+import { aspnMark } from "./broadcast.js?v=20261225-depth";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 import { createField } from "./coach-motion.js?v=20261225-coach7";
 

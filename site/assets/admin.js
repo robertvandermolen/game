@@ -1,23 +1,23 @@
-import { renderMeeting, bindMeeting } from "./meeting.js?v=20261225-board2";
+import { renderMeeting, bindMeeting } from "./meeting.js?v=20261225-depth";
 import { bindStatHelp } from "./stat-help.js?v=20261225-board2";
-import { renderCoach, bindCoach } from "./coach.js?v=20261225-analytics";
-import { renderGameDay, bindGameDay } from "./game-day.js?v=20261225-analytics";
+import { renderCoach, bindCoach } from "./coach.js?v=20261225-depth";
+import { renderGameDay, bindGameDay } from "./game-day.js?v=20261225-depth";
 import { SPORT_IDS, sportLabel } from "./catalog.js?v=20261224-poll";
-import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261225-board2";
+import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261225-depth";
 import { workingButton, workingNotice } from "./working.js?v=20261224-poll";
 import { escapeText as esc } from "./athletic-type.js?v=20261224-poll";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261224-poll";
 import { createPortraitObserver } from "./player-portraits.js?v=20261225-analytics";
-import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261225-board2";
+import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261225-depth";
 import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261225-board2";
 import { meeting1 } from "./board-data.js?v=20261224-poll";
-import { activeReport } from "./board-report.js?v=20261225-analytics";
+import { activeReport } from "./board-report.js?v=20261225-depth";
 
-import { renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents, currentLeague } from "./season.js?v=20261225-analytics";
-import { renderPoll, renderPollEvidence, bindPoll } from "./poll.js?v=20261225-analytics";
+import { renderOpeningFive, renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents, currentLeague } from "./season.js?v=20261225-depth";
+import { renderPoll, renderPollEvidence, bindPoll } from "./poll.js?v=20261225-depth";
 
-import { bindSportsCentral } from "./broadcast.js?v=20261225-analytics";
-import { renderPressRow, bindPressRow } from "./press-row.js?v=20261225-analytics";
+import { bindSportsCentral } from "./broadcast.js?v=20261225-depth";
+import { renderPressRow, bindPressRow } from "./press-row.js?v=20261225-depth";
 
 const NAV = [["dashboard", "Dashboard", "▦"], ["accounts", "Accounts", "▤"], ["activity", "Activity History", "◷"], ["controls", "Game Controls", "⚑"], ["backups", "Backups", "▱"], ["settings", "Settings", "⚙"]];
 const FEATURES = [{ key: "recruiting", label: "Recruiting" }, { key: "teamStats", label: "Team statistics" }, { key: "advancedAnalytics", label: "Advanced analytics" }, { key: "gameLog", label: "Game log" }];
@@ -218,6 +218,11 @@ function backupsPage() {
 function settingsPage() {
   return '<section class="panel"><h2>Security and privacy</h2><dl class="metric-list"><div><dt>Dashboard</dt><dd>' + esc(ADMIN_URL) + '</dd></div><div><dt>Display time zone</dt><dd>' + ADMIN_TIME_ZONE + '</dd></div><div><dt>Session expiration</dt><dd>' + esc(localDate(new Date(session.expiresAt).toISOString())) + '</dd></div><div><dt>Student account model</dt><dd>Anonymous instructor-chosen or generated access codes</dd></div></dl><p>Administrative authorization is enforced by the backend for every request. Existing code hashes cannot be revealed. Newly issued codes are available only in this session.</p><p>Student names, email addresses, IDs and grades do not belong in this system. All grading remains in Canvas.</p><p class="table-note">No hidden teaching attributes or future simulation mechanics have been fabricated. Instructor-only fields will appear when implemented on the server.</p></section>';
 }
+function rosterOpenings(league) {
+  const roles = league.openings.filter(item => item.count > 0).map(item => item.label + " × " + item.count);
+  if (league.discretionary?.available) roles.push("Any position × 1");
+  return roles.join(", ") || "Roster complete";
+}
 function accountDetail() {
   if (!detail) return pendingReads.has(readKey()) ? "" : unavailable("Choose an account to inspect.");
   if (preview) return studentPreview(detail.record || {});
@@ -241,9 +246,9 @@ function accountDetail() {
   else if (detailTab === "lineup") body = lineupProgress(league, detail.progress?.lineup);
   else if (detailTab === "press-row") body = seasonPresentation(renderPressRow(currentResults(league), pressRowView));
   else if (detailTab === "season" || detailTab === "performance") body = seasonInspection(league, detail.progress?.season, detailTab === "performance");
-  else if (detailTab === "decisions") body = '<section class="panel"><h2>Recorded decisions</h2><h3>Signed recruits</h3><p>' + esc((detail.decisionHistory?.signedPlayerIds || []).map(id => league?.roster.find(player => player.id === id)?.name || id).join(", ") || "None") + '</p><h3>Current shortlist</h3><p>' + esc((detail.decisionHistory?.shortlistedPlayerIds || []).map(id => inspectCandidates.find(player => player.id === id)?.name || id).join(", ") || "None") + '</p><p class="table-note">' + esc(detail.decisionHistory?.historicalEventsBeforeTracking || "Earlier events were not recorded.") + '</p><h3>Account activity</h3>' + activityTable(detail.activity || []) + '</section>';
+  else if (detailTab === "decisions") body = '<section class="panel"><h2>Recorded decisions</h2><h3>Signed recruits</h3><p>' + esc((detail.decisionHistory?.signedPlayerIds || []).map(id => (league?.roster.find(player => player.id === id)?.name || id) + (league?.discretionary?.playerId === id ? " (additional spot)" : "")).join(", ") || "None") + '</p><h3>Current shortlist</h3><p>' + esc((detail.decisionHistory?.shortlistedPlayerIds || []).map(id => inspectCandidates.find(player => player.id === id)?.name || id).join(", ") || "None") + '</p><p class="table-note">' + esc(detail.decisionHistory?.historicalEventsBeforeTracking || "Earlier events were not recorded.") + '</p><h3>Account activity</h3>' + activityTable(detail.activity || []) + '</section>';
   else if (detailTab === "instructor") body = '<section class="panel"><h2>Instructor-only information</h2><p>' + esc(detail.instructorOnly?.note || "Underlying teaching mechanics are not implemented in this milestone.") + '</p></section>';
-  else body = '<section class="panel"><h2>Organization overview</h2><dl class="detail-grid">' + [["Team", account.teamName || "Not created"], ["Sport", account.sport || "Not selected"], ["Progress", progress(account)], ["Created", localDate(account.createdAt)], ["First login", localDate(account.firstLoginAt)], ["Latest login", localDate(account.lastLoginAt)], ["Recorded logins", account.loginCount ?? 0], ["League", league?.leagueId || "Not initialized"], ["Last season", league ? league.lastSeasonRecord.wins + "–" + league.lastSeasonRecord.losses + (league.lastSeasonRecord.draws != null ? "–" + league.lastSeasonRecord.draws : "") : "Not available"], ["Recruiting funds", league ? money(league.budget, league.config.currency) : "Not initialized"], ["Annual payroll", league ? money(league.payroll, league.config.currency) : "Not initialized"], ["Roster", league ? league.roster.length + " / " + league.totalSpots : "Not initialized"]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' + (league ? '<h3>Open roster positions</h3><p>' + esc(league.openings.map(item => item.position + " × " + item.count).join(", ") || "Roster complete") + '</p><h3>Shortlisted recruits</h3><p>' + esc(league.candidates.filter(player => league.shortlistIds.includes(player.id)).map(player => player.name).join(", ") || "None") + '</p>' : "") + '<p class="table-note">Viewing this account does not count as a login or change student progress. Earlier activity and hidden attributes are not reconstructed.</p></section>';
+  else body = '<section class="panel"><h2>Organization overview</h2><dl class="detail-grid">' + [["Team", account.teamName || "Not created"], ["Sport", account.sport || "Not selected"], ["Progress", progress(account)], ["Created", localDate(account.createdAt)], ["First login", localDate(account.firstLoginAt)], ["Latest login", localDate(account.lastLoginAt)], ["Recorded logins", account.loginCount ?? 0], ["League", league?.leagueId || "Not initialized"], ["Last season", league ? league.lastSeasonRecord.wins + "–" + league.lastSeasonRecord.losses + (league.lastSeasonRecord.draws != null ? "–" + league.lastSeasonRecord.draws : "") : "Not available"], ["Recruiting funds", league ? money(league.budget, league.config.currency) : "Not initialized"], ["Annual payroll", league ? money(league.payroll, league.config.currency) : "Not initialized"], ["Roster", league ? league.roster.length + " / " + league.totalSpots : "Not initialized"]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + esc(value) + '</dd></div>').join("") + '</dl>' + (league ? '<h3>Open roster positions</h3><p>' + esc(rosterOpenings(league)) + '</p><h3>Shortlisted recruits</h3><p>' + esc(league.candidates.filter(player => league.shortlistIds.includes(player.id)).map(player => player.name).join(", ") || "None") + '</p>' : "") + '<p class="table-note">Viewing this account does not count as a login or change student progress. Earlier activity and hidden attributes are not reconstructed.</p></section>';
   const inspection = intro + '<nav class="detail-tabs" aria-label="Account inspection">' + tabs.map(([key, label]) => '<button type="button" data-detail-tab="' + key + '" class="' + (detailTab === key ? "is-current" : "") + '">' + label + '</button>').join("") + '</nav>' + body;
   if (reviewingAssignment) return inspection;
   return inspection + weekResetPanel(detail) + '<section class="panel"><h2>Account actions</h2><div class="action-row">' + button("Change access code", 'data-change-code="' + esc(account.gameId) + '"') + ["disable", "reactivate", "archive", "restore", "reset", "regenerate", "delete"].map(operation => button(operation, 'data-account-operation="' + operation + '" data-game="' + esc(account.gameId) + '"', operation === "delete" ? "danger" : "")).join("") + '</div></section>';
@@ -490,6 +495,7 @@ function studentPreview(record) {
   const pages = [
     ['overview', 'Team home'], ['roster', 'Roster'], ['team-stats', 'Team stats', 'teamStats'],
     ['recruiting', 'Recruiting', 'recruiting'], ['lineup', 'Starting lineup', 'startingLineup'],
+    ...(league.season ? [['opening-five', 'Opening Five', 'currentSeason']] : []),
     ['season', 'Results', 'currentSeason'], ['performance', 'Performance', 'performanceAnalysis'],
     ['press-row', 'Press Row', 'currentSeason'], ['playing-time', 'Playing-time decision', 'playingTime'],
     ['board-report', 'Board Report', 'boardReports'], ['board-meeting-2', 'Week 8 report', 'boardFollowUp'], ['coaches-poll', 'Coaches Poll', studentFeatures.gameDay ? 'gameDay' : 'coachesPoll'], ['game-day', 'Game Day', 'gameDay'], ['coach', 'Week 7 coaching', 'coach']
@@ -508,6 +514,7 @@ function studentPreview(record) {
   else if (page === "coaches-poll") content = seasonPresentation(renderPoll(league, pollView, { readOnly: true }));
   else if (page === "board-report" || page === "board-meeting-2") content = meetingInspection(league.boardReports);
   else if (page === "lineup") content = lineupProgress(league);
+  else if (page === "opening-five") content = seasonPresentation(renderOpeningFive(league, seasonView, { completedWeeks: record.progression?.completedWeeks }));
   else if (page === "season") content = seasonPresentation(renderSeasonResults(current, seasonGameId));
   else if (page === "performance" || page === "playing-time") content = seasonPresentation(renderSeasonAnalysis(league, seasonView, { completedWeeks: record.progression?.completedWeeks, assignment: page === "playing-time", readOnly: true }));
   else if (playerId && ["roster", "recruiting"].includes(page)) {
@@ -519,7 +526,9 @@ function studentPreview(record) {
     const roles = [...new Set(players.map(player => player.position))];
     const filters = '<div class="table-toolbar"><label class="field">Position<select data-preview-position="' + board + '">' + selectOptions(roles, state.position, "All positions") + '</select></label><label class="field">Sort by<select data-preview-sort="' + board + '"><option value="">Original order</option>' + columns.map(column => '<option value="' + esc(column.key) + '"' + (state.sortKey === column.key ? ' selected' : '') + '>' + esc(column.label) + '</option>').join('') + '</select></label>' + button(state.direction === 'asc' ? 'Ascending ↑' : 'Descending ↓', 'data-preview-direction="' + board + '"') + '</div>';
     const filtered = filterAndSortPlayers(players, state);
-    content = filters + inspectedPlayers(filtered, league) + (board === 'recruiting' ? '<p class="table-note">Signing and shortlist changes are unavailable in read-only preview. Current shortlist: ' + esc(league.candidates.filter(player => league.shortlistIds.includes(player.id)).map(player => player.name).join(', ') || 'None') + '</p>' : '');
+    const needs = board === "recruiting" ? '<p class="table-note">' +
+      esc(money(league.budget, league.config.currency) + " left · " + rosterOpenings(league)) + '</p>' : "";
+    content = needs + filters + inspectedPlayers(filtered, league) + (board === 'recruiting' ? '<p class="table-note">Signing and shortlist changes are unavailable in read-only preview. Current shortlist: ' + esc(league.candidates.filter(player => league.shortlistIds.includes(player.id)).map(player => player.name).join(', ') || 'None') + '</p>' : '');
   } else {
     const last = league.lastSeasonRecord;
     const week1Open = studentFeatures?.recruiting !== false;
@@ -541,7 +550,7 @@ function studentPreview(record) {
     const catchUp = currentNumber === 1 ? (week1Open ? 'Complete Week 1 recruiting to catch up.' : 'Ask your instructor to reopen Week 1 so you can finish recruiting.') : (unlockedWeeks[currentWeek] === false ? 'Ask your instructor to reopen Week ' + currentNumber + ' so you can finish it.' : currentNumber === 2 ? 'Confirm and save your starting lineup to finish Week 2.' : 'Finish your current assignment before moving on.');
     const notice = behind ? '<section class="panel assignment-notice" role="status"><p class="table-note">ASSIGNMENT PROGRESS</p><h2>YOU’RE BEHIND ON ASSIGNMENTS</h2><p>Week ' + laterNumber + ' is open, but Week ' + currentNumber + ' is unfinished. ' + catchUp + '</p></section>' : '';
     let assignment;
-    if (!week1Done && week1Open) assignment = '<section class="panel preview-assignment" data-week-assignment="week1"><p class="table-note">Week 1</p><h2>Build your next roster</h2><h3>Open roster spots</h3><p>' + esc(league.openings.filter(item => item.count > 0).map(item => item.label + " × " + item.count).join(', ')) + '</p>' + button('View recruiting board', 'data-detail-tab="recruiting"') + '</section>';
+    if (!week1Done && week1Open) assignment = '<section class="panel preview-assignment" data-week-assignment="week1"><p class="table-note">Week 1</p><h2>Build your next roster</h2><h3>Open roster spots</h3><p>' + esc(rosterOpenings(league)) + '</p>' + button('View recruiting board', 'data-detail-tab="recruiting"') + '</section>';
     else if (week1Done && week2Open && !week2Done) assignment = '<section class="panel preview-assignment" data-week-assignment="week2"><p class="table-note">Week 2 · Overrated?</p><h2>Choose your starters</h2><p>' + (league.lineup?.decisions?.length || 0) + ' of 3 starting decisions completed. Confirm and save the lineup to finish Week 2.</p>' + button('Manage starting lineup', 'data-detail-tab="lineup"') + '</section>';
     else if (week3Open && !league.season && !week3Done) assignment = '<section class="panel preview-assignment" data-week-assignment="week3"><p class="table-note">Week 3 · Boom or Bust?</p><h2>Start your season</h2><p>Review the starting lineup before simulating the first five games.</p>' + button('View season opener', 'data-detail-tab="playing-time"') + '</section>';
     else if (week3Open && !week3Done) assignment = '<section class="panel preview-assignment" data-week-assignment="week3"><p class="table-note">Week 3 · Boom or Bust?</p><h2>Who Deserves More Playing Time?</h2><p>Compare a starter and a reserve across your opening five games, then confirm one playing-time decision.</p>' + button('Review playing time', 'data-detail-tab="playing-time"') + '</section>';
@@ -570,11 +579,13 @@ function studentPlayer(player, league, features, recruit) {
   else if (active === 'game-log') content = '<h3>Season history</h3><p>Last season: ' + esc(player.stats.gp) + ' games played.</p><p>Detailed game-by-game logs have not been added to this milestone.</p>';
   else if (active === 'advanced') content = '<h3>Advanced analytics</h3><p>Your instructor has enabled this section. Analytical tools will be introduced in a later milestone.</p>';
   else content = (active === 'overview' ? '<h3>Player details</h3><p>' + esc(player.weightLb + ' lb · ' + player.experience + ' years experience · ' + player.contractYears + ' contract years') + '</p>' : '') + '<h3>Last season</h3><dl class="detail-grid">' + league.config.statColumns.map(column => '<div><dt>' + esc(column.label) + '</dt><dd>' + esc(statValue(player, column, league.config.currency)) + '</dd></div>').join('') + '</dl>';
-  return header + content + '</section>';
+  const impact = player.signingPreview?.usesDiscretionary ? "Uses the additional spot." : "Fills a required position.";
+  const signing = recruit ? '<p>' + esc(player.recruitable ? impact : player.signingBlockReason || "Unavailable") + '</p>' : "";
+  return header + signing + content + '</section>';
 }
 function inspectedPlayers(players, league) {
   const columns = league.config.rosterColumns;
-  return '<section class="panel"><h2>' + (detailTab === "roster" ? "Current roster" : detailTab === "team-stats" ? "Last season · Team stats" : "Available recruits") + '</h2><div class="table-wrap"><table class="admin-table"><thead><tr><th>Player</th><th>Position</th><th>Age</th>' + columns.map(column => '<th>' + esc(column.label) + '</th>').join("") + '<th>' + (detailTab === "recruiting" ? "Signing cost" : "Salary") + '</th></tr></thead><tbody>' + players.map(player => '<tr><td><button type="button" class="account-link" data-player="' + esc(player.id) + '">' + esc(player.number + " · " + player.name) + '</button></td><td>' + esc(player.position) + '</td><td>' + player.age + '</td>' + columns.map(column => '<td>' + esc(statValue(player, column, league.config.currency)) + '</td>').join("") + '<td>' + esc(money(player.salary, league.config.currency)) + '</td></tr>').join("") + '</tbody></table></div></section>';
+  return '<section class="panel"><h2>' + (detailTab === "roster" ? "Current roster" : detailTab === "team-stats" ? "Last season · Team stats" : "Recruiting pool") + '</h2><div class="table-wrap"><table class="admin-table"><thead><tr><th>Player</th><th>Position</th><th>Age</th>' + columns.map(column => '<th>' + esc(column.label) + '</th>').join("") + '<th>' + (detailTab === "recruiting" ? "Signing cost" : "Salary") + '</th></tr></thead><tbody>' + players.map(player => '<tr><td><button type="button" class="account-link" data-player="' + esc(player.id) + '">' + esc(player.number + " · " + player.name) + '</button></td><td>' + esc(player.position) + '</td><td>' + player.age + '</td>' + columns.map(column => '<td>' + esc(statValue(player, column, league.config.currency)) + '</td>').join("") + '<td>' + esc(money(player.salary, league.config.currency)) + '</td></tr>').join("") + '</tbody></table></div></section>';
 }
 function inspectedPlayer(player, league) {
   const report = player.report;
@@ -797,7 +808,7 @@ function bind() {
     mediaCleanup = () => { broadcastCleanup?.(); feedCleanup?.(); pollCleanup?.(); };
     bindSeasonEvents(root, seasonView, () => render());
     for (const element of root.querySelectorAll('[data-season-game]')) element.addEventListener('click', () => { seasonGameId = element.dataset.seasonGame; detailTab = 'season'; playerId = null; render(); });
-    for (const element of root.querySelectorAll('[data-season-player]')) element.addEventListener('click', () => { detailTab = 'roster'; playerId = element.dataset.seasonPlayer; previewPlayerTab = 'game-log'; render(); });
+    for (const element of root.querySelectorAll('[data-season-player]')) element.addEventListener('click', () => { detailTab = 'roster'; playerId = element.dataset.seasonPlayer; previewPlayerTab = element.dataset.playerTab || 'game-log'; render(); });
     for (const element of root.querySelectorAll('[data-route]')) element.addEventListener('click', () => { detailTab = { 'season-analysis': 'performance', 'playing-time': preview ? 'playing-time' : 'performance', 'season-results': 'season', 'press-row': 'press-row', 'coaches-poll': 'coaches-poll', 'game-day': 'game-day', roster: 'roster', home: 'overview' }[element.dataset.route] || 'overview'; playerId = null; render(); });
   }
   root.querySelector(".mobile-nav-toggle")?.addEventListener("click", event => { const open = root.querySelector(".admin-sidebar").classList.toggle("is-open"); event.currentTarget.setAttribute("aria-expanded", String(open)); });

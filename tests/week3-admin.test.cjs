@@ -16,7 +16,7 @@ function fixture(featuresForProgress) {
   const render = name => (...args) => { renderCalls.push({ name, args }); return '<section>' + name + ' PRIVATE-SEASON-NEWS</section>'; };
   const context = vm.createContext({ currentLeague: league => league, featuresForProgress, document: { getElementById: () => ({}) }, SPORT_IDS: ['mens-basketball'], sportLabel: value => value,
     createAssetLoader: () => () => {}, ADMIN_URL: 'https://robertvandermolen.github.io/game/admin/', esc: value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'),
-    localDate: value => value || 'Not recorded', money: value => String(value), renderSeasonHome: render('seasonHome'), renderSeasonResults: render('seasonResults'), renderSeasonAnalysis: render('seasonAnalysis'), renderPlayerSeason: render('playerSeason'),
+    localDate: value => value || 'Not recorded', money: value => String(value), renderOpeningFive: render('openingFive'), renderSeasonHome: render('seasonHome'), renderSeasonResults: render('seasonResults'), renderSeasonAnalysis: render('seasonAnalysis'), renderPlayerSeason: render('playerSeason'),
     fixtureRecord: record, fakeSeason, renderCalls, calls, meeting1: { title: 'Board Meeting 1' } });
   vm.runInContext(adminSource.slice(0, bootstrap) + '\nsession={authenticated:true,hasPending:false,call:(...args)=>calls.push(args)};detail={record:fixtureRecord,account:{gameId:"league-001",teamName:"Fixture Foxes",sport:"mens-basketball",status:"active"},progress:{season:fakeSeason}};globalThis.show=(tab,record=fixtureRecord)=>{detailTab=tab;return studentPreview(record);};globalThis.inspect=tab=>{detailTab=tab;return accountDetail();};globalThis.weekControls=()=>controlsPage();', context);
   return { context, record, renderCalls, calls };
@@ -43,10 +43,10 @@ test('read-only student preview never renders private season content when prereq
     if (mode === 'recruiting') record.league.complete = false;
     if (mode === 'lineup') record.league.lineup.confirmed = false;
     if (mode === 'week3Locked') for (const key of ['currentSeason', 'performanceAnalysis', 'playingTime', 'gameLog']) record.features[key] = false;
-    for (const tab of ['overview', 'season', 'performance', 'playing-time']) {
+    for (const tab of ['overview', 'opening-five', 'season', 'performance', 'playing-time']) {
       const html = f.context.show(tab, record);
       assert.doesNotMatch(html, /PRIVATE-SEASON-NEWS|data-week-assignment="week3"/);
-      assert.doesNotMatch(html, /data-detail-tab="(?:season|performance|playing-time)"/);
+      assert.doesNotMatch(html, /data-detail-tab="(?:opening-five|season|performance|playing-time)"/);
     }
   }
   assert.deepEqual(f.renderCalls, []); assert.deepEqual(f.calls, []); assert.deepEqual(f.record, before);
@@ -57,6 +57,8 @@ test('eligible preview renders saved season and analysis without saving or advan
   const f = fixture(featuresForProgress), before = structuredClone(f.record);
   assert.match(f.context.show('overview'), /seasonHome/);
   assert.match(f.context.show('season'), /seasonResults/);
+  assert.match(f.context.show('opening-five'), /openingFive/);
+  assert.ok(!f.renderCalls.find(item => item.name === "openingFive").args[2].reveal);
   assert.match(f.context.show('performance'), /seasonAnalysis/);
   assert.match(f.context.show('playing-time'), /seasonAnalysis/);
   for (const call of f.renderCalls.filter(item => item.name === 'seasonAnalysis')) assert.equal(call.args[2].readOnly, true);

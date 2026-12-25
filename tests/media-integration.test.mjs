@@ -58,3 +58,23 @@ test('transport rejects unsupported media, unknown story links, colors and futur
   }
   const old=structuredClone(league.season);delete old.media;assert.equal(validateSeason(old).media,undefined);
 });
+
+test('an older feed hides league position in early coverage and preserves the later poll edition', () => {
+  const { league } = fixture("womens-soccer");
+  const media = league.season.media;
+  const rank = { ...media.stories[0], category: "race", id: "race", headline: "Formal ranking headline", post: "Formal ranking post" };
+  media.stories.unshift(rank);
+  media.featuredIds = [rank.id, ...media.featuredIds.slice(0,5)];
+  media.ticker.unshift({ type: "story", storyId: rank.id, label: "Formal ranking ticker" });
+  const before = structuredClone(league);
+  assert.doesNotMatch(renderSeasonHome(league), /Formal ranking/);
+  assert.doesNotMatch(renderPressRow(league), /Formal ranking/);
+  const late = { ...league, poll: {}, season: { ...league.season, completedGames: 7 } };
+  assert.match(renderSeasonHome(late), /Formal ranking headline/);
+  assert.match(renderSeasonHome(late), /Formal ranking ticker/);
+  assert.match(renderPressRow(late), /Formal ranking post/);
+  assert.deepEqual(league, before);
+  const legacy = { ...league, season: { ...league.season, media: undefined, news: [rank] } };
+  assert.doesNotMatch(renderSeasonHome(legacy), /Formal ranking/);
+  assert.doesNotMatch(renderPressRow(legacy), /Formal ranking/);
+});

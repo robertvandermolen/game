@@ -1,5 +1,5 @@
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark, renderMediaGraphic } from "./broadcast.js?v=20261225-analytics";
+import { aspnMark, renderMediaGraphic, coverageAvailable } from "./broadcast.js?v=20261225-depth";
 
 export const PRESS_FILTERS = Object.freeze([
   { id: "for-you", label: "For You" },
@@ -30,7 +30,7 @@ function storiesFor(league) {
   const season = league?.season;
   if (!season) return [];
   const source = Array.isArray(season.media?.stories) ? season.media.stories : Array.isArray(season.news) ? season.news : [];
-  return source.map((story, index) => {
+  return source.filter(story => coverageAvailable(league, story)).map((story, index) => {
     const game = season.games?.find(game => game.id === story.gameId);
     const own = story.involvesStudent === true || story.teamId === "student" || story.teamIds?.includes("student") || game && [game.homeId, game.awayId].includes("student");
     const post = story.post || story.summary || (story.paragraphs || []).filter(Boolean).slice(0, 2).join(" ") || story.preview || story.headline || "";

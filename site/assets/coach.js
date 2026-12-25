@@ -1,10 +1,10 @@
 import { statTerm } from "./stat-help.js?v=20261225-analytics";
-import { simulationCard } from "./simulation.js?v=20261225-analytics";
+import { simulationCard } from "./simulation.js?v=20261225-depth";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261225-analytics";
+import { aspnMark } from "./broadcast.js?v=20261225-depth";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
-import { bindBroadcast, broadcast, box, probabilityChart, likelihood, player, percent, breakdown } from "./coach-broadcast.js?v=20261225-analytics";
+import { bindBroadcast, broadcast, box, probabilityChart, likelihood, player, percent, breakdown } from "./coach-broadcast.js?v=20261225-depth";
 
 const logo = t => `<span class="c7-mark" data-logo-id="${esc(t.logoId)}" data-logo-primary="${esc(t.primaryColor)}" data-logo-secondary="${esc(t.secondaryColor)}"></span>`;
 const button = (step, label, blocked) => `<button type="button" data-coach-save="${step}"${blocked ? " disabled" : ""}>${label}</button>`;
@@ -85,11 +85,18 @@ function review(c, view, { blocked, readOnly, inspect }) {
   const choose = (key,label) => `<label>${label}
     <select data-c7-pick="${key}"${blocked ? " disabled" : ""}><option value="">Choose a call</option>
     ${g.calls.map((call,i) => `<option value="${i}"${picks[key] === i ? " selected" : ""}>${i+1} · ${esc(call.title)}</option>`).join("")}</select></label>`;
+  const [us, them] = g.score;
+  const outcome = us > them ? "Win" : us < them ? "Loss" : "Draw";
+  const team = c.teams[0];
+  const record = [team.wins + Number(us > them), team.losses + Number(us < them)];
+  if (sportFamily(c.sportKey) === "soccer") record.push(team.draws + Number(us === them));
   return `${header(c,final ? "Coaching Review" : "Saved coaching decisions")}
     <section class="c7-paper">
       <div class="c7-final"><strong>${logo(c.teams[0])} ${esc(c.teams[0].nickname)}</strong>
       <div><b class="c7-kicker">${final ? "Final" : "At checkpoint"}${sportFamily(c.sportKey) === "volleyball" ? " · Sets" : ""}</b>
       <h2>${g.score.join(" – ")}</h2></div><strong>${esc(c.teams[1].nickname)} ${logo(c.teams[1])}</strong></div>
+      ${final && ["review","complete"].includes(c.stage) ? `<p class="c7-consequence">${outcome} · ${statTerm("Record", "record", c.sportKey)} ${record.join("–")}
+        · ${statTerm("Pregame win chance", "eloWin", c.sportKey)} ${percent(c.win)}</p>` : ""}
       ${probabilityChart(c,g.events.length)}
       <details><summary>Player and team statistics</summary>${box(c,g.events.length)}</details>
       <button type="button" data-c7-replay="0">Watch recorded plays</button>

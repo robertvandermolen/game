@@ -2,13 +2,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const League = require('../backend/apps_script/League.gs');
+const { createFixtureLeague } = require('./fixtures/league.cjs');
 const Week2 = require('../backend/apps_script/Week2.gs');
 const sports = ['mens-basketball','womens-basketball','mens-soccer','womens-soccer','mens-volleyball','womens-volleyball','football','baseball','softball'];
 const clone = v => JSON.parse(JSON.stringify(v));
 const at = '2026-12-21T12:00:00.000Z';
-function fixture(sport = 'basketball', seed = 'week-two-fixture-seed-0001') {
+function fixture(sport = 'basketball', seed = 'week-two-fixture-seed-0001', version = 4) {
   const org = {sport:sport.replace(/^(mens|womens)-/,''),homeCity:'Terre Haute',nickname:'Mustangs',logoId:'mustangs',primaryColor:'#0D2C6C',secondaryColor:'#61AEE1'};
-  const state = League.create({sport,organization:org,seed,leagueId:'league-fixture-0001'});
+  const state = createFixtureLeague(League,{sport,organization:org,seed,leagueId:'league-fixture-0001'},version);
   return {org,state,project:s => League.project(s,org)};
 }
 function choicesFor(league) {
@@ -37,7 +38,7 @@ test('existing v1 players retain byte-identical identity, totals, reports and al
   };
   const hashes = ['dfe94dcce0caa66f874d61da71f076ed4544c205f324de49c03033f72256b6bb','56d26ceca3eec3d9c574f399a060c480ace87db5e5de81b54a960a9734f48e01','3ed697cd0e182117cce481bb6fbc39ea5a054b3ff07e32b0986961740849b681','8ff5d2e9e5dc092a864ee666da9b5306ff907efde1a7d784db0d98c2bc7e339f','bf7c25f1a1d36e4295bdf7627ece2aae57a54b224729ec4436ba91c6b7e1a215','1b4e7b5f4218e9aeae11409e5d915ee048a02db749165b434441392bad7e480b','1c84d864a6ce2029175f412ea1f31e10ad656b2291c6f92756a645e691c76f66','4f508dee80575e23755ecf4fc04b7bb90152b2a40e870941cf09e0d557410664','70c6cb01e33d444d842b8f8282a86bfcbd2eaf7271c96d48e5af77df68c43b9b'];
   sports.forEach((sport,i)=>{
-    const f=fixture(sport,'legacy-compatible-seed-0001');f.state.generatorVersion=1;delete f.state.recruitingEvents;delete f.state.recruitingHistoryComplete;
+    const f=fixture(sport,'legacy-compatible-seed-0001',1);delete f.state.recruitingEvents;delete f.state.recruitingHistoryComplete;
     if (['womens-soccer','baseball','softball'].includes(sport)) {
       const assigned = sport === 'womens-soccer' ? soccerPortraits : {};
       for (const id of Object.keys(f.state.portraitAssignments)) f.state.portraitAssignments[id] = assigned[id] ?? null;
@@ -45,7 +46,8 @@ test('existing v1 players retain byte-identical identity, totals, reports and al
     const saved = clone(f.state), p = f.project(f.state);
     assert.deepEqual(f.state, saved, 'Reading an old save must not persist cosmetic assignments');
     // Verify every fill, then undo only the new fills for the original full-record checksum.
-    const players = p.roster.concat(p.candidates).map(player => {
+    // signingPreview is a new UI projection, not part of a v1 player.
+    const players = p.roster.concat(p.candidates).map(({signingPreview, ...player}) => {
       assert.ok(player.portraitId);
       return saved.portraitAssignments[player.id] === null ? { ...player, portraitId: null } : player;
     }).concat(...p.opponents.map(t => t.roster));
@@ -106,16 +108,16 @@ test('history keeps all original recruits and separates signed, shortlisted and 
   const other=f.project(state).candidates[0];
   state=League.apply(state,f.org,{type:'shortlist',playerId:other.id,selected:true,recordedAt:at});
   const history=f.project(clone(state)).recruitingHistory;
-  assert.equal(history.length,15);const entry=history.find(e=>e.player.id===selected.id);
+  assert.equal(history.length,18);const entry=history.find(e=>e.player.id===selected.id);
   assert.equal(entry.status,'signed');assert.equal(entry.signedAt,at);assert.equal(entry.cost,selected.salary);assert.deepEqual(entry.player,original.recruitingHistory.find(e=>e.player.id===selected.id).player);
   assert.deepEqual(entry.interviews,[{questionId:'role',recordedAt:at}]);assert.ok(entry.considered);
   assert.equal(history.find(e=>e.player.id===other.id).status,'shortlisted');
   assert.ok(history.filter(e=>e.status==='available').every(e=>!e.considered));
   while(!f.project(state).complete) { const p=f.project(state).candidates.find(p=>p.recruitable);state=League.apply(state,f.org,{type:'sign',playerId:p.id,recordedAt:at}); }
-  assert.equal(f.project(clone(state)).recruitingHistory.length,15);
+  assert.equal(f.project(clone(state)).recruitingHistory.length,18);
   const remaining=f.project(state).candidates[0].id;
   for(let i=0;i<6;i++) state=League.apply(state,f.org,{type:'shortlist',playerId:remaining,selected:i%2===0,recordedAt:at});
-  assert.equal(state.recruitingEvents.filter(e=>e.type==='shortlist'&&e.playerId===remaining).length,2,'Repeated toggles retain first recorded activity without unbounded cell growth');
+  assert.equal(state.recruitingEvents.filter(e=>e[0]==='shortlist'&&e[1]===remaining).length,2,'Repeated toggles retain first recorded activity without unbounded cell growth');
 });
 
 test('every sport supports three decisions on existing roster without recruiting and fills eligible unique starters',()=>{

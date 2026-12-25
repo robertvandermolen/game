@@ -246,3 +246,4 @@
   .bm-prep li { gap:8px; }
   .bm .br-export { display:flex; }
 }
+.board-report .bm-introduction { font-size: .96em; color: #daeafa; line-height: 1.5; margin: .6em 0 1em; max-width: none; }

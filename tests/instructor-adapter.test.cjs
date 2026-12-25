@@ -517,7 +517,8 @@ test('completed recruiting closes only the student projection while instructor h
   const priorDetail = detail(f, token, 'league-003'), games = f.games();
   const signedIds = priorDetail.progress.signedRecruits.map(player => player.id);
   const historical = clone(priorDetail.progress.recruitingHistory), logins = priorDetail.account.loginCount;
-  assert.equal(historical.length, 15); assert.ok(signedIds.length > 0);
+  assert.equal(historical.length, 16); assert.equal(signedIds.length, 5);
+  assert.equal(historical.filter(entry => entry.discretionary).length, 1);
   assert.ok(priorDetail.record.league.candidates.length > 0);
   const changed = f.admin(token, 'admin.controls.set', { week: 'week2', enabled: true, targets: [target(priorDetail.account)] });
   assert.equal(changed.ok, true, JSON.stringify(changed));

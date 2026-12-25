@@ -149,6 +149,15 @@ function lineupProjection(value) {
       return { slotId: text(item.slotId, 80), playerId: item.playerId == null ? null : text(item.playerId, 100), source: item.source };
     }) };
 }
+// A shortlist, the original pool and any report alternatives all draw on
+// the same bounded class (up to 25 prospects in current football leagues).
+const MAX_RECRUITS = 30;
+function openingProjection(value) {
+  return list(value, 20, item => {
+    object(item);
+    return { position: text(item.position, 20), label: text(item.label, 100), count: number(item.count, true) };
+  });
+}
 function playerProjection(value, candidate = false) {
   object(value); object(value.stats); object(value.report); object(value.report.availability);
   const stats = {};
@@ -182,6 +191,16 @@ function playerProjection(value, candidate = false) {
     if (typeof value.recruitable !== "boolean" || !(value.signingBlockReason === null || typeof value.signingBlockReason === "string")) projectionError();
     result.recruitable = value.recruitable;
     result.signingBlockReason = value.signingBlockReason === null ? null : text(value.signingBlockReason);
+    if (value.signingPreview != null) {
+      const preview = object(value.signingPreview);
+      if (!value.recruitable) projectionError();
+      result.signingPreview = {
+        usesDiscretionary: boolean(preview.usesDiscretionary),
+        budgetAfter: number(preview.budgetAfter, true), spotsAfter: number(preview.spotsAfter, true),
+        openingsAfter: openingProjection(preview.openingsAfter),
+        discretionaryAvailableAfter: boolean(preview.discretionaryAvailableAfter)
+      };
+    }
   }
   return result;
 }
@@ -370,7 +389,7 @@ function boardEvidence(raw, sportKey) {
     recruits: list(raw.recruits, 15, item => ({
       ...recruit(item), positionLabel: text(item.positionLabel, 100), openings: number(item.openings, true),
       observedGames: finiteOrNull(item.observedGames), strength: text(item.strength, 500), concern: text(item.concern, 500),
-      alternatives: list(item.alternatives, 15, recruit),
+      alternatives: list(item.alternatives, MAX_RECRUITS, recruit),
     })),
     lineups: list(raw.lineups, 3, item => {
       object(item);
@@ -600,10 +619,10 @@ export function validateLeague(value) {
   });
   const result = { sportKey: value.sportKey, sportLabel: text(value.sportLabel, 100), leagueId: text(value.leagueId, 100), seasonLabel: text(value.seasonLabel, 100),
     lastSeasonRecord: seasonRecord(value.lastSeasonRecord), roster: list(value.roster, 80, item => playerProjection(item)),
-    candidates: list(value.candidates, 15, item => playerProjection(item, true)),
-    openings: list(value.openings, 20, item => { object(item); return { position: text(item.position, 20), label: text(item.label, 100), count: number(item.count, true) }; }),
+    candidates: list(value.candidates, MAX_RECRUITS, item => playerProjection(item, true)),
+    openings: openingProjection(value.openings),
     totalSpots: number(value.totalSpots, true), budget: number(value.budget, true), startingBudget: number(value.startingBudget, true), payroll: number(value.payroll, true),
-    shortlistIds: list(value.shortlistIds, 15, item => text(item, 100)), complete: value.complete,
+    shortlistIds: list(value.shortlistIds, MAX_RECRUITS, item => text(item, 100)), complete: value.complete,
     opponents: list(value.opponents, 8, item => { object(item); return { id: text(item.id, 100), team: teamProjection(item.team),
       lastSeasonRecord: seasonRecord(item.lastSeasonRecord), rosterCount: number(item.rosterCount, true) }; }),
     history: list(value.history, 10, item => seasonRecord(item, true)),
@@ -628,20 +647,48 @@ export function validateLeague(value) {
   if (value.poll !== undefined) result.poll = validatePoll(value.poll, value.sportKey, result.season);
   if (value.coach !== undefined) result.coach = validateCoach(value.coach, result.sportKey, result.roster);
   if (value.gameDay !== undefined) result.gameDay = validateGameDay(value.gameDay, result.poll, result.roster);
-  if (value.recruitingHistory !== undefined) result.recruitingHistory = list(value.recruitingHistory, 30, item => {
+  if (value.discretionary != null) {
+    const slot = object(value.discretionary);
+    result.discretionary = { available: boolean(slot.available), playerId: slot.playerId == null ? null : text(slot.playerId, 100) };
+    if (slot.available ? slot.playerId != null : !result.roster.some(player => player.id === slot.playerId)) projectionError();
+    const required = result.openings.reduce((total, item) => total + item.count, 0);
+    if (result.totalSpots - result.roster.length !== required + Number(slot.available)) projectionError();
+  }
+  for (const player of result.candidates) {
+    const preview = player.signingPreview;
+    if (!preview) {
+      // During rollout, the earlier server supplied no post-signing preview.
+      if (result.discretionary && player.recruitable) projectionError();
+      continue;
+    }
+    const available = !!result.discretionary?.available;
+    const required = result.openings.some(item => item.position === player.position && item.count > 0);
+    if (preview.budgetAfter !== result.budget - player.salary || preview.spotsAfter !== result.totalSpots - result.roster.length - 1 ||
+        preview.usesDiscretionary !== !required || (!required && !available) ||
+        preview.discretionaryAvailableAfter !== (available && required) ||
+        preview.openingsAfter.reduce((n, item) => n + item.count, 0) + Number(preview.discretionaryAvailableAfter) !== preview.spotsAfter) projectionError();
+  }
+  if (value.recruitingHistory !== undefined) result.recruitingHistory = list(value.recruitingHistory, MAX_RECRUITS, item => {
     object(item); if (!["signed", "shortlisted", "available"].includes(item.status) || typeof item.interviewHistoryAvailable !== "boolean") projectionError();
     const entry = { player: playerProjection(item.player), status: item.status, cost: item.cost == null ? null : number(item.cost),
       signedAt: item.signedAt == null ? null : text(item.signedAt, 80), interviewHistoryAvailable: item.interviewHistoryAvailable,
       considered: item.considered === true, historyCoverage: item.historyCoverage === undefined ? "Historical activity unavailable" : text(item.historyCoverage, 200),
       interviews: item.interviews === undefined ? [] : list(item.interviews, 50, interview => { object(interview); return { questionId: text(interview.questionId, 100), recordedAt: text(interview.recordedAt, 80) }; }) };
     if (item.interviewIds !== undefined) entry.interviewIds = list(item.interviewIds, 10, item => text(item, 100));
+    if (item.discretionary !== undefined) {
+      entry.discretionary = boolean(item.discretionary);
+      if (entry.discretionary && (entry.status !== "signed" || entry.player.id !== result.discretionary?.playerId)) projectionError();
+    }
     return entry;
   });
   // A signed recruit can also appear in history wearing the previous uniform.
   // The player/face pairing must agree across every projection. Older servers
   // may still return null while the compatible frontend is rolling out.
+  const activePlayers = [...result.roster, ...result.candidates];
+  if (new Set(activePlayers.map(p => p.id)).size !== activePlayers.length ||
+      new Set(result.shortlistIds).size !== result.shortlistIds.length) projectionError();
   const catalog = portraits[result.sportKey], faces = new Map(), players = new Map();
-  for (const { id, portraitId, position } of [...result.roster, ...result.candidates, ...(result.recruitingHistory || []).map(entry => entry.player)]) {
+  for (const { id, portraitId, position } of [...activePlayers, ...(result.recruitingHistory || []).map(entry => entry.player)]) {
     if (players.has(id) && players.get(id) !== portraitId) projectionError();
     players.set(id, portraitId);
     if (portraitId === null) continue;

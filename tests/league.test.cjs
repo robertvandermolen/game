@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const League = require('../backend/apps_script/League.gs');
+const { createFixtureLeague } = require('./fixtures/league.cjs');
 
 const variants = ['mens-basketball', 'womens-basketball', 'mens-soccer', 'womens-soccer', 'mens-volleyball', 'womens-volleyball', 'football', 'baseball', 'softball'];
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -14,9 +15,9 @@ function organization(sport) {
     logoId: 'mustangs', creationStatus: 'created', createdAt: '2026-12-19T18:00:00.000Z'
   };
 }
-function fixture(sport = 'basketball', seed = 'private-fixture-seed-0001') {
+function fixture(sport = 'basketball', seed = 'private-fixture-seed-0001', version = 4) {
   const org = organization(sport);
-  const state = League.create({ sport, organization: org, seed, leagueId: 'private-league-id-0001' });
+  const state = createFixtureLeague(League, { sport, organization: org, seed, leagueId: 'private-league-id-0001' }, version);
   return { org, state, project: state => League.project(state, org) };
 }
 function completion(league) {
@@ -25,6 +26,7 @@ function completion(league) {
   for (const opening of league.openings) {
     result.push(...choices.filter(p => p.position === opening.position).slice(0, opening.count));
   }
+  if (league.discretionary?.available) result.push(choices.find(p => !result.includes(p)));
   assert.equal(result.length, league.totalSpots - league.roster.length);
   assert.ok(result.reduce((sum, p) => sum + p.salary, 0) <= league.budget);
   return result;
@@ -33,13 +35,13 @@ function assertReject(code, fn) {
   assert.throws(fn, error => error.code === code && error.leagueCode === code && typeof error.message === 'string');
 }
 
-test('all nine variants have explicit roster roles, budgets, 15 candidates and feasible initial completion', () => {
+test('legacy variants retain explicit roster roles, budgets, 15 candidates and feasible initial completion', () => {
   const defaults = {
     basketball: [12, 9, 420000], soccer: [22, 18, 500000], volleyball: [16, 13, 360000],
     football: [45, 40, 650000], baseball: [26, 22, 500000], softball: [20, 16, 400000]
   };
   for (const sport of variants) {
-    const f = fixture(sport), publicLeague = f.project(f.state);
+    const f = fixture(sport, undefined, 3), publicLeague = f.project(f.state);
     const expected = defaults[sport.replace(/^(mens|womens)-/, '')];
     assert.deepEqual([publicLeague.totalSpots, publicLeague.roster.length, publicLeague.startingBudget], expected, sport);
     assert.equal(publicLeague.sportKey, sport);
@@ -199,14 +201,14 @@ test('each permitted signing preserves at least one affordable completion for va
 });
 
 test('missing-role and money restrictions give explanations and cannot mutate the input', () => {
-  const f = fixture(), before = clone(f.state), league = f.project(f.state);
+  const f = fixture(undefined, undefined, 3), before = clone(f.state), league = f.project(f.state);
   const noRole = league.candidates.find(p => !league.openings.some(o => o.position === p.position));
   assert.equal(noRole.recruitable, false);
   assert.ok(noRole.signingBlockReason.includes('no remaining opening'));
   assertReject('NO_OPENING', () => League.apply(f.state, f.org, { type: 'sign', playerId: noRole.id }));
   let testedCompletion = false, testedBudget = false;
   for (let n = 0; n < 12; n++) {
-    const g = fixture('basketball', `independent-money-test-${n}`);
+    const g = fixture('basketball', `independent-money-test-${n}`, 3);
     const p = g.project(g.state);
     const blocked = p.candidates.find(c => c.signingBlockReason?.includes('too little money'));
     if (blocked) { testedCompletion = true; assertReject('NO_VALID_COMPLETION', () => League.apply(g.state, g.org, { type: 'sign', playerId: blocked.id })); }
@@ -298,10 +300,10 @@ test('traditional totals and rates agree with their denominators for every gener
   }
 });
 
-test('coach tradeoffs and two stable interview answers use role-specific observations and the same recorded stat line', () => {
+test('legacy coach tradeoffs and two stable interview answers use role-specific observations and the same recorded stat line', () => {
   const observationVariants = new Map();
   for (const sport of variants) {
-    const f = fixture(sport), league = f.project(f.state);
+    const f = fixture(sport, undefined, 3), league = f.project(f.state);
     const noPhotos = clone(f.state);
     Object.keys(noPhotos.portraitAssignments).forEach(id => { noPhotos.portraitAssignments[id] = null; });
     const withoutPhotos = f.project(noPhotos);
@@ -345,7 +347,7 @@ test('coach tradeoffs and two stable interview answers use role-specific observa
 });
 
 test('validation rejects corrupt decisions, infeasible saved spending, incomplete portraits and mismatched sports', () => {
-  const f = fixture();
+  const f = fixture(undefined, undefined, 3);
   for (const mutate of [
     s => { s.schemaVersion = 2; }, s => { s.generatorVersion = 99; }, s => { s.seed = 'public'; },
     s => { s.signedIds = ['c-1', 'c-1']; }, s => { s.shortlistIds = ['no-player']; },

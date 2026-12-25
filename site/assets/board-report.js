@@ -2,11 +2,11 @@ import { evidenceTerm, metricLegend } from "./stat-help.js?v=20261225-analytics"
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { workingButton } from "./working.js?v=20261223-progress";
-import { targetFrequency } from "./season.js?v=20261225-analytics";
+import { targetFrequency } from "./season.js?v=20261225-depth";
 import { meeting1, reportSelection, selectedEvidence, validTarget } from "./board-data.js?v=20261223-board";
 
 const loadPDF = () => import("./board-pdf.js?v=20261225-analytics");
-const loadSlides = () => import("./board-slides.js?v=20261225-analytics");
+const loadSlides = () => import("./board-slides.js?v=20261225-depth");
 const paths = {
   report: "M5 3h10l4 4v14H5z M14 3v5h5 M9 17v-3m3 3V9m3 8v-5",
   download: "M12 3v12m-5-5 5 5 5-5 M4 15v5h16v-5",

@@ -54,7 +54,9 @@ function resume(record, week, page, control) {
   browse(record, ({ root, location, find, press }) => {
     assert.equal(root.querySelectorAll("[data-continue]").length, 1);
     const next = find("[data-continue]");
-    assert.equal(next.textContent.trim(), "Continue Week " + week);
+    const label = week === 3 && record.league.season ? "Adjust Playing Time" : [4,8].includes(week)
+      ? "Continue Week " + week + " Report" : "Continue Week " + week;
+    assert.equal(next.textContent.trim(), label);
     assert.equal(next.dataset.route, page);
     press("[data-continue]");
     assert.equal(location.hash.split("?")[0], "#/" + page);
@@ -102,7 +104,7 @@ for (const sport of sports) test(sport + " resumes saved work across all six wee
   const report = { type: "boardReport", meetingId: "meeting1", selection: selection(evidence), confirm: true };
   const draft = apply(state, { ...report, confirm: false, selection: { ...report.selection, statisticId: null, playingTime: null } });
   const legacy = project(org, draft);
-  resume(legacy, 4, "board-report", "[data-bm-start]");
+  resume(legacy, 4, "board-report", "[data-report-section]");
   delete legacy.league.boardReports.meeting1.brief;
   resume(legacy, 4, "board-report", '[data-report-section="2"][aria-pressed="true"]');
   const board = apply(draft, report);
@@ -124,7 +126,11 @@ for (const sport of sports) test(sport + " resumes saved work across all six wee
   resume(project(org, ranked), 5, "coaches-poll", "[data-poll-add]");
   const voted = apply(ranked, { type: "ballot", order, evidenceId: order[0] + ":record", confirm: true });
   const bye = project(org, voted);
-  resume(bye, 6, "game-day", '[data-day-save="prepare"]');
+  browse(bye, ({find}) => {
+    assert.match(find('[data-day-save="prepare"]').textContent, /Simulate League Games .* View Matchups/);
+    assert.match(find('[data-assignment-week="6"]').textContent, /Your team has a bye.*Elsewhere in the league · 2 games/s);
+    assert.ok(!find("[data-continue]"));
+  });
   for (const page of ["game-day", "coaches-poll"]) browse(bye, ({ find }) => {
     assert.match(find("[data-simulation]").textContent, /Your team · 0 games · Bye.*Elsewhere in the league · 2 games/s);
     assert.equal(find("[data-review-before-sim]"), null);
@@ -196,8 +202,8 @@ test("My Team retains filters, Game Day links to recorded results and Front Offi
     press('.office-tile[data-route="press-row"]');
     assert.ok(find("[data-press-story]"));
     press('[data-route="front-office"]', nav());
-    press('.office-tile[data-route="board-report"]');
-    assert.ok(find(".board-report"));
+    assert.ok(find('.office-tile[data-route="board-report"][data-bm-start]'));
+    assert.match(find("[data-bm-start]").textContent, /Start Week 4 Report/);
   });
 });
 
@@ -341,7 +347,10 @@ test("Week 8 direct routes follow the unlock, Continue resumes the draft and com
     assert.equal(find("[data-bm-start]"),null);
     assert.equal(find('[data-route="board-meeting-2"]'),null);
   },direct);
-  resume(open(),8,"board-meeting-2","[data-bm-start]");
+  browse(open(), ({find}) => {
+    assert.equal(find("[data-bm-start]").textContent.trim(), "Start Week 8 Report");
+    assert.equal(find("[data-bm-editor]"),null);
+  },direct);
   const {bank} = save(f,8);
   const ids = pick(bank);
   save(f,8,{team:ids.team});
@@ -356,5 +365,110 @@ test("Week 8 direct routes follow the unlock, Continue resumes the draft and com
     assert.ok(find('[data-week-complete="8"]'));
     assert.ok(find(".bm-prep"));
     assert.ok(find("[data-bm-switch]"));
+  });
+});
+
+for (const week of [4, 8]) test("Week " + week + " starts once on an intentional assignment action and opens the saved builder", async () => {
+  const {ready, save, pick} = require("./fixtures/meetings.cjs");
+  const f = ready("softball", week, {generatorVersion:4});
+  const before = project(f.org, f.state, [week]);
+  const page = week === 4 ? "board-report" : "board-meeting-2";
+  const key = week === 4 ? "meeting1" : "meeting2";
+  const {bank} = save(f, week);
+  const after = project(f.org, f.state, [week]);
+  for (const hash of ["#/home", "#/front-office"]) {
+    const wait = Promise.withResolvers();
+    let count = 0;
+    const env = controllerHarness(before, 390, { hash, methods: {
+      async saveBoardReport(meeting, selection, confirmed) {
+        count++;
+        assert.equal(meeting, key);
+        assert.deepEqual(structuredClone(selection), {version:2, start:true});
+        assert.equal(confirmed, false);
+        await wait.promise;
+        Object.defineProperty(env.session,"record",{get: () => structuredClone(after)});
+      }
+    }});
+    try {
+      const find = s => env.root.querySelector(s);
+      await env.controller.testing.reload();
+      assert.equal(count, 0);
+      const button = find("[data-bm-start]");
+      assert.match(button.textContent, new RegExp("Start Week " + week + " Report"));
+      click(env, button);
+      click(env, button);
+      assert.equal(count, 1);
+      assert.match(find(".working-notice").textContent, /Preparing your report/);
+      assert.equal(find("[data-bm-start]").disabled, true);
+      assert.ok(!find("[data-bm-editor]"));
+      wait.resolve();
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(env.location.hash, "#/" + page);
+      assert.ok(find("[data-bm-editor]"));
+      assert.match(find(".bm-introduction").textContent, /two-page handout and four editable slides/);
+      assert.ok(!find("[data-bm-start]"));
+      env.navigate("#/home");
+      click(env, find("[data-continue]"));
+      assert.ok(find("[data-bm-editor]"));
+      assert.equal(count,1);
+    } finally { env.controller.dispose(); }
+  }
+  save(f,week,pick(bank),true);
+  browse(project(f.org,f.state,[week]),({find,press}) => {
+    assert.match(find(".home-reports").textContent,/✓ View Board Report/);
+    press('[data-route="' + page + '"]',find(".home-reports"));
+    assert.ok(find('[data-week-complete="' + week + '"]'));
+  });
+});
+
+test("Week 6 entry plays only a pending bye, then shows the two recorded polls and the underdogs", async () => {
+  const {ready,save,pick} = require("./fixtures/meetings.cjs");
+  const f = ready("mens-soccer",4,{generatorVersion:4});
+  save(f,4,pick(save(f,4).bank),true);
+  const apply = change => { f.state = LeagueCore.apply(f.state, f.org, {...change, recordedAt:at}); };
+  apply({type:"pollAdvance",checkpoint:"opening"});
+  apply({type:"ballot",order:f.state.poll.teamIds,evidenceId:"student:record",confirm:true});
+  const before = project(f.org,f.state,[6]);
+  const original = structuredClone(f.state);
+  apply({type:"gameDay",change:{stage:"prepare",step:"prepare"}});
+  const after = project(f.org,f.state,[6]);
+  const alternative = LeagueCore.apply(original,f.org,{type:"pollAdvance",checkpoint:"nightOff",recordedAt:at});
+  const optional = project(f.org,alternative,[5,6]);
+  assert.deepEqual(after.league.gameDay, optional.league.gameDay);
+  assert.deepEqual(after.league.poll.editions, optional.league.poll.editions);
+  for (const hash of ["#/home","#/game-day"]) {
+    const wait = Promise.withResolvers();
+    let calls = 0;
+    const env = controllerHarness(before,390,{hash,methods:{async saveGameDay(change) {
+      calls++;
+      assert.deepEqual(structuredClone(change),{stage:"prepare",step:"prepare"});
+      await wait.promise;
+      Object.defineProperty(env.session,"record",{get: () => structuredClone(after)});
+    }}});
+    try {
+      const find = s => env.root.querySelector(s);
+      assert.equal(calls,0);
+      const start = find('[data-day-save="prepare"]');
+      click(env,start);
+      click(env,start);
+      assert.equal(calls,1);
+      assert.ok(find('[data-day-save="prepare"]').disabled);
+      assert.match(find(".working-notice").textContent,/Simulating league games/);
+      wait.resolve();
+      await new Promise(resolve=>setImmediate(resolve));
+      assert.equal(env.location.hash,"#/game-day");
+      assert.ok(find("[data-day-pick]"));
+      assert.match(find(".gd-away").textContent,/While you were away/);
+      assert.equal(find('[data-day-save="prepare"]'),null);
+      click(env,find("[data-bye-poll]"));
+      assert.equal(find("[data-poll-edition]").value,"2");
+      assert.equal(calls,1);
+    } finally {env.controller.dispose();}
+  }
+  browse(optional,({find,press})=>{
+    assert.equal(find('[data-day-save="prepare"]'),null);
+    press("[data-continue]");
+    assert.ok(find("[data-day-pick]"));
+    assert.ok(find(".gd-away"));
   });
 });

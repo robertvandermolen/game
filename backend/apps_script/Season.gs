@@ -86,7 +86,7 @@ var SeasonCore = (function () {
   // records used number arrays; both encodings are accepted indefinitely.
   // A v2 vector packs two small counts per code unit. Single larger values
   // remain exact. This leaves room for full recruiting activity, both plans
-  // and an original evidence snapshot even for a 45-player football team.
+  // and an original evidence snapshot for expanded football rosters.
   function numbers(vector, version) {
     var data = vector.length === 1 && typeof vector[0] === 'string' ?
       Array.from(vector[0]).map(function (c) { return c.charCodeAt(0) - 256; }) : vector;
@@ -299,7 +299,7 @@ var SeasonCore = (function () {
       k.stats.fgAttempts=integer(r,0,4);k.stats.fgMade=binomial(r,k.stats.fgAttempts,clamp(ratio(k.player,'fgMade','fgAttempts',0.7),0.45,0.9));k.stats.extraPointAttempts=td;k.stats.extraPoints=binomial(r,td,0.97);punt.stats.punts=integer(r,2,7);punt.stats.puntYards=punt.stats.punts*integer(r,35,48);k.stats.snaps=k.stats.fgAttempts+td;punt.stats.snaps=punt.stats.punts;return td*6+k.stats.fgMade*3+k.stats.extraPoints;
     }
     var hs=offense(home,away),as=offense(away,home),ot=0;
-    while(hs===as){ot++;var side=r()<0.5?home:away,runner=side.filter(function(row){return row.stats.gp&&row.player.position==='RB';})[0];runner.stats.rushAttempts++;runner.stats.rushYards+=5;runner.stats.rushTd++;side.filter(function(row){return ['QB','RB','WR','TE','OL'].indexOf(row.player.position)!==-1&&row.stats.gp;}).forEach(function(row){row.stats.snaps++;});var kicker=side.filter(function(row){return row.player.position==='K';})[0];kicker.stats.extraPoints++;kicker.stats.extraPointAttempts++;kicker.stats.snaps++;if(side===home)hs+=7;else as+=7;}
+    while(hs===as){ot++;var side=r()<0.5?home:away,runner=side.filter(function(row){return row.stats.gp&&row.player.position==='RB';})[0];runner.stats.rushAttempts++;runner.stats.rushYards+=5;runner.stats.rushTd++;side.filter(function(row){return ['QB','RB','WR','TE','OL'].indexOf(row.player.position)!==-1&&row.stats.gp;}).forEach(function(row){row.stats.snaps++;});var kicker=side.find(function(row){return row.player.position==='K' && (side===home?sa:sb).indexOf(row.player.id)!==-1;});kicker.stats.extraPoints++;kicker.stats.extraPointAttempts++;kicker.stats.snaps++;if(side===home)hs+=7;else as+=7;}
     return {home:home,away:away,homeScore:hs,awayScore:as,details:{quarters:4,overtimes:ot,scoring:'Touchdowns, extra points and field goals'}};
   }
   function diamond(a,b,sa,sb,r,gameIndex,adjustment,sport,awayAdjustment,managed,statsVersion){

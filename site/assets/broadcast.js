@@ -10,7 +10,7 @@ const teamFor = (season, id) => season?.teams?.find(team => team.id === id);
 export function aspnMark({ compact = false } = {}) {
   return '<span class="aspn-mark' + (compact ? ' aspn-mark--compact' : '') + '" role="img" aria-label="ASPN, All Sports Programming Network"><svg viewBox="0 0 142 46" aria-hidden="true" focusable="false"><path class="aspn-shield" d="M0 0h142v34l-12 12H0z"/><g class="aspn-letters" fill-rule="evenodd"><path d="M12 10h16l6 25h-7l-1-6H15l-2 6H6zm5 6-1 7h8l-1-7zM40 10h24v6H47v4h13l4 4v7l-4 4H39v-6h18v-4H43l-4-4v-7zM70 10h20l5 5v11l-5 5H77v4h-7zm7 6v9h10v-9zM101 10h7l13 15V10h7v25h-7l-13-15v15h-7z"/></g><path class="aspn-signal" d="M135 4h3v15h-3zM130 8h3v11h-3z"/></svg></span>';
 }
-function logo(team, extra = '') {
+export function logo(team, extra = '') {
   if (!team) return '<span class="broadcast-team-placeholder" aria-hidden="true">◆</span>';
   if (!team.logoId) return '<span class="broadcast-team-placeholder" aria-hidden="true">' + esc(team.name.split(/\s+/).map(word => word[0]).join('').slice(0, 3)) + '</span>';
   return '<span class="broadcast-team-logo ' + extra + '" data-logo-id="' + esc(team.logoId || 'foxes') + '" data-logo-primary="' + color(team.primaryColor) + '" data-logo-secondary="' + color(team.secondaryColor || '#d7e4f0') + '" aria-hidden="true"></span>';
@@ -55,11 +55,22 @@ export function renderMediaGraphic(league, story, { compact = false } = {}) {
   const lead = teams[0], record = lead && records.find(row => row.teamId === lead.id);
   return '<div class="' + className + '" data-broadcast-primary="' + color(lead?.primaryColor) + '">' + (lead ? logo(lead, 'broadcast-feature-logo') : '') + '<div class="broadcast-stat-lockup"><strong>' + esc(String(graphic.value != null ? graphic.value : record ? recordLabel(record) : 'League focus')) + '</strong><span>' + esc(graphic.label || lead?.name || 'The season so far') + '</span></div>' + (lead && graphic.label ? '<p class="broadcast-graphic-caption">' + esc(lead.name) + '</p>' : '') + '</div>';
 }
+// Keep older projected feeds and saved articles compatible with the same
+// course boundary as the server. The full archive remains untouched.
+export function coverageAvailable(league, story) {
+  return !!league.poll && league.season.completedGames > 5 ||
+    !["standings", "race"].includes(story.category);
+}
 function edition(league) {
   const season = league?.season, media = season?.media;
-  if (media?.version === 1 && Array.isArray(media.stories)) return media;
+  if (media?.version === 1 && Array.isArray(media.stories)) {
+    const stories = media.stories.filter(story => coverageAvailable(league, story));
+    if (stories.length === media.stories.length) return media;
+    const ids = new Set(stories.map(story => story.id));
+    return { ...media, stories, ticker: (media.ticker || []).filter(t => !t.storyId || ids.has(t.storyId)) };
+  }
   // Legacy saved archive remains presentable during a compatible rollout.
-  const stories = (season?.news || []).map(story => ({ ...story, summary: story.preview, teamIds: [story.teamId], involvesStudent: story.teamId === 'student', graphic: { type: story.playerId ? 'player' : story.gameId ? 'score' : 'standings' } }));
+  const stories = (season?.news || []).filter(story => coverageAvailable(league, story)).map(story => ({ ...story, summary: story.preview, teamIds: [story.teamId], involvesStudent: story.teamId === 'student', graphic: { type: story.playerId ? 'player' : story.gameId ? 'score' : 'standings' } }));
   return { stories, featuredIds: stories.slice(-6).reverse().map(story => story.id), ticker: [], editionLabel: 'Your league, in focus' };
 }
 function tickerItem(item, season) {

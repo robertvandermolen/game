@@ -1,9 +1,9 @@
-import { simulationCard, byeCard } from "./simulation.js?v=20261225-analytics";
+import { simulationCard, byeCard } from "./simulation.js?v=20261225-depth";
 import { statTerm } from "./stat-help.js?v=20261225-analytics";
 import "./rankings.js?v=20261224-game6";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261225-analytics";
+import { aspnMark } from "./broadcast.js?v=20261225-depth";
 
 // Only edits and navigation live here. Submitted predictions come back from
 // the server. The live exercise uses the same pure rules on a pregame snapshot.
@@ -50,7 +50,7 @@ function progress(view) {
   const { stage, day } = view;
   const done = { prepare: 0, first: day.upsetId ? 2 : 0, lab: day.formula ? 4 : 3, second: 5, results: 6, ballot: 7, complete: 8 }[stage];
   const next = {
-    prepare: "Play the league’s night off to reach your matchup.",
+    prepare: "Your team has a bye before the next matchup.",
     first: view.upsetId ? "Check your starters, then play the round." : "Review both matchups and pick an underdog to win.",
     lab: "Test a formula and lock it in before the next round.",
     second: "Review the three predictions and play the round.",
@@ -62,8 +62,34 @@ function progress(view) {
     <ol>${steps.map((text, i) => `<li${i < done ? ' class="cp-up"' : ""}><b>${i < done ? "✓" : i + 1}</b> ${text}</li>`).join("")}</ol>
     <p>Complete the steps regardless of wins or prediction accuracy. Save a draft before leaving to keep unfinished choices.</p></details>`;
 }
-function prepare(view) {
-  return byeCard(view.poll, view, saveButton(view, "prepare", "Play the night off →"), false);
+export function renderMatchupStart(view) {
+  return byeCard(view.poll, view, saveButton(view, "prepare", "Simulate League Games &amp; View Matchups →"), false);
+}
+
+// Read the two published editions even when the bye was played in Week 5.
+// Never compare a historical poll against the current standings.
+function awayRecap(view) {
+  const { poll } = view;
+  const after = poll.editions.find(e => e.checkpoint === "nightOff");
+  const before = after && poll.editions.find(e => e.number === after.number - 1);
+  if (!before) return "";
+  const a = row(before.rankings, "student"), b = row(after.rankings, "student");
+  const games = poll.schedule.filter(g => g.status === "final" && !own(g) && g.round > before.round && g.round <= after.round);
+  const count = new Set(games.flatMap(teamsIn)).size;
+  const shift = b.rank === a.rank ? "Unchanged" : b.rank < a.rank ? "Up" : "Down";
+  const fields = [
+    ["Record", "record", r => record(r, /soccer$/.test(poll.sportKey))],
+    ["Coaches Poll", "poll", r => rank(r.rank)],
+    ["Strength of schedule", "sos", r => percent(r.sos)]
+  ];
+  return `<details class="cp-panel gd-away">
+    <summary>While you were away <span>${name(view, "student")} had a bye · ${count} teams played · ${shift} in the poll (${rank(a.rank)} → ${rank(b.rank)})</span></summary>
+    <div class="cp-pair"><div>${games.map(g => `<div class="gd-other">${logo(view,g.awayId)}<span>${scoreLine(view,g)}${/volleyball$/.test(poll.sportKey) ? " · Sets" : ""}</span>${logo(view,g.homeId)}</div>`).join("")}</div>
+    <table><thead><tr><th>My team</th><th>Before</th><th>After</th></tr></thead><tbody>
+    ${fields.map(([text,key,value]) => `<tr><th scope="row">${statTerm(text,key,poll.sportKey)}</th><td>${value(a)}</td><td>${value(b)}</td></tr>`).join("")}
+    </tbody></table></div>
+    <button type="button" data-route="coaches-poll" data-bye-poll="${after.number}">View updated Coaches Poll →</button>
+  </details>`;
 }
 function headToHead(view, game) {
   const previous = view.poll.schedule.filter(g => g.status === "final" && g.round < game.round &&
@@ -135,7 +161,7 @@ function gameDay(view) {
   const custom = first ? null : ranking.rank(snapshot, view.formula);
   const games = [...predictions].sort((a, b) => Number(own(b)) - Number(own(a)));
   const soccer = /soccer$/.test(snapshot.sportKey);
-  return `<section class="gd-intro"><div><h3>Round ${games[0].round} · ${first ? "Pick an upset" : "Predictions locked"}</h3>
+  return `${first ? awayRecap(view) : ""}<section class="gd-intro"><div><h3>Round ${games[0].round} · ${first ? "Pick an upset" : "Predictions locked"}</h3>
     <p>${first ? "Choose one underdog across both games. When the systems disagree, either team can be your upset pick." :
       "Each system picks its higher-ranked team. The predictions are saved, even if you change starters."}</p></div>
     <span>Poll ${snapshot.pollNumber} · Pregame</span></section>
@@ -175,7 +201,8 @@ function resultsByGame(view, score, formula) {
     const caught = g.disagree && g.winnerId && correct.length;
     return `<section>
       <p class="cp-tag">${g.disagree ? '<span class="cp-diff">Split picks</span>' : "Final"}${g.winnerId ? "" : " · Draw"}</p>
-      <h4>${scoreLine(view, g)}</h4>
+      <h4>${scoreLine(view, g)}${/volleyball$/.test(view.poll.sportKey) ? " · Sets" : ""}</h4>
+      ${view.poll.games?.some(game => game.id === g.id) ? `<button class="cp-link" type="button" data-season-game="${esc(g.id)}">Box score →</button>` : ""}
       ${keys.map(key => {
         const id = g.picks[key], skip = !id || !g.winnerId, hit = id === g.winnerId;
         return `<div class="gd-call"><span>${systemTerm(key, formula, view.poll.sportKey)}</span><b>${id ? name(view, id) : "No pick"}</b>
@@ -221,18 +248,28 @@ function headline(entries, formula, sport) {
       "No game had both a winner and three picks."}</p>
     <p>Only decisive games with all three picks count here. One round is a small sample.</p></div>`;
 }
+function roundChange(view, entry) {
+  const before = row(entry.before.teams, "student"), after = row(entry.after.teams, "student");
+  const sport = view.poll.sportKey;
+  const updated = entry.after.pollNumber !== entry.before.pollNumber;
+  return `<p class="gd-change">${name(view, "student")} · ${statTerm("Record", "record", sport)} ${record(after, /soccer$/.test(sport))}
+    · ${statTerm("Elo", "elo", sport)} ${Math.round(after.elo)} (${change(after.elo - before.elo)})
+    · ${statTerm("Coaches Poll", "poll", sport)} ${rank(before.pollRank)}${updated ? " → " + rank(after.pollRank) : " · Before the next vote"}</p>`;
+}
 function results(view) {
-  const entry = view.day.history.at(-1);
+  // The coached game has its own review. Keep the two managed rounds distinct.
+  const entry = view.day.history[1];
   const { score, formula } = entry;
   return `<section class="cp-panel gd-results"><div class="cp-line">
     <div><p class="cp-tag">Round ${entry.round} · Predictions saved before play</p><h3>Which system won?</h3></div>
     ${view.stage === "results" ? "" : ballotButton(view)}</div>
+    ${roundChange(view, entry)}
+    ${resultsByGame(view, score, formula)}
+    ${surprised(view, entry)}
     ${headline([score], formula, view.poll.sportKey)}
     <h4>All picks this round</h4>
     ${totalsPanel(score.totals, formula, view.poll.sportKey)}
     ${predictionRules(view.poll.sportKey)}
-    ${resultsByGame(view, score, formula)}
-    ${surprised(view, entry)}
     <div class="cp-actions">
       ${historyLink(view)}
       ${view.stage === "results" ? saveButton(view, "review", "I’ve reviewed the results →") : ballotButton(view)}
@@ -336,7 +373,14 @@ function canSave(view) {
 function lab(view) {
   const check = canSave(view);
   const model = labModel(view);
-  return `${upsetResult(view, view.day.history[0])}
+  const first = view.day.history[0];
+  return `<section class="cp-panel gd-results">
+      <p class="cp-tag">Round ${first.round} · Final</p>
+      ${roundChange(view, first)}
+      ${resultsByGame(view, first.score, null)}
+      ${upsetResult(view, first)}
+      ${surprised(view, first)}
+    </section>
     <section class="cp-panel gd-lab">
       <div class="cp-line"><div><p class="cp-tag">Ranking lab</p><h3>Build your own rankings</h3></div>
       ${view.readOnly ? "" : `<button type="button" data-day-reset${disabled(view.blocked)}>Reset to defaults</button>`}</div>
@@ -464,7 +508,7 @@ export function renderGameDay(league, view = {}, { section, completedWeeks, revi
       second: "Your formula is locked. Review the next round before you simulate.",
       results: "Both rounds are final. Review the forecast results.",
       ballot: "Results reviewed. Submit your new Coaches Poll ballot to finish Week 6." }[stage] });
-  const page = { prepare, first: gameDay, lab, second: gameDay, results, ballot: results, complete: results }[stage];
+  const page = { prepare: renderMatchupStart, first: gameDay, lab, second: gameDay, results, ballot: results, complete: results }[stage];
   function content() {
     if (view.tab === "history") return history(view);
     if (view.tab === "elo") return rankingTable(view, snapshot, null);

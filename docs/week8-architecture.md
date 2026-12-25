@@ -33,7 +33,7 @@ selected in the [Week 7 Coaching Review](week7-architecture.md).
 ## Report lifecycle
 
 The [shared meeting contract](week4-architecture.md#shared-meeting-contract)
-uses `meeting2`. **Start report** freezes the available evidence and its
+uses `meeting2`. **Start Week 8 Report** freezes the available evidence and its
 order. Choices are `team`, `ranking`, `defend`, `reconsider`, `plan` and
 `fan`. The plan must fit the Reconsider selection. Fan questions come from
 the selected evidence. Changing a selection can require a new plan or question.

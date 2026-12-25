@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { fixture: reportFixture, selection: reportSelection } = require('./fixtures/board.cjs');
+const { createFixtureLeague } = require('./fixtures/league.cjs');
 const ctx = vm.createContext({});
 for (const file of ['Week2.gs', 'News.gs', 'Season.gs', 'Board.gs', 'Poll.gs', 'League.gs', 'WeekReset.gs', 'Core.gs', 'Admin.gs']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../backend/apps_script', file), 'utf8'), ctx, { filename: file });
 const { SportsStorage: Storage, LeagueCore: League, Week2Core: Week2, SeasonCore: Season, AdminCore: Admin } = ctx;
@@ -17,8 +18,7 @@ const sports = ['mens-basketball', 'womens-basketball', 'mens-soccer', 'womens-s
 const branding = { homeCity: 'Fixture Bay', nickname: 'Foxes', primaryColor: '#183D82', secondaryColor: '#78C5FC', logoId: 'foxes' };
 function buildRow(sport, { recruited = true, confirmed = true, generatorVersion = 2, variant = 1 } = {}) {
   const organization = { ...branding, organizationId: '10000000-0000-4000-8000-000000000001', sport, creationStatus: 'created', createdAt: at };
-  let league = League.create({ sport, organization, seed: 'week3-controller-fixture-' + variant + '-' + sport, leagueId: 'fixture-league-' + variant });
-  if (generatorVersion === 1) league.generatorVersion = 1;
+  let league = createFixtureLeague(League, { sport, organization, seed: 'week3-controller-fixture-' + variant + '-' + sport, leagueId: 'fixture-league-' + variant }, generatorVersion);
   if (recruited) {
     while (!League.completion(league).week1) {
       const candidate = League.project(league, organization).candidates.find(player => player.recruitable);

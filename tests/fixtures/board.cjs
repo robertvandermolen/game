@@ -4,6 +4,7 @@ const League = require('../../backend/apps_script/League.gs');
 const Week2 = require('../../backend/apps_script/Week2.gs');
 const Season = require('../../backend/apps_script/Season.gs');
 const Board = require('../../backend/apps_script/Board.gs');
+const { createFixtureLeague } = require('./league.cjs');
 const sports = ['mens-basketball', 'womens-basketball', 'mens-soccer', 'womens-soccer',
   'mens-volleyball', 'womens-volleyball', 'football', 'baseball', 'softball'];
 const at = '2026-12-23T19:00:00.000Z';
@@ -12,8 +13,7 @@ function fixture(sport, { seed = 'fictional-board-meeting-' + sport, fullHistory
   generatorVersion = 2, branding = {} } = {}) {
   const org = { sport, homeCity: 'Terre Haute', nickname: 'Mustangs', logoId: 'mustangs',
     primaryColor: '#0D2C6C', secondaryColor: '#61AEE1', ...branding };
-  let state = League.create({ sport, organization: org, seed, leagueId: 'fictional-board-league' });
-  state.generatorVersion = generatorVersion;
+  let state = createFixtureLeague(League, { sport, organization: org, seed, leagueId: 'fictional-board-league' }, generatorVersion);
   if (generatorVersion === 1) {
     delete state.recruitingEvents;
     delete state.recruitingHistoryComplete;

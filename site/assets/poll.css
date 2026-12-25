@@ -225,3 +225,12 @@
   .cp-row > span > small { font-size: .81em; }
   .cp-order .cp-picked { min-width: 82px; }
 }
+.cp-header .cp-new-results { margin: 0; border: 0; border-radius: 0; background: #102945; }
+.cp-new-results .cp-pair { margin-top: 1em; gap: 1em; }
+.cp-new-results article { padding: 1em; border-radius: 8px; background: #081e35; min-width: 0; }
+.cp-new-results article > .cp-line:first-child { border-bottom: 1px solid var(--cp-edge); padding-bottom: .5em; }
+.cp-new-results .cp-line { padding: 0; background: none; gap: 5px; }
+.cp-new-results .cp-line .cp-club { flex: 1 1 12em; }
+.cp-new-results strong { font: 700 1.7em SM400Condensed, sans-serif; white-space: nowrap; }
+.cp-new-results article p { color: var(--cp-ice); margin: .5em 0; }
+.cp-new-results .cp-link { margin-top: .5em; }

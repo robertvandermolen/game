@@ -246,10 +246,15 @@ test("student preview honors stage and locks, excludes instructor metadata and n
   for (const tab of ["overview", "roster", "recruiting", "decisions", "instructor"]) {
     context.showFixture(tab);
     assert.match(root.innerHTML, /Instructor preview · Read only/);
+    if (tab === "overview" || tab === "recruiting") assert.match(root.innerHTML, /Any position × 1/);
     assert.equal(/data-account-operation|data-confirm-sign|data-sign=|data-create-team|data-create-accounts|data-override/.test(root.innerHTML), false);
     assert.equal(/First login|Latest login|Recorded logins|Account activity|Recorded decisions|Decisions &amp; activity|Instructor-only information/.test(root.innerHTML), false);
     for (const privateValue of ["PRIVATE-STATUS-FIXTURE", "PRIVATE-AUDIT-FIXTURE", "PRIVATE-TEACHING-FIXTURE", "league-001", "isolated-readonly-league"]) assert.equal(root.innerHTML.includes(privateValue), false, privateValue + " stays outside student preview");
   }
+  const extra = record.league.candidates.find(player => player.signingPreview?.usesDiscretionary);
+  context.showFixture("recruiting", extra.id, "scouting");
+  assert.match(root.innerHTML, /Uses the additional spot/);
+  assert.doesNotMatch(root.innerHTML, /data-confirm-sign|data-sign=|data-shortlist=/);
   context.showFixture("roster", record.league.roster[0].id, "scouting");
   assert.ok(root.innerHTML.includes(record.league.roster[0].name));
   assert.match(root.innerHTML, /Strengths/);

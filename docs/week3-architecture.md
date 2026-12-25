@@ -2,7 +2,7 @@
 
 The existing GitHub Pages `/game/` site, restricted Sheet and owner-executed
 Apps Script deployment remain the only game. API version 1, save schema 3 and
-league generator versions 1 and 2 are preserved alongside version 3. Existing
+league generator versions 1 through 3 are preserved alongside version 4. Existing
 leagues acquire no season data until an eligible student explicitly advances.
 
 ## Access and completion
@@ -14,7 +14,7 @@ Week 3 unlock, full recruiting and saved Week 2 lineup confirmation. Earlier
 locks do not erase earlier completion facts. Week 4 adds [Board Meeting 1](week4-architecture.md).
 Week 5 adds the [Coaches Poll](week5-architecture.md), followed by
 [Game Day](week6-architecture.md) and [the coached game](week7-architecture.md).
-Weeks 8–16 remain unavailable.
+Week 8 adds [Board Meeting 2](week8-architecture.md). Weeks 9–16 remain unavailable.
 
 `LeagueCore.completion()` reads Week 3 completion only from a confirmed saved
 season decision. Home retains one assignment card for the earliest unfinished
@@ -38,6 +38,27 @@ advancement actions. The gated `league.simulation` projection includes only
 the upcoming fixtures, team identities and applicable management information.
 Opening the season plays 14 league games in seven rounds. The student has
 two byes and five games. Reviewing a lineup never advances the schedule.
+
+## Opening Five
+
+A successful student start opens `#/opening-five`. The controller arms the
+reveal only for that response. It shows the five saved finals in round order
+and updates the cumulative record over 3.5 seconds. Skip or reduced motion
+opens the summary immediately. Returning, reloading, and read-only inspection
+show the summary directly. Navigation and disposal cancel pending timers.
+
+The summary reads the opening season projection directly, including its box
+scores, player logs and ASPN edition. It never uses the extended calendar for
+its record, totals or stories. Game Day and Team Home link back to this
+summary. **Adjust Playing Time** opens the existing comparison and decision.
+The performance table uses the server's eligible total statistics and
+observed workload by role. An absent player has zero appearances and no
+production observation. The profile log separately identifies later games.
+
+The season data contract retains historical standings for compatibility.
+The student dashboard displays formal standings only with the Week 5 poll
+segment. Opening coverage excludes league position stories. Rankings and
+later results remain outside the Opening Five summary.
 
 ## Domain boundaries
 

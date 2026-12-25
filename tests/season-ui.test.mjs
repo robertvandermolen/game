@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { validateSeason, createSession, ApiError, DEFAULT_FEATURES } from '../site/assets/api.js';
 import { featuresForProgress, routeAllowed } from '../site/assets/management.js';
-import { targetFrequency, dotPlot, bindSeasonEvents, seasonStatHeading, normalizeSeasonView, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason } from '../site/assets/season.js';
+import { targetFrequency, dotPlot, bindSeasonEvents, openingResults, renderOpeningFive, bindOpeningReveal, seasonStatHeading, normalizeSeasonView, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason } from '../site/assets/season.js';
+import { click, controllerHarness } from "./fixtures/controller.mjs";
 const require = createRequire(import.meta.url);
 const League = require('../backend/apps_script/League.gs');
 const Week2 = require('../backend/apps_script/Week2.gs');
@@ -62,7 +63,49 @@ for (const sport of sports) test(sport + ': public season contracts render home,
   assert.ok(pair, 'every valid roster offers a starter/reserve comparison');
   assert.equal(season.seed, undefined); assert.equal(season.hiddenAttributes, undefined);
   const home = renderSeasonHome(league, '<section data-assignment-week="3">Who deserves more playing time?</section>');
-  assert.match(home, /CURRENT SEASON/); assert.match(home, /Sports Central/i); assert.match(home, /LEAGUE STANDINGS/);
+  assert.match(home, /CURRENT SEASON/); assert.match(home, /Sports Central/i); assert.doesNotMatch(home, /LEAGUE STANDINGS|League position|Coaches Poll/);
+  const later = renderSeasonHome({ ...league, season: { ...season, completedGames: 7 }, poll: {} });
+  assert.match(later, /LEAGUE STANDINGS/);
+  assert.match(later, /League position/);
+  const games = season.games.filter(g => [g.homeId, g.awayId].includes('student'));
+  const rows = openingResults(league), snapshot = structuredClone(season);
+  const reveal = renderOpeningFive(league, {}, { reveal: true });
+  const summary = renderOpeningFive(league);
+  assert.deepEqual(rows.map(r => r.id), games.map(g => g.id));
+  assert.equal(rows.length, 5);
+  let wins = 0, losses = 0, draws = 0;
+  for (const [i, g] of games.entries()) {
+    const home = g.homeId === 'student', our = home ? g.homeScore : g.awayScore, their = home ? g.awayScore : g.homeScore;
+    const opponent = season.teams.find(t => t.id === (home ? g.awayId : g.homeId));
+    if (our === their) draws++;
+    else if (our > their) wins++;
+    else losses++;
+    const record = wins + "–" + losses + (sport.includes("soccer") ? "–" + draws : "");
+    assert.equal(rows[i].record, record);
+    assert.ok(reveal.includes('data-record="' + record + '"'));
+    assert.equal(rows[i].outcome, our === their ? 'Draw' : our > their ? 'Win' : 'Loss');
+    for (const markup of [reveal, summary]) {
+      assert.ok(markup.includes(our + "–" + their + (sport.includes("volleyball") ? " sets" : "")));
+      assert.ok(markup.includes('data-logo-id="' + opponent.logoId + '"'));
+      assert.ok(markup.includes(opponent.name));
+      assert.ok(markup.includes('Game ' + (i + 1) + ' · ' + (home ? 'Home' : 'Away')));
+    }
+  }
+  assert.deepEqual([...summary.matchAll(/data-season-game="([^"]+)"/g)].map(m => m[1]), rows.map(r => r.id));
+  assert.match(reveal, /data-skip-opening/);
+  assert.doesNotMatch(reveal, /data-season-game|Adjust Playing Time|data-broadcast-slide/);
+  assert.doesNotMatch(summary, /data-skip-opening|undefined|\bNaN\b|League position|Coaches Poll|standings|data-save-playing-time/i);
+  assert.match(summary, /Adjust Playing Time/);
+  assert.match(summary, /data-broadcast-slide/);
+  assert.match(summary, /data-sports-ticker/);
+  assert.match(summary, /data-opening-sort="gp"/);
+  assert.match(summary, /data-stat-help/);
+  assert.equal((summary.match(/data-player-tab="overview"/g) || []).length, league.roster.length);
+  assert.match(summary, /Compare players and view graphs/);
+  assert.ok(season.media.stories.every(s => !['standings', 'race'].includes(s.category)));
+  const laterPoll = { completedGames: 10, throughRound: 13, games: [{ id:"later" }], media: { stories: [{headline:"Later poll"}] } };
+  assert.equal(renderOpeningFive({ ...league, poll: laterPoll }), summary);
+  assert.deepEqual(season, snapshot);
   assert.match(home, /Previous seasons and recruiting statistics/);
   assert.doesNotMatch(home, /Season Day Season Day|undefined|NaN/);
   const view = { starterId: pair.starterId, reserveId: pair.reserveId, statisticId: pair.statisticIds[0], adjustment: 'same', target: 9 };
@@ -119,7 +162,7 @@ test('all Week 3 tools fail closed until prior completion; independently relocke
   for (const league of [{ complete: false }, { complete: true }, { complete: true, lineup: { confirmed: false } }]) {
     const features = featuresForProgress(league, flags);
     for (const key of Object.keys(flags)) assert.equal(features[key], false);
-    for (const page of ['season-analysis', 'playing-time', 'results']) assert.equal(routeAllowed({ page }, features), false);
+    for (const page of ['season-analysis', 'playing-time', 'results', 'opening-five']) assert.equal(routeAllowed({ page }, features), false);
   }
   const withFacts = featuresForProgress({ complete: true }, flags, { completedWeeks: { week1: true, week2: true } });
   assert.equal(withFacts.currentSeason, true);
@@ -214,4 +257,91 @@ test('box-score and team-production headings use shared current-season help cont
   assert.match(heading, /data-stat-help/); assert.match(heading, /data-stat-info/); assert.match(heading, /tabindex="0"/);
   assert.doesNotMatch(heading, /last season|last-season/i);
   assert.match(heading, /matches/);
+});
+
+test("the reveal runs once, in order, for 3.5 seconds or stops immediately on skip, reduced motion or disposal", () => {
+  function start(reduced = false) {
+    let time = 0, finished = 0, queued;
+    const rows = ["0–0–1","1–0–1","2–0–1","2–1–1","2–2–1"].map(record => ({ hidden: true, dataset: { record } }));
+    const label = {};
+    const control = { addEventListener(type, fn) { this[type] = fn; }, removeEventListener(type) { delete this[type]; } };
+    const motion = { ...control, matches: reduced };
+    const root = {
+      ownerDocument: { defaultView: {
+        matchMedia: () => motion, setTimeout(fn, ms) { queued = {fn, ms}; return 1; }, clearTimeout() { queued = null; }
+      } },
+      querySelector: key => key === "[data-skip-opening]" ? control : label,
+      querySelectorAll: () => rows
+    };
+    const dispose = bindOpeningReveal(root, () => finished++);
+    return { rows, label, control, motion, dispose, tick() { time += queued.ms; queued.fn(); },
+      get finished() { return finished; }, get time() { return time; }, get queued() { return queued; } };
+  }
+  const run = start();
+  for (const [i, row] of run.rows.entries()) {
+    assert.equal(run.rows.filter(r => !r.hidden).length, i + 1);
+    assert.equal(run.label.textContent, row.dataset.record);
+    assert.equal(run.finished, 0);
+    run.tick();
+  }
+  assert.equal(run.time, 3500);
+  assert.equal(run.finished, 1);
+  const skip = start(), stop = start(), reduced = start(true), change = start();
+  skip.tick(); skip.control.click();
+  stop.tick(); stop.dispose();
+  change.motion.matches = true; change.motion.change();
+  for (const example of [run, skip, stop, reduced, change]) {
+    assert.equal(example.finished, example === stop ? 0 : 1);
+    assert.ok(!example.queued && !example.control.click && !example.motion.change);
+  }
+  assert.equal(reduced.time, 0);
+});
+
+test("the opening route stays read-only across box scores, sorting, position changes, profile visits and reload", async () => {
+  const { league, org } = fixture("football"), writes = [];
+  const record = { gameId: "league-001", version: 21, organization: org, league,
+    features: { currentSeason: true, performanceAnalysis: true, gameLog: true, playingTime: true },
+    progression: { unlockedWeeks: {week3:true}, completedWeeks: {week1:true,week2:true,week3:true}, availableWeeks: {week3:true} } };
+  const env = controllerHarness(record, 375, { hash:"#/opening-five", methods: {
+    ensureSeason: () => writes.push("season"), savePlayingTime: () => writes.push("save")
+  } });
+  const find = key => env.root.querySelector(key);
+  const first = () => find('[data-player-tab="overview"]').dataset.seasonPlayer;
+  try {
+    assert.ok(find(".opening-five"));
+    assert.ok(!find("[data-skip-opening]"));
+    assert.ok(find('[data-week-complete="3"]'));
+    click(env, find("[data-season-game]"));
+    assert.equal(env.location.hash, "#/results");
+    const back = find(".season-box-score").querySelector('[data-route="opening-five"]');
+    assert.ok(back);
+    click(env, back);
+    assert.ok(!find("[data-skip-opening]"));
+    click(env, find('[data-opening-sort="name"]'));
+    const players = [...league.season.players].sort((a, b) => a.name.localeCompare(b.name));
+    assert.equal(first(), players[0].id);
+    click(env, find('[data-opening-sort="name"]'));
+    assert.equal(first(), players.at(-1).id);
+    const position = find("[data-opening-position]");
+    position.value = "QB"; position.trigger("change");
+    assert.ok(!find('[data-opening-sort="tackles"]'));
+    assert.ok(find('[data-opening-sort="passYards"]'));
+    click(env, find('[data-opening-sort="passYards"]'));
+    const quarterbacks = players.filter(p => p.position === "QB");
+    assert.equal(env.root.querySelectorAll('[data-player-tab="overview"]').length, quarterbacks.length);
+    assert.equal(quarterbacks.find(q => q.id === first()).analyses.passYards.total,
+      Math.max(...quarterbacks.map(q => q.analyses.passYards.total)));
+    click(env, find('[data-player-tab="overview"]'));
+    assert.match(env.location.hash, /roster\/player\/.*tab=overview/);
+    env.navigate("#/opening-five");
+    click(env, find('.player-log-link'));
+    assert.match(env.location.hash, /roster\/player\/.*tab=game-log/);
+    env.navigate("#/opening-five");
+    await env.controller.testing.reload();
+    assert.ok(!find('[data-skip-opening]'));
+    click(env, find('.opening-task').querySelector('[data-route="playing-time"]'));
+    assert.ok(find('[data-save-playing-time="confirm"]'));
+    assert.deepEqual(writes, []);
+    assert.deepEqual(env.session.record.league, league);
+  } finally { env.controller.dispose(); }
 });

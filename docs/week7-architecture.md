@@ -41,7 +41,8 @@ Neither page entry nor a projection advances the contest.
 The third choice can finish the simulation before the broadcast reaches
 the final whistle. The saved `finish` stage lets the student return to that
 segment without changing either the result or the existing standings.
-Only a saved review completes Week 7. There is no win requirement, written
+Once posted, the result appears alongside the updated record and the pregame
+win estimate above the review. Only a saved review completes Week 7. There is no win requirement, written
 response, rating of the student's choices or automatic Week 8 access.
 
 ## Event history and forecasts

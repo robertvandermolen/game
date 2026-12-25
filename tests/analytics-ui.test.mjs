@@ -176,6 +176,10 @@ for (const sport of ["baseball","softball"]) test(sport + " · student can selec
     click(env,find("[data-season-start]"));
     await new Promise(resolve=>setImmediate(resolve));
     assert.deepEqual(actions,["lineup","seasonAdvance"]);
+    assert.equal(env.location.hash, "#/opening-five");
+    click(env,find("[data-skip-opening]"));
+    assert.equal(find("[data-season-field]"),null);
+    click(env,find('.opening-task').querySelector('[data-route="playing-time"]'));
     const pair = record.league.season.pairs.find(p=>p.statisticIds.includes("rate:ops"));
     assert.ok(pair);
     for (const [key,value] of Object.entries({starterId:pair.starterId,reserveId:pair.reserveId,statisticId:"rate:ops"})) {

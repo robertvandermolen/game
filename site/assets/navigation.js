@@ -69,22 +69,23 @@ export function renderNavigation(route, allowed, league, busy) {
   const coaching = !!league?.coach && allowed("coach");
   const games = allowed("schedule") && !!league?.season;
   const inTeam = myTeam.some(([page]) => route.page === page);
-  const inGames = ["schedule", "results", "game-day", "coach"].includes(route.page);
+  const inGames = ["schedule", "opening-five", "results", "game-day", "coach"].includes(route.page);
   const tools = inTeam ? (league?.season ? myTeam : myTeam.filter(([page]) => page !== "season-analysis")
     .map(item => item[0] === "playing-time" ? ["playing-time", "Start Season"] : item)) : inGames ? [
     ...(coaching ? [["coach", league.coach.review ? "Coaching Review" : "Coach Game"]] : []),
-    ["game-day", ({ prepare: "Night Off", first: "Matchups", lab: "Ranking Lab", second: "Matchups" })[day?.stage] || "Predictions"],
-    ["game-day", "Lineup", "lineup"], ["schedule", "Schedule"], ["results", "Results"],
+    ["game-day", ({ prepare: "Matchups", first: "Matchups", lab: "Ranking Lab", second: "Matchups" })[day?.stage] || "Predictions"],
+    ["game-day", "Lineup", "lineup"], ["schedule", "Schedule"], ["opening-five", "Opening Five"], ["results", "Results"],
     ["game-day", "Elo", "elo"], ["game-day", "Comparisons", "comparison"]
   ] : [];
-  const links = tools.filter(([key, , section]) => allowed(key, section) && (inTeam || key === "game-day" || key === "coach" || games))
+  const links = tools.filter(([key, , section]) =>
+    !(route.page === "opening-five" && ["game-day", "coach"].includes(key)) && allowed(key, section) && (inTeam || key === "game-day" || key === "coach" || games))
     .map(([page, title, section]) => link(page, title, route.page === page &&
       (route.section === section || route.section === "custom" && !section && day.stage === "lab"), null, section));
   const inOffice = !inTeam && !inGames && route.page !== "home";
   if (inOffice && route.page !== "front-office" || inGames && ["elo", "custom", "comparison"].includes(route.section)) {
     links.unshift(link("front-office", "Front Office", false, "back"));
   }
-  if (inGames && allowed("game-day", "custom") && day.stage !== "lab") {
+  if (inGames && route.page !== "opening-five" && allowed("game-day", "custom") && day.stage !== "lab") {
     links.push(link("game-day", "My Rankings", route.section === "custom", null, "custom"));
   }
   const parent = inTeam ? "My Team" : inGames ? "Game Day" : "Front Office";
@@ -101,13 +102,22 @@ export function renderNavigation(route, allowed, league, busy) {
   </header>${secondary}`;
 }
 
-export function renderFrontOffice(allowed, league, task) {
+export function renderFrontOffice(allowed, league, task, canStart = false) {
   const groups = office.map(([name, tools]) => {
     const tiles = tools.filter(([page, , , , section]) => allowed(page, section) && (page !== "press-row" || league?.season))
       .map(([page, label, copy, symbol, section]) => {
         const next = task?.page === page && (!section || section === "custom" && league.gameDay.stage === "lab");
         if (section === "custom" && league.gameDay.stage !== "lab") copy = "Review your locked formula and team rankings.";
-        return `<button type="button" class="office-tile" ${destination(page, section)}>
+        const week = page === "board-report" ? 4 : page === "board-meeting-2" ? 8 : null;
+        const report = week && league?.boardReports?.[week === 4 ? "meeting1" : "meeting2"];
+        const start = canStart && report?.brief && !report.brief.bank && !report.confirmed && !report.draft;
+        if (report?.brief) {
+          label = report.confirmed || report.brief.confirmed ? "✓ View Board Report" :
+            report.brief.bank || report.draft ? "Continue Week " + week + " Report" :
+            start ? "Start Week " + week + " Report" : label;
+          copy = "Week " + week + " · " + copy;
+        }
+        return `<button type="button" class="office-tile" ${destination(page, section)}${start ? ' data-bm-start' : ''}>
           <span class="office-emblem">${icon(symbol)}</span>
           <span class="office-label"><strong>${label}</strong><span>${copy}</span>
             ${next ? '<small class="office-action">Action needed</small>' : ""}

@@ -140,14 +140,15 @@ export function renderMeeting(meeting, view = {}, {completedWeeks, blocked=false
   const title = `<p class="br-kicker">Week ${week} · Board Meeting ${week === 4 ? 1 : 2}</p>
     <h2>${week === 4 ? "The first five games" : "Since the first meeting"}</h2>`;
   const previous = legacy ? button("Open original-format report", "data-bm-legacy", blocked) : "";
+  const introduction = `<p class="bm-introduction">${week === 4 ? "Investigate one result and connect your signing, starting lineup and original playing-time decision." :
+    "Check a ranking or prediction against the result and revisit both calls from your Coaching Review."}
+    Prepare a two-page handout and four editable slides for a three-minute presentation and one board question.</p>`;
   if (!bank) {
     const rec = meeting.evidence?.record;
     return `<main class="management-main board-report bm"><header class="br-head"><div>${title}</div>${previous}</header>${status}
       <section class="br-controls bm-start"><h3>${rec ? esc(meeting.evidence.team.name) + " · " + [rec.wins,rec.losses,rec.draws].filter(n => n!=null).join("–") : "Board Meeting 2"}</h3>
-        <p>${week === 4 ? "Which result needs a closer look? Compare the two teams, then connect a signing, an opening starter and your original playing-time decision." :
-          "How has your team changed? Check one ranking or prediction against the result, then revisit both calls from your Coaching Review."}</p>
-        <p>Build a two-page handout and four editable slides. Prepare for three minutes of presentation and one board question.</p>
-        ${readOnly ? "This meeting has not been started." : button("Start report", 'data-bm-start data-save-report="start"', blocked,"br-primary")}
+        ${introduction}
+        ${readOnly ? "This meeting has not been started." : button("Start Week " + week + " Report", 'data-bm-start data-save-report="start"', blocked,"br-primary")}
       </section></main>`;
   }
   view.archive ??= !!confirmed && !draft;
@@ -170,7 +171,7 @@ export function renderMeeting(meeting, view = {}, {completedWeeks, blocked=false
       ${button("Print",'data-bm-export="printReport"',blocked)}
       ${button("Download PowerPoint",'data-bm-export="downloadSlides"',blocked || !!missing.length)}</div>
       <p>${frozen ? "Confirmed" : "Draft"} · ${missing.length ? "Choose all sections to export four slides." : "Two pages and four editable slides"}</p></div></header>
-    ${status}<div class="bm-strip"><div><span class="bm-logo" data-logo-id="${esc(logoId)}" data-logo-primary="${esc(primaryColor)}" data-logo-secondary="${esc(secondaryColor)}"></span>
+    ${status}${frozen || readOnly ? "" : introduction}<div class="bm-strip"><div><span class="bm-logo" data-logo-id="${esc(logoId)}" data-logo-primary="${esc(primaryColor)}" data-logo-secondary="${esc(secondaryColor)}"></span>
       <strong>${esc(name)}</strong></div>${bank.metrics.map(m => `<div><b>${esc(m.value)}</b>${reportTerm(m.label,bank.sportKey)}</div>`).join("")}</div>
     <p class="br-error" role="alert"></p>
     <div class="br-grid"><section class="br-controls" data-bm-editor>

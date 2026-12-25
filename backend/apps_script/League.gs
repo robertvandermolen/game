@@ -144,7 +144,25 @@ var LeagueCore = (function () {
     }
     return result;
   }
-  function configFor(state) { return CONFIGS[state.sportKey]; }
+  // The saved generator, never a client setting, selects a roster contract.
+  // Existing position totals stay as the minimum coverage for the full team.
+  var MARKETS = {
+    basketball: { budget: 520000, counts: { PG: 4, SG: 3, SF: 4, PF: 3, C: 4 } },
+    soccer: { budget: 600000, counts: { GK: 5, DEF: 5, MID: 5, FWD: 5 } },
+    volleyball: { budget: 440000, counts: { S: 3, OH: 3, OPP: 3, MB: 3, L: 3 } },
+    football: { budget: 750000, counts: { QB: 3, RB: 2, WR: 3, TE: 2, OL: 3, DL: 3, LB: 2, DB: 3, K: 2, P: 2 } },
+    baseball: { budget: 600000, counts: { P: 5, C: 4, IF: 5, OF: 4 } },
+    softball: { budget: 500000, counts: { P: 4, C: 4, IF: 4, OF: 4 } }
+  };
+  function configFor(state) {
+    var base = CONFIGS[state.sportKey];
+    if (state.generatorVersion !== 4) return base;
+    var market = MARKETS[base.family];
+    return Object.assign({}, base, {
+      totalSpots: base.totalSpots + 1, startingBudget: market.budget, pool: market.counts
+    });
+  }
+  function signingCount(config) { return config.needs.length + (config.pool ? 1 : 0); }
   function initialRoles(config) {
     var roles = [];
     config.positions.forEach(function (p) {
@@ -154,10 +172,37 @@ var LeagueCore = (function () {
     return roles;
   }
   function candidateRoles(config) {
+    if (config.pool) {
+      var positions = [];
+      config.positions.forEach(function (p) {
+        for (var j = 0; j < config.pool[p.position]; j += 1) positions.push(p.position);
+      });
+      return positions;
+    }
     var roles = config.family === 'football' ? config.needs : config.positions.map(function (p) { return p.position; });
     var result = [];
     for (var i = 0; i < 15; i += 1) result.push(roles[i % roles.length]);
     return result;
+  }
+  function priceClass(state, config, players) {
+    // A position has at least one affordable contract. Other offers vary in
+    // spread and overlap. Salary is never a skill input. Shuffle the contracts
+    // separately from both the permanent IDs and the board order.
+    var random = rng(state.seed + '|contracts|' + state.sportKey);
+    var average = config.startingBudget / signingCount(config);
+    config.positions.forEach(function (p) {
+      var group = shuffle(players.filter(function (player) { return player.position === p.position; }), random);
+      group.forEach(function (player, index) {
+        var range = index === 0 ? [55, 73] : index === 1 ? [125, 170] :
+          index === 2 ? [75, config.positions.length === config.needs.length ? 100 : 119] : [68, 158];
+        // Workload and experience can shift a negotiation inside its range,
+        // leaving substantial independent variation even at a single position.
+        var exposure = player.stats.gp / config.games;
+        var fraction = random() * 0.77 + exposure * 0.13 + player.experience / 13 * 0.1;
+        var percent = range[0] + (range[1] - range[0]) * fraction;
+        player.salary = 1000 * Math.floor(average * percent / 100000);
+      });
+    });
   }
   function positionLabel(config, key) { return config.positions.filter(function (p) { return p.position === key; })[0].label; }
   function teamFrom(org) {
@@ -364,6 +409,62 @@ var LeagueCore = (function () {
     }
   }
 
+  // Keep realistic differences in playing time and efficiency. Choose each
+  // count from the relevant opportunities before deriving secondary totals.
+  function workloadStats(s, sport, position, random) {
+    function draw(low, high) { return integer(random, low, high); }
+    function per(n, low, high, scale) { return Math.round(n * draw(low, high) / scale); }
+    if (sport === 'basketball') {
+      var front = position === 'C' || position === 'PF';
+      s.fta = per(s.minutes, 3, 21, 100);
+      s.ftm = per(s.fta, 61, 92, 100);
+      s.points = 2 * s.fgm + s.threePm + s.ftm;
+      s.offensiveRebounds = per(s.minutes, 3, front ? 38 : 17, 360);
+      s.defensiveRebounds = per(s.minutes, 15, front ? 85 : 53, 360);
+      s.rebounds = s.offensiveRebounds + s.defensiveRebounds;
+      s.assists = per(s.minutes, 9, position === 'PG' ? 86 : 47, 360);
+      s.turnovers = per(s.minutes, 8, 40, 360);
+      s.steals = per(s.minutes, 3, 25, 360);
+      s.blocks = per(s.minutes, 1, front ? 30 : 12, 360);
+      s.ppg = round(s.points / s.gp, 1); s.rpg = round(s.rebounds / s.gp, 1); s.apg = round(s.assists / s.gp, 1);
+    } else if (sport === 'soccer') {
+      if (position === 'GK') s.minutes = 90 * s.gp;
+      else {
+        var attacking = position === 'FWD', middle = position === 'MID';
+        s.shots = Math.max(1, per(s.minutes, attacking ? 13 : 3, attacking ? 41 : middle ? 26 : 13, 900));
+        s.shotsOnTarget = per(s.shots, 21, 62, 100);
+        s.goals = per(s.shotsOnTarget, 5, attacking ? 50 : 36, 100);
+        s.assists = per(s.minutes, 0, middle ? 44 : 26, 9000);
+      }
+    } else if (sport === 'volleyball') {
+      s.aces = per(s.sets, 3, 47, 100);
+      s.serviceErrors = per(s.sets, 8, 59, 100);
+      if (position !== 'S') s.assists = per(s.sets, 4, position === 'L' ? 94 : 36, 100);
+      if (position !== 'L') {
+        s.soloBlocks = per(s.sets, 1, position === 'MB' ? 33 : 14, 100);
+        s.blockAssists = per(s.sets, 8, position === 'MB' ? 94 : 47, 100);
+        s.blocks = s.soloBlocks + s.blockAssists;
+      }
+    } else if (sport === 'football' && position === 'K') {
+      s.fgAttempts = per(s.gp, 11, 26, 10);
+      s.fgMade = per(s.fgAttempts, 58, 95, 100);
+    } else if (sport === 'baseball' || sport === 'softball') {
+      if (position === 'P') {
+        if (sport === 'baseball') s.gp = draw(9, 29);
+        s.outs = per(s.gp, sport === 'baseball' ? 31 : 36, sport === 'baseball' && s.gp <= 14 ? 199 : 112, 10);
+        s.ip = Math.floor(s.outs / 3) + '.' + (s.outs % 3);
+        var basis = sport === 'softball' ? 21 : 27;
+        s.earnedRuns = per(s.outs, 17, 53, basis * 10);
+        s.strikeouts = per(s.outs, 18, 41, 100);
+        s.era = round(basis * s.earnedRuns / s.outs, 2);
+      }
+      if (s.ab) {
+        s.walks = per(s.ab, 4, 18, 100);
+        s.obp = round((s.hits + s.walks + s.hbp) / (s.ab + s.walks + s.hbp + s.sacFlies), 3);
+      }
+    }
+  }
+
   var OBSERVATIONS = {
     PG: ['Called the second action early after the first screen was denied.', 'Two cross-court passes were late against a trapping defense.'],
     SG: ['Relocated to the weak-side corner when the ball entered the post.', 'Needed a second reminder to find the cutter after a switch.'],
@@ -511,6 +612,80 @@ var LeagueCore = (function () {
       ]
     };
   }
+  // An additional scouting situation, the player's own practice priority and
+  // a role they would like to discuss. No response changes the simulation.
+  var FIELD_NOTES = {
+    PG: ['Drew the second defender before feeding the roller.', 'Picked up the dribble near half court with no outlet in sight.', 'I’m keeping a live dribble under pressure. I used to stop as soon as a second defender stepped up.', 'pushing the pace off a miss'],
+    SG: ['Curled into the lane when the defender overplayed the screen.', 'Drifted inside the arc on a kick-out pass.', 'I put tape down behind the arc and work on getting both feet there before the pass arrives.', 'running off staggered screens'],
+    SF: ['Cut behind a defender who turned to watch the ball.', 'Stopped in the lane and crowded a teammate’s drive.', 'I’m watching the ball handler’s hips. If they turn toward me, I need to clear that driving lane.', 'cutting from the weak side'],
+    PF: ['Sealed a smaller defender before the entry pass.', 'Left the lane early on a short corner shot.', 'I’m staying in on corner shots. I gave up a second chance trying to get a head start in transition.', 'working from the high post'],
+    C: ['Kept the ball high through contact on a catch inside.', 'Lowered the ball where a smaller defender could reach it.', 'My coach has a guard swipe at the ball every time I catch it low. That drill gets my attention.', 'passing out of the post'],
+    GK: ['Picked out a free fullback for a quick restart.', 'A hurried throw put a teammate under immediate pressure.', 'I’m checking both sides before I throw. I’ve put a defender in a tough spot by rushing that decision.', 'starting attacks with a short pass'],
+    DEF: ['Delayed a counterattack until cover arrived.', 'Stepped to the ball early and left room for a run behind.', 'I’m learning to give ground when we’re outnumbered. My first instinct is still to go win the ball.', 'defending in a high line'],
+    MID: ['Switched play as the opposing midfield shifted to one side.', 'Took an extra touch and missed the far-side run.', 'I ask the wide players to call for it earlier. I’ve been slow to spot the switch.', 'switching the point of attack'],
+    FWD: ['Forced a backward pass by taking away the central outlet.', 'Chased the ball alone and opened a passing lane.', 'I’m waiting for the midfielder behind me to step up before I press.', 'leading a high press'],
+    S: ['Used a back set to isolate the opposite against one blocker.', 'A tight back set pulled the hitter into the net.', 'I want the back set to land farther off the tape. Our opposite needs room to swing.', 'running a faster offense on a good pass'],
+    OH: ['Used the outside hand of the block when the line closed.', 'Sent a sharp cross-court attempt into the net.', 'I’m trying to hit high hands when the set is tight. I still try to cut that ball too sharply.', 'taking the high ball on a broken play'],
+    OPP: ['Covered a teammate after the block turned the attack back.', 'Watched the swing and arrived too late to cover the rebound.', 'I’m moving into coverage as soon as the set goes outside. I caught myself waiting for the swing.', 'attacking from the back row'],
+    MB: ['Drew a blocker with a full approach on a decoy run.', 'Abandoned the quick attack after an imperfect pass.', 'I’m staying available on a pass a few steps off the net. I’ve been giving up the quick set too soon.', 'running a quick attack in transition'],
+    L: ['Dug a hard swing high enough for the setter to recover.', 'Stayed deep as a tip fell behind the block.', 'I’m looking at the hitter’s hand sooner. I’ve been stuck on my heels when a tip drops short.', 'organizing coverage behind the block'],
+    QB: ['Slid forward in the pocket to avoid the edge rush.', 'Drifted backward and made the throw to the sideline longer.', 'I’m stepping up when I feel the edge rush. I can make that sideline throw a lot shorter.', 'throwing on the move'],
+    RB: ['Used a short step to let a pulling guard get across.', 'Outran the lead block on a sweep.', 'I’m slowing down the first two steps on a sweep. My guard needs time to get there.', 'running behind a pulling guard'],
+    WR: ['Tracked a deep throw without breaking stride.', 'Looked for the ball early and lost separation.', 'I’m waiting another step to turn my head on a deep route. Looking back early costs me ground.', 'stretching the defense vertically'],
+    TE: ['Found space between the linebacker and the safety.', 'Continued across the field into the next zone defender.', 'I’m learning where to sit down in zone coverage. The quarterback and I need to see the same opening.', 'working the middle against zone coverage'],
+    OL: ['Passed off a twisting rusher and picked up the inside threat.', 'Stayed on a double team as a linebacker broke free.', 'I’m working on when to leave a double team. I want to get a hand on the linebacker sooner.', 'pulling on outside runs'],
+    DL: ['Kept the pad level low through a double team.', 'Lost sight of the runner while trying to split two blocks.', 'I’m finding the back before I try to split a double team. I lost the runner on that play.', 'rushing inside on passing downs'],
+    LB: ['Met the pulling guard in the gap before the runner arrived.', 'Took a flat pursuit angle and trailed the play to the sideline.', 'I’m taking a deeper angle on outside runs. One flat step and I’m chasing all the way to the boundary.', 'calling the front against motion'],
+    DB: ['Kept the receiver inside on a sideline screen.', 'An early lunge left room for the receiver to cut back.', 'I’m shortening my steps on a screen. I’ve reached for the tackle before I was close enough.', 'playing tight coverage at the line'],
+    K: ['Kept the plant foot steady on a kick from the hash.', 'Opened the hips early on an angled attempt.', 'I’m moving the ball between the hashes in practice. I tend to open up early from a wide angle.', 'taking attempts from either hash'],
+    P: ['Put a short-field punt beyond the returner’s reach.', 'Drove a short-field punt too far for the coverage to down it.', 'I’m hitting end-over-end punts from midfield. I need the bounce to give the coverage time.', 'pinning teams deep on a short field'],
+    PITCHER: ['Changed eye level after a hitter fouled off two pitches.', 'Fell behind trying to hit the corner on the first pitch.', 'I’m giving myself a little more plate on the first pitch. I want to get ahead before I chase the corner.', 'changing speeds early in the count'],
+    CATCHER: ['Checked the trail runner before throwing through to second.', 'A slow transfer extended the time on a throw to second.', 'I’m starting with the exchange on throws to second. The ball has been sitting in my glove too long.', 'calling pitches with runners in motion'],
+    IF: ['Fed the pivot player at chest height on a ground ball.', 'A hurried feed pulled the pivot player off the bag.', 'I’m getting my shoulders square on the feed. I’ve rushed it when I can hear the runner coming.', 'turning the double play'],
+    OF: ['Backed up the throw to third on a hit to the opposite field.', 'Threw over the cutoff and allowed the trail runner to advance.', 'I’m trying to hit the cutoff on a line. I’ve given a runner an extra base trying to make a play at home.', 'covering both gaps from a deeper start']
+  };
+  function fieldReport(random, config, player, index) {
+    var role = player.position, s = player.stats;
+    if (config.family === 'baseball' || config.family === 'softball') role = role === 'P' ? 'PITCHER' : role === 'C' ? 'CATCHER' : role;
+    var notes = FIELD_NOTES[role], guidance = ROLE_REVIEW[role];
+    var observed = integer(random, 3, Math.min(6, s.gp));
+    var footage = [OBSERVATIONS[role], ALTERNATE_OBSERVATIONS[role], notes];
+    var positive = footage[index % 3][0], issue = (index + Math.floor(index / 3)) % 3;
+    var concern = footage[issue][1], line = role === 'PITCHER' ?
+      s.strikeouts + ' strikeouts over ' + s.ip + ' innings, with ' + s.earnedRuns + ' earned runs.' : roleStatLine(config, role, s);
+    var responsibility = index % 2 ? notes[3] : guidance[0];
+    var experience = player.experience, games = s.gp + ' of ' + config.games;
+    var introduction = experience < 2 ? 'I’m still getting used to this level.' :
+      experience < 6 ? 'I’ve got ' + experience + ' seasons behind me.' : 'After ' + experience + ' seasons, I’d like to help a younger teammate learn the job.';
+    var answers = [
+      'I want to compete for a starting spot. I’m most comfortable ' + responsibility + '.',
+      'I can come in off the bench. Give me a clear assignment like ' + responsibility + ' and time to prepare for it.',
+      introduction + ' I’d like to take responsibility for ' + responsibility + '.',
+      'I’d like a bigger role here. ' + guidance[3],
+      'I’m looking for a team that values ' + responsibility + '. That part of my game is easy to miss on a stat sheet.'
+    ];
+    var focus = issue === 2 ? notes[2] : issue === 1 ? guidance[2] :
+      'I’d like more time on ' + notes[3] + '. ' + guidance[3];
+    var availability = [
+      'I played in ' + games + '. How far in advance do you tell us who’s in the lineup?',
+      'My last team used me in ' + games + '. I’d like to know how you handle practice between games.',
+      'I made ' + s.gp + ' appearances last season. I’d like a regular film session even on weeks when I don’t play.',
+      'I played in ' + games + '. I’m happy to help the team prepare for an opponent even when I’m out of the lineup.',
+      'I got into ' + games + '. If I’m coming off the bench, when would you want me to start warming up?'
+    ];
+    return {
+      strengths: [positive, 'Season record: ' + line],
+      concerns: [concern, 'The scout watched ' + observed + ' games. This sample may miss other matchups and assignments.'],
+      coach: issue === 2 ? 'From the film, I’d spend another session on this play. ' + concern + ' Ask how the player would handle it next time.' : guidance[1],
+      availability: { played: s.gp, total: config.games, note: s.gp === config.games ? 'Appeared in every scheduled game.' : 'Appeared in ' + games + ' games. The record gives no reason for the other absences.' },
+      observedGames: observed,
+      interviews: [
+        { id: 'role', question: 'What role are you looking for?', answer: answers[index % answers.length] },
+        { id: 'adjustment', question: 'What are you working on?', answer: focus },
+        { id: 'availability', question: 'What should we discuss about your availability?', answer: availability[(index + 2) % availability.length] }
+      ]
+    };
+  }
   function bodyFor(random, config, position) {
     var male = config.sportKey.indexOf('mens-') === 0 || config.family === 'football' || config.family === 'baseball';
     var height = integer(random, male ? 68 : 64, male ? 76 : 71);
@@ -519,15 +694,16 @@ var LeagueCore = (function () {
     if (config.family === 'football' && ['OL', 'DL'].indexOf(position) !== -1) { height = integer(random, 73, 79); weight = integer(random, 265, 325); }
     return { heightIn: height, weightLb: weight };
   }
-  function playerFor(state, config, firsts, lasts, offset, id, position, team, number, salary) {
+  function playerFor(state, config, firsts, lasts, offset, id, position, team, number, salary, reportIndex) {
     var random = rng(state.seed + '|player|' + id);
     var age = integer(random, 21, 33);
     var player = Object.assign({ id: id, name: firsts[offset % firsts.length] + ' ' + lasts[(offset * 17 + Math.floor(offset / firsts.length)) % lasts.length], position: position, positionLabel: positionLabel(config, position), number: number, age: age }, bodyFor(random, config, position), {
       experience: Math.max(0, age - integer(random, 20, 23)), salary: salary, contractYears: integer(random, 1, 3), team: team,
       stats: statsFor(random, config, position, Math.min(state.generatorVersion, 2)), portraitId: Object.prototype.hasOwnProperty.call(state.portraitAssignments, id) ? state.portraitAssignments[id] : null
     });
-    if (state.generatorVersion === 3) additionalStats(player.stats, config.family, position, rng(state.seed + '|opportunities|' + id));
-    player.report = reportFor(random, config, player);
+    if (config.pool) workloadStats(player.stats, config.family, position, rng(state.seed + '|workload|' + id));
+    if (state.generatorVersion >= 3) additionalStats(player.stats, config.family, position, rng(state.seed + '|opportunities|' + id));
+    player.report = config.pool ? fieldReport(random, config, player, reportIndex === undefined ? offset : reportIndex) : reportFor(random, config, player);
     return player;
   }
 
@@ -548,19 +724,28 @@ var LeagueCore = (function () {
           opponentRoster.push(playerFor(state, config, firsts, lasts, offset++, 'o-' + (t + 1) + '-' + (opponentRoster.length + 1), p.position, team, String(opponentRoster.length + 1), config.basePrice + integer(random, 0, 20) * 5000));
         }
       });
+      if (config.pool) {
+        var depth = config.positions[integer(random, 0, config.positions.length - 1)].position;
+        opponentRoster.push(playerFor(state, config, firsts, lasts, offset++, 'o-' + (t + 1) + '-' + config.totalSpots, depth, team, String(config.totalSpots), config.basePrice + integer(random, 0, 20) * 5000));
+      }
       opponents.push(Object.assign({ id: 'opponent-' + (t + 1), lastSeasonRecord: { wins: opponentHistory[0].wins, losses: opponentHistory[0].losses }, history: opponentHistory, roster: opponentRoster }, team));
       if (config.family === 'soccer') opponents[t].lastSeasonRecord.draws = opponentHistory[0].draws;
     }
     // Price tiers vary independently of performance; the most expensive choices
     // can leave too little money for mandatory roles and are checked below.
-    var seenRoles = {};
+    var seenRoles = {}, reportStarts = {};
     var candidates = candidateRoles(config).map(function (position, i) {
       var tier = seenRoles[position] || 0; seenRoles[position] = tier + 1;
-      var price = config.basePrice + (tier === 0 ? integer(random, 0, 3) * 5000 : tier === 1 ? integer(random, 8, 18) * 5000 : integer(random, 27, 46) * 5000);
+      if (config.pool && !tier) reportStarts[position] = integer(random, 0, 89);
+      var price = config.pool ? null : config.basePrice + (tier === 0 ? integer(random, 0, 3) * 5000 : tier === 1 ? integer(random, 8, 18) * 5000 : integer(random, 27, 46) * 5000);
       var formerTeam = opponents[i % opponents.length];
       var team = { name: formerTeam.name, homeCity: formerTeam.homeCity, nickname: formerTeam.nickname, logoId: formerTeam.logoId, primaryColor: formerTeam.primaryColor, secondaryColor: formerTeam.secondaryColor };
-      return playerFor(state, config, firsts, lasts, offset++, 'c-' + (i + 1), position, team, String(61 + i), price);
+      return playerFor(state, config, firsts, lasts, offset++, 'c-' + (i + 1), position, team, String(61 + i), price, reportStarts[position] + tier);
     });
+    if (config.pool) {
+      priceClass(state, config, candidates);
+      candidates = shuffle(candidates, rng(state.seed + '|board|' + state.sportKey));
+    }
     // Keep the original generation draws above intact: published player IDs,
     // names, statistics, contracts and portrait assignments use that stream.
     // Historical team records use their own independent, balanced stream.
@@ -574,40 +759,66 @@ var LeagueCore = (function () {
     return { roster: roster, candidates: candidates, opponents: opponents, history: balanced[0] };
   }
   function decisions(state, generated) {
-    var config = configFor(state), counts = {}, spent = 0;
-    config.positions.forEach(function (p) { counts[p.position] = 0; });
-    generated.roster.forEach(function (p) { counts[p.position] += 1; });
+    var config = configFor(state), needs = {}, budget = config.startingBudget, extraId = null;
+    config.positions.forEach(function (p) { needs[p.position] = 0; });
+    config.needs.forEach(function (key) { needs[key]++; });
     state.signedIds.forEach(function (id) {
       var player = generated.candidates.filter(function (p) { return p.id === id; })[0];
       if (!player) fail('VALIDATION', 'The saved recruiting decisions are invalid.');
-      counts[player.position] += 1; spent += player.salary;
+      // The first signing at an open position always covers its requirement.
+      // The ordered signed IDs are sufficient to reconstruct the extra signing.
+      if (needs[player.position]) needs[player.position]--;
+      else if (config.pool && !extraId) extraId = id;
+      else fail('VALIDATION', 'The saved recruiting decisions exceed the available roster spots.');
+      budget -= player.salary;
     });
-    var needs = {};
-    config.positions.forEach(function (p) { needs[p.position] = p.total - counts[p.position]; });
-    return { needs: needs, budget: config.startingBudget - spent };
+    return { needs: needs, budget: budget, extraId: extraId, discretionary: !!config.pool && !extraId };
   }
-  function minimumCompletion(needs, candidates) {
-    var total = 0;
-    Object.keys(needs).forEach(function (role) {
-      if (needs[role] < 0) { total = Infinity; return; }
-      var prices = candidates.filter(function (p) { return p.position === role; }).map(function (p) { return p.salary; }).sort(function (a, b) { return a - b; });
-      if (prices.length < needs[role]) { total = Infinity; return; }
-      for (var i = 0; i < needs[role]; i += 1) total += prices[i];
+  function openings(config, needs) {
+    return config.positions.filter(function (p) { return needs[p.position] > 0; }).map(function (p) {
+      return { position: p.position, label: p.label, count: needs[p.position] };
     });
-    return total;
   }
-  function signingProblem(state, generated, playerId) {
+  function minimumCompletion(needs, discretionary, candidates) {
+    // Single-position contracts make the exact minimum separable. Reserve
+    // each role's cheapest eligible players, then use the cheapest *unused*
+    // contract for the discretionary spot, even in the same position.
+    var remaining = Object.assign({}, needs), total = 0, extra = discretionary ? Infinity : 0;
+    candidates.slice().sort(function (a, b) { return a.salary - b.salary; }).forEach(function (p) {
+      if (remaining[p.position]) {
+        total += p.salary; remaining[p.position]--;
+      } else if (p.salary < extra) extra = p.salary;
+    });
+    return Object.keys(remaining).some(function (role) { return remaining[role] > 0; }) ? Infinity : total + extra;
+  }
+  function amount(value, config) {
+    return (config.currency === 'USD' ? '$' : config.currency + ' ') + String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+  function assessSigning(state, generated, playerId, current) {
+    function blocked(code, message) { return { code: code, message: message }; }
     var selected = generated.candidates.filter(function (p) { return p.id === playerId; })[0];
-    if (!selected) return ['VALIDATION', 'Choose an available candidate.'];
-    if (state.signedIds.indexOf(playerId) !== -1) return ['ALREADY_SIGNED', 'This player has already signed.'];
-    var current = decisions(state, generated);
-    if (state.signedIds.length === configFor(state).needs.length) return ['ROSTER_FULL', 'Your roster is complete.'];
-    if (!current.needs[selected.position]) return ['NO_OPENING', 'There is no remaining opening at ' + selected.positionLabel.toLowerCase() + '.'];
-    if (selected.salary > current.budget) return ['INSUFFICIENT_FUNDS', 'This signing costs more than your remaining recruiting budget.'];
-    var needs = copy(current.needs); needs[selected.position] -= 1;
+    if (!selected) return blocked('VALIDATION', 'Choose an available candidate.');
+    if (state.signedIds.indexOf(playerId) !== -1) return blocked('ALREADY_SIGNED', 'This player has already signed.');
+    var config = configFor(state);
+    if (state.signedIds.length === signingCount(config)) return blocked('ROSTER_FULL', 'Your roster is complete.');
+    current = current || decisions(state, generated);
+    var usesExtra = !current.needs[selected.position];
+    if (usesExtra && !current.discretionary) return blocked('NO_OPENING', config.pool ?
+      'Your additional spot is filled. Only required positions remain open.' :
+      'There is no remaining opening at ' + selected.positionLabel.toLowerCase() + '.');
+    if (selected.salary > current.budget) return blocked('INSUFFICIENT_FUNDS', config.pool ?
+      'This signing costs ' + amount(selected.salary, config) + '. Your remaining budget is ' + amount(current.budget, config) + '.' :
+      'This signing costs more than your remaining recruiting budget.');
+    var needs = Object.assign({}, current.needs), extraAfter = current.discretionary && !usesExtra;
+    if (!usesExtra) needs[selected.position]--;
     var available = generated.candidates.filter(function (p) { return p.id !== playerId && state.signedIds.indexOf(p.id) === -1; });
-    if (minimumCompletion(needs, available) > current.budget - selected.salary) return ['NO_VALID_COMPLETION', 'This signing would leave too little money to fill every remaining required position.'];
-    return null;
+    var minimum = minimumCompletion(needs, extraAfter, available), left = current.budget - selected.salary;
+    if (!isFinite(minimum)) return blocked('NO_VALID_COMPLETION', 'This signing would leave a roster spot with no eligible recruits.');
+    if (minimum > left) return blocked('NO_VALID_COMPLETION', config.pool ?
+      'Signing this player would leave ' + amount(left, config) + ', but at least ' + amount(minimum, config) + ' is needed to fill the remaining roster spots.' :
+      'This signing would leave too little money to fill every remaining required position.');
+    return { preview: { usesDiscretionary: usesExtra, budgetAfter: left, spotsAfter: signingCount(config) - state.signedIds.length - 1,
+      openingsAfter: openings(config, needs), discretionaryAvailableAfter: extraAfter } };
   }
   function checkOrganization(organization, sportKey) {
     if (!object(organization) || CONFIGS[sportKeyFor(organization.sport)].family !== CONFIGS[sportKey].family ||
@@ -640,7 +851,7 @@ var LeagueCore = (function () {
       used[portrait] = true;
     });
     if (!missing.length) return saved;
-    // Use the original roster and all 15 candidates, independent of signings,
+    // Use the original roster and every candidate, independent of signings,
     // week locks and history visibility. This RNG is isolated from gameplay.
     var result = Object.assign({}, saved), keepers = [], regular = [];
     shuffle(pool, rng(state.seed + '|portraits|' + state.sportKey)).forEach(function (id) {
@@ -653,8 +864,28 @@ var LeagueCore = (function () {
     });
     return result;
   }
+  // Keep the larger recruiting classes within the opening-season storage
+  // margin, even after every interview and shortlist toggle. Keep timestamps
+  // verbatim. Existing leagues always read and write the original objects.
+  function recruitingEvents(state) {
+    if (state.generatorVersion !== 4) return state.recruitingEvents || [];
+    return (state.recruitingEvents || []).map(function (row) {
+      if (!Array.isArray(row) || row.length !== (row[0] === 'sign' ? 3 : 4)) fail('VALIDATION', 'Saved recruiting history is invalid.');
+      var event = { type: row[0], playerId: row[1], recordedAt: row[2] };
+      if (row[0] === 'interview') event.questionId = row[3];
+      if (row[0] === 'shortlist') event.selected = row[3];
+      return event;
+    });
+  }
+  function storeRecruitingEvent(state, event) {
+    if (state.generatorVersion !== 4) return event;
+    var row = [event.type, event.playerId, event.recordedAt];
+    if (event.type === 'interview') row.push(event.questionId);
+    if (event.type === 'shortlist') row.push(event.selected);
+    return row;
+  }
   function validate(state, organization) {
-    if (!object(state) || state.schemaVersion !== 1 || ([1,2,3].indexOf(state.generatorVersion) === -1) ||
+    if (!object(state) || state.schemaVersion !== 1 || ([1,2,3,4].indexOf(state.generatorVersion) === -1) ||
         typeof state.seed !== 'string' || state.seed.length < 16 || state.seed.length > 200 ||
         typeof state.leagueId !== 'string' || state.leagueId.length < 8 || state.leagueId.length > 100 ||
         !Object.prototype.hasOwnProperty.call(CONFIGS, state.sportKey) ||
@@ -664,12 +895,12 @@ var LeagueCore = (function () {
     checkOrganization(organization, state.sportKey);
     var generated = generate(state, organization), ids = generated.candidates.map(function (p) { return p.id; });
     if ([state.signedIds, state.shortlistIds].some(function (list) {
-      return list.length > 15 || list.some(function (id, i) { return ids.indexOf(id) === -1 || list.indexOf(id) !== i; });
+      return list.length > ids.length || list.some(function (id, i) { return ids.indexOf(id) === -1 || list.indexOf(id) !== i; });
     }) || state.shortlistIds.some(function (id) { return state.signedIds.indexOf(id) !== -1; })) fail('VALIDATION', 'The saved recruiting decisions are invalid.');
     var portraits = completePortraits(state, generated);
     var current = decisions(state, generated), available = generated.candidates.filter(function (p) { return state.signedIds.indexOf(p.id) === -1; });
-    if (state.signedIds.length > configFor(state).needs.length || current.budget < 0 || minimumCompletion(current.needs, available) > current.budget) fail('VALIDATION', 'The saved recruiting decisions cannot complete a legal roster.');
-    if (state.recruitingEvents !== undefined && (!Array.isArray(state.recruitingEvents) || state.recruitingEvents.length > 2000 || state.recruitingEvents.some(function (event) {
+    if (state.signedIds.length > signingCount(configFor(state)) || current.budget < 0 || minimumCompletion(current.needs, current.discretionary, available) > current.budget) fail('VALIDATION', 'The saved recruiting decisions cannot complete a legal roster.');
+    if (state.recruitingEvents !== undefined && (!Array.isArray(state.recruitingEvents) || state.recruitingEvents.length > 2000 || recruitingEvents(state).some(function (event) {
       return !object(event) || ['sign', 'shortlist', 'interview'].indexOf(event.type) === -1 || ids.indexOf(event.playerId) === -1 || typeof event.recordedAt !== 'string' || !isFinite(Date.parse(event.recordedAt)) ||
         (event.type === 'interview' && ['role', 'adjustment', 'availability'].indexOf(event.questionId) === -1) || (event.type === 'shortlist' && typeof event.selected !== 'boolean');
     }))) fail('VALIDATION', 'Saved recruiting history is invalid.');
@@ -700,7 +931,7 @@ var LeagueCore = (function () {
   }
   function create(options) {
     if (!object(options)) fail('VALIDATION', 'League setup is incomplete.');
-    var state = { schemaVersion: 1, generatorVersion: 3, seed: options.seed, leagueId: options.leagueId, sportKey: sportKeyFor(options.sport), signedIds: [], shortlistIds: [], portraitAssignments: {}, recruitingEvents: [], recruitingHistoryComplete: true };
+    var state = { schemaVersion: 1, generatorVersion: 4, seed: options.seed, leagueId: options.leagueId, sportKey: sportKeyFor(options.sport), signedIds: [], shortlistIds: [], portraitAssignments: {}, recruitingEvents: [], recruitingHistoryComplete: true };
     checkOrganization(options.organization, state.sportKey);
     if (typeof state.seed !== 'string' || state.seed.length < 16 || state.seed.length > 200 || typeof state.leagueId !== 'string' || state.leagueId.length < 8 || state.leagueId.length > 100) fail('VALIDATION', 'A private league seed and league ID are required.');
     var generated = generate(state, options.organization);
@@ -710,7 +941,7 @@ var LeagueCore = (function () {
   function project(state, organization) {
     state = validate(state, organization);
     var config = configFor(state), generated = generate(state, organization), current = decisions(state, generated);
-    var roster = generated.roster.slice();
+    var roster = generated.roster.slice(), activity = recruitingEvents(state);
     state.signedIds.forEach(function (id) {
       var player = copy(generated.candidates.filter(function (p) { return p.id === id; })[0]);
       player.team = teamFrom(organization); player.number = String(roster.length + 1); roster.push(player);
@@ -721,10 +952,10 @@ var LeagueCore = (function () {
       sportKey: state.sportKey, sportLabel: config.sportLabel, leagueId: state.leagueId, seasonLabel: '2026 recruiting round',
       lastSeasonRecord: lastRecord, roster: roster,
       recruitingHistory: generated.candidates.map(function (player) {
-        var events = (state.recruitingEvents || []).filter(function (event) { return event.playerId === player.id; });
+        var events = activity.filter(function (event) { return event.playerId === player.id; });
         var signed = events.filter(function (event) { return event.type === 'sign'; })[0];
         return { player: copy(player), status: state.signedIds.indexOf(player.id) !== -1 ? 'signed' : state.shortlistIds.indexOf(player.id) !== -1 ? 'shortlisted' : 'available',
-          cost: player.salary, signedAt: signed ? signed.recordedAt : null,
+          cost: player.salary, discretionary: player.id === current.extraId, signedAt: signed ? signed.recordedAt : null,
           considered: state.signedIds.indexOf(player.id) !== -1 || state.shortlistIds.indexOf(player.id) !== -1 || events.some(function (event) { return event.type === 'shortlist' || event.type === 'interview'; }),
           interviewHistoryAvailable: state.recruitingHistoryComplete === true,
           historyCoverage: state.recruitingHistoryComplete === true ? 'Since team creation' : 'Earlier interview activity unavailable; subsequent recorded activity shown',
@@ -733,14 +964,15 @@ var LeagueCore = (function () {
       }),
       lineup: state.week2 ? copy(state.week2) : null,
       candidates: generated.candidates.filter(function (p) { return state.signedIds.indexOf(p.id) === -1; }).map(function (p) {
-        var problem = signingProblem(state, generated, p.id);
-        return Object.assign({}, p, { recruitable: problem === null, signingBlockReason: problem ? problem[1] : null });
+        var assessment = assessSigning(state, generated, p.id, current);
+        return Object.assign({}, p, { recruitable: !assessment.code, signingBlockReason: assessment.message || null, signingPreview: assessment.preview || null });
       }),
-      openings: config.positions.filter(function (p) { return current.needs[p.position] > 0; }).map(function (p) { return { position: p.position, label: p.label, count: current.needs[p.position] }; }),
+      openings: openings(config, current.needs),
+      discretionary: config.pool ? { available: current.discretionary, playerId: current.extraId } : null,
       totalSpots: config.totalSpots, budget: current.budget, startingBudget: config.startingBudget,
       payroll: roster.reduce(function (sum, p) { return sum + p.salary; }, 0), shortlistIds: state.shortlistIds.slice(),
       complete: roster.length === config.totalSpots, opponents: generated.opponents, history: generated.history,
-      config: { statsVersion: state.generatorVersion === 3 ? 2 : 1, currency: config.currency, currencyLabel: config.currencyLabel, rosterColumns: copy(config.rosterColumns), statColumns: copy(config.statColumns), positions: copy(config.positions) }
+      config: { statsVersion: state.generatorVersion >= 3 ? 2 : 1, currency: config.currency, currencyLabel: config.currencyLabel, rosterColumns: copy(config.rosterColumns), statColumns: copy(config.statColumns), positions: copy(config.positions) }
     };
   }
   function apply(state, organization, action, reportUsage) {
@@ -830,8 +1062,8 @@ var LeagueCore = (function () {
       next.shortlistIds = next.shortlistIds.filter(function (id) { return id !== action.playerId; });
       if (action.selected) next.shortlistIds.push(action.playerId);
     } else {
-      var problem = signingProblem(state, generated, action.playerId);
-      if (problem) fail(problem[0], problem[1]);
+      var assessment = assessSigning(state, generated, action.playerId);
+      if (assessment.code) fail(assessment.code, assessment.message);
       next.signedIds.push(action.playerId);
       next.shortlistIds = next.shortlistIds.filter(function (id) { return id !== action.playerId; });
     }
@@ -844,11 +1076,11 @@ var LeagueCore = (function () {
       if (action.type === 'shortlist') event.selected = action.selected;
       // Preserve first recorded selections. Repeated toggles/views do not grow
       // the compact save; the private activity log separately tracks actions.
-      var alreadyRecorded = next.recruitingEvents.some(function (prior) {
+      var alreadyRecorded = recruitingEvents(next).some(function (prior) {
         return prior.type === event.type && prior.playerId === event.playerId &&
           (event.type === 'interview' ? prior.questionId === event.questionId : event.type === 'shortlist' ? prior.selected === event.selected : true);
       });
-      if (!alreadyRecorded) next.recruitingEvents.push(event);
+      if (!alreadyRecorded) next.recruitingEvents.push(storeRecruitingEvent(next, event));
     }
     return validate(next, organization);
   }
@@ -856,7 +1088,7 @@ var LeagueCore = (function () {
   // Do not regenerate player records just to report course progress.
   function completion(state) {
     if (!object(state) || !CONFIGS[state.sportKey] || !Array.isArray(state.signedIds)) fail('VALIDATION', 'The saved league is invalid.');
-    return { week1: state.signedIds.length === configFor(state).needs.length,
+    return { week1: state.signedIds.length === signingCount(configFor(state)),
       week2: !!(state.week2 && state.week2.confirmed === true),
       // The first confirmed submission survives later plan revisions and drafts.
       week3: !!(state.season && state.season.decision && state.season.decision.confirmed === true),

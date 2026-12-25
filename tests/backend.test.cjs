@@ -895,7 +895,7 @@ test('schema 3 league initialization is explicit, private, persistent and read-o
   assert.deepEqual(f.db.rows, before); assert.equal(f.db.writes, writes);
   const initialized = initializeLeague(f);
   assert.equal(initialized.version, 2);
-  assert.equal(initialized.league.candidates.length, 15);
+  assert.equal(initialized.league.candidates.length, 18);
   const state = f.db.rows[0].state;
   assert.notEqual(state.league.seed, state.league.leagueId);
   assert.notEqual(state.league.seed, state.organization.organizationId);
@@ -1264,8 +1264,8 @@ test('recruiting closes after completed Week 1 with Week 2 open, preserves repla
   f.db.featureState = { featureVersion: 0, features: { traditionalScouting: true, recruiting: true }, weeks: { week1: true, week2: true }, receipts: [] };
   let record = initializeLeague(f);
   assert.equal(record.league.complete, false);
-  assert.equal(record.league.candidates.length, 15, 'unfinished recruiting remains available after Week 2 opens');
-  assert.equal(record.league.recruitingHistory.length, 15);
+  assert.equal(record.league.candidates.length, 18, 'unfinished recruiting remains available after Week 2 opens');
+  assert.equal(record.league.recruitingHistory.length, 18);
   const initialPlayer = record.league.roster[0];
   const originalPlayer = context.LeagueCore.project(f.db.rows[0].state.league, f.db.rows[0].state.organization).roster.find(player => player.id === initialPlayer.id);
   const initialReport = clone(originalPlayer.report), initialStats = clone(originalPlayer.stats);
@@ -1289,7 +1289,7 @@ test('recruiting closes after completed Week 1 with Week 2 open, preserves repla
   assert.deepEqual(record.league.roster.find(player => player.id === initialPlayer.id).stats, initialStats);
   const stored = clone(f.db.rows), writes = f.db.writes;
   const full = context.LeagueCore.project(f.db.rows[0].state.league, f.db.rows[0].state.organization);
-  assert.equal(full.recruitingHistory.length, 15, 'history remains stored and reproducible');
+  assert.equal(full.recruitingHistory.length, 18, 'history remains stored and reproducible');
   const unsigned = full.candidates[0];
   for (const [action, fields] of [
     ['shortlist', { playerId: unsigned.id, selected: true }],
@@ -1321,7 +1321,7 @@ test('recruiting closure follows effective Week 2 access without altering comple
     assert.equal(result.ok, true); record = result.data.record;
   }
   assert.ok(record.league.candidates.length > 0, 'completed recruiting remains available before Week 2 opens');
-  assert.equal(record.league.recruitingHistory.length, 15);
+  assert.equal(record.league.recruitingHistory.length, 18);
   const saved = clone(f.db.rows), writes = f.db.writes;
   const originalFlags = clone(record.features);
   f.db.featureState = { featureVersion: 0, features: { traditionalScouting: true, recruiting: true }, weeks: { week1: true, week2: true }, receipts: [] };
@@ -1387,7 +1387,7 @@ test('sequential progression withholds Week 2 rates, formulas and lineup saves u
   assert.equal(record.progression.availableWeeks.week2, false); assert.equal(record.progression.completedWeeks.week1, false);
   assert.equal(record.progression.currentWeek, 'week1'); assert.equal(record.progression.behind, true);
   for (const key of ['statisticalRates', 'playerComparisons', 'startingLineup', 'teamStats', 'advancedAnalytics', 'gameLog']) assert.equal(record.features[key], false);
-  assert.equal(record.features.recruiting, true); assert.equal(record.league.candidates.length, 15);
+  assert.equal(record.features.recruiting, true); assert.equal(record.league.candidates.length, 18);
   assert.deepEqual(record.league.rates, []); assert.equal(record.league.lineupConfig, null); assert.equal(record.league.lineup, null);
   for (const player of [...record.league.roster, ...record.league.candidates]) {
     assert.equal(player.rateValues, undefined);

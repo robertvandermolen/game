@@ -1,9 +1,9 @@
-import { openingCard } from "./simulation.js?v=20261225-analytics";
+import { openingCard } from "./simulation.js?v=20261225-depth";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { seasonStatHelp, statTerm, evidenceTerm, metricNumber } from "./stat-help.js?v=20261225-analytics";
 
-import { renderSportsCentral } from "./broadcast.js?v=20261225-analytics";
+import { logo, renderSportsCentral } from "./broadcast.js?v=20261225-depth";
 
 const number = value => Number.isFinite(value) ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value) : 'Unavailable';
 const measured = (stat, value, spread = false) => metricNumber(stat, value, "Unavailable", spread);
@@ -185,20 +185,222 @@ function currentPlayerLog(league, player) {
       </tbody></table></div><h3>Opening five · Week 3 analysis</h3>`;
 }
 
-export function renderSeasonHome(league, assignmentMarkup = '') {
+export function renderSeasonHome(league, assignmentMarkup = '', { openingLink = false } = {}) {
   const season = league.season;
   if (!season) return '<main class="management-main"><section class="management-panel season-loading"><p class="round-eyebrow">Current season</p><h2>START YOUR SEASON</h2><p>Review your lineup and choose Simulate First 5 Games to begin.</p></section></main>';
+  const showStandings = !!league.poll && season.completedGames > 5;
   const record = season.standings.find(team => team.teamId === 'student');
   const recent = season.schedule.filter(game => game.status === 'final' && [game.homeId, game.awayId].includes('student')).slice(-5).reverse();
   const upcoming = season.schedule.filter(game => game.status === 'scheduled' && [game.homeId, game.awayId].includes('student')).slice(0, 3);
   const totals = Object.entries(season.teamTotals || {}).filter(([key]) => !['gp', 'minutes', 'snaps', 'sets', 'outs', 'ab'].includes(key)).slice(0, 6);
   return '<main class="management-main season-home">' + assignmentMarkup +
-    '<section class="management-panel season-scoreboard"><div><p class="round-eyebrow">' + esc(season.seasonLabel) + (season.completedGames === 5 ? ' · Opening five' : ' · Round ' + season.throughRound) + '</p><h2>CURRENT SEASON</h2><p class="season-record">' + esc(recordText(record)) + '</p><p class="muted">' + (record?.rank ? 'League position ' + record.rank + ' · ' : '') + season.completedGames + ' games completed</p>' + (league.poll ? '<button type="button" class="text-button" data-route="coaches-poll">ASPN Coaches Poll →</button>' : '') + '</div><div class="season-team-stats"><h3>TEAM PRODUCTION</h3><dl>' + totals.map(([key, value]) => '<div><dt class="stat-heading">' + seasonStatHeading(key, league.sportKey) + '</dt><dd>' + esc(number(value)) + '</dd></div>').join('') + '</dl><button type="button" class="management-secondary" data-route="season-analysis">Explore opening five performances →</button></div></section>' +
+    '<section class="management-panel season-scoreboard"><div><p class="round-eyebrow">' + esc(season.seasonLabel) + (season.completedGames === 5 ? ' · Opening five' : ' · Round ' + season.throughRound) + '</p><h2>CURRENT SEASON</h2><p class="season-record">' + esc(recordText(record)) + '</p><p class="muted">' + (showStandings && record?.rank ? 'League position ' + record.rank + ' · ' : '') + season.completedGames + ' games completed</p>' +
+      (openingLink ? '<button type="button" class="text-button opening-link" data-route="opening-five">Opening Five results →</button>' : '') +
+      (showStandings ? '<button type="button" class="text-button" data-route="coaches-poll">ASPN Coaches Poll →</button>' : '') + '</div><div class="season-team-stats"><h3>TEAM PRODUCTION</h3><dl>' + totals.map(([key, value]) => '<div><dt class="stat-heading">' + seasonStatHeading(key, league.sportKey) + '</dt><dd>' + esc(number(value)) + '</dd></div>').join('') + '</dl><button type="button" class="management-secondary" data-route="season-analysis">Explore opening five performances →</button></div></section>' +
     renderSportsCentral(league) +
     currentPlayerTotals(league) +
-    '<section class="management-panel season-standings"><p class="round-eyebrow">Through round ' + season.throughRound + '</p><h2>LEAGUE STANDINGS</h2><div class="table-scroll" tabindex="0" role="region" aria-label="Current league standings"><table class="season-table"><thead><tr><th scope="col">Rank / Team</th><th scope="col">Played</th><th scope="col">' + statTerm("W", "wins", league.sportKey) + '</th><th scope="col">' + statTerm("L", "losses", league.sportKey) + '</th>' + (league.sportKey.includes('soccer') ? '<th scope="col">' + statTerm("D", "draws", league.sportKey) + '</th><th scope="col">' + statTerm("Pts", "standingPoints", league.sportKey) + '</th>' : '') + '<th scope="col">' + statTerm("For", "for", league.sportKey) + '</th><th scope="col">' + statTerm("Against", "against", league.sportKey) + '</th></tr></thead><tbody>' + season.standings.map(team => '<tr' + (team.teamId === 'student' ? ' class="is-your-team"' : '') + '><th scope="row"><span class="standings-rank">' + team.rank + '</span>' + esc(team.name) + (team.teamId === 'student' ? '<small>Your team</small>' : '') + '</th><td>' + team.played + '</td><td>' + team.wins + '</td><td>' + team.losses + '</td>' + (league.sportKey.includes('soccer') ? '<td>' + team.draws + '</td><td>' + team.points + '</td>' : '') + '<td>' + team.for + '</td><td>' + team.against + '</td></tr>').join('') + '</tbody></table></div></section>' +
+    (showStandings ? '<section class="management-panel season-standings"><p class="round-eyebrow">Through round ' + season.throughRound + '</p><h2>LEAGUE STANDINGS</h2><div class="table-scroll" tabindex="0" role="region" aria-label="Current league standings"><table class="season-table"><thead><tr><th scope="col">Rank / Team</th><th scope="col">Played</th><th scope="col">' + statTerm("W", "wins", league.sportKey) + '</th><th scope="col">' + statTerm("L", "losses", league.sportKey) + '</th>' + (league.sportKey.includes('soccer') ? '<th scope="col">' + statTerm("D", "draws", league.sportKey) + '</th><th scope="col">' + statTerm("Pts", "standingPoints", league.sportKey) + '</th>' : '') + '<th scope="col">' + statTerm("For", "for", league.sportKey) + '</th><th scope="col">' + statTerm("Against", "against", league.sportKey) + '</th></tr></thead><tbody>' + season.standings.map(team => '<tr' + (team.teamId === 'student' ? ' class="is-your-team"' : '') + '><th scope="row"><span class="standings-rank">' + team.rank + '</span>' + esc(team.name) + (team.teamId === 'student' ? '<small>Your team</small>' : '') + '</th><td>' + team.played + '</td><td>' + team.wins + '</td><td>' + team.losses + '</td>' + (league.sportKey.includes('soccer') ? '<td>' + team.draws + '</td><td>' + team.points + '</td>' : '') + '<td>' + team.for + '</td><td>' + team.against + '</td></tr>').join('') + '</tbody></table></div></section>' : '') +
     '<section class="management-panel season-results"><h2>RECENT RESULTS</h2><div class="season-result-list">' + recent.map(game => '<button type="button" data-season-game="' + esc(game.id) + '"><span>' + esc(game.date) + '</span><strong>' + esc(resultLabel(season, game)) + '</strong><small>Final · Box score →</small></button>').join('') + '</div>' + (upcoming.length ? '<h3 class="upcoming-heading">UPCOMING SCHEDULE</h3><p class="muted">' + (league.gameDay && ['prepare','first','lab','second'].includes(league.gameDay.stage) ? '<button type="button" class="text-button" data-route="game-day">Continue Game Day →</button>' : 'Additional games begin in a later course week.') + '</p><ul class="season-upcoming">' + upcoming.map(game => '<li><span>' + esc(game.date) + '</span><strong>' + esc(teamName(season, game.awayId) + ' at ' + teamName(season, game.homeId)) + '</strong></li>').join('') + '</ul>' : '') + '</section>' +
     '<section class="management-panel season-history"><details><summary>Previous seasons and recruiting statistics</summary><p class="muted">Current-season performances are separate from the information used to recruit your roster.</p><dl>' + (league.history || []).map(record => '<div><dt>' + esc(record.seasonLabel) + '</dt><dd>' + esc(recordText(record)) + '</dd></div>').join('') + '</dl><button type="button" class="management-secondary" data-route="roster">Review original roster statistics →</button></details></section></main>';
+}
+
+// The server projects the opening segment independently of the poll and
+// coached rounds. Only read this segment, even when later games are available.
+export function openingResults({ season, sportKey }) {
+  const soccer = sportKey.includes("soccer");
+  let wins = 0, losses = 0, draws = 0;
+  return season.games.filter(game => [game.homeId, game.awayId].includes("student"))
+    .sort((a, b) => a.round - b.round).slice(0, 5).map(game => {
+      const home = game.homeId === "student";
+      const score = home ? game.homeScore : game.awayScore;
+      const against = home ? game.awayScore : game.homeScore;
+      const opponent = season.teams.find(t => t.id === (home ? game.awayId : game.homeId));
+      const outcome = score === against ? "Draw" : score > against ? "Win" : "Loss";
+      if (outcome === "Win") wins++;
+      else if (outcome === "Loss") losses++;
+      else draws++;
+      const record = wins + "–" + losses + (soccer ? "–" + draws : "");
+      const detail = game.details || {};
+      const extra = detail.overtimes ? (detail.overtimes > 1 ? detail.overtimes : "") + "OT" :
+        detail.innings > detail.regulationInnings ? detail.innings + " innings" : "";
+      return { id: game.id, date: game.date, home, opponent, outcome, wins, losses, draws, record,
+        score: score + "–" + against + (sportKey.includes("volleyball") ? " sets" : ""), extra };
+    });
+}
+
+function openingRow(result, index, reveal) {
+  const { id, date, home, opponent, outcome, score, record, extra } = result;
+  return `<li class="opening-row"${reveal ? ' hidden data-opening-step data-record="' + esc(record) + '"' : ''}>
+    ${logo(opponent)}
+    <div><small>Game ${index + 1} · ${home ? "Home" : "Away"}${reveal ? "" : " · " + esc(date)}</small>
+      <strong>${esc(opponent.name)}</strong></div>
+    <div class="opening-final">
+      <span class="opening-${outcome.toLowerCase()}">${outcome}</span>
+      <strong>${esc(score)}</strong>${extra ? "<small>" + esc(extra) + "</small>" : ""}
+    </div>
+    ${reveal ? "" : `<button type="button" class="text-button" data-season-game="${esc(id)}"
+      aria-label="Box score for Game ${index + 1} against ${esc(opponent.name)}">Box Score →</button>`}
+  </li>`;
+}
+
+function openingColumn(key, { sportKey, config }, sortKey, descending) {
+  const active = key === sortKey, down = active && descending;
+  const help = key === "name" ? null : seasonStatHelp({ key }, sportKey);
+  const label = key === "name" ? "Player" : config.statColumns.find(col => col.key === key)?.label || statLabel(key, sportKey);
+  const attrs = help ? ` data-stat-help data-stat-name="${esc(help.name)}" data-stat-description="${esc(help.description)}" aria-describedby="stat-tooltip"` : "";
+  return `<th scope="col" class="stat-heading" aria-sort="${!active ? "none" : down ? "descending" : "ascending"}">
+    <button type="button" class="column-sort${active ? " is-sorted" : ""}" data-opening-sort="${esc(key)}"
+      data-focus-key="opening-${esc(key)}" data-focus="opening-${esc(key)}" aria-label="Sort by ${esc(help?.name || label)}, ${down || (!active && key === "name") ? "ascending" : "descending"}"${attrs}>
+      ${esc(label)}<span class="sort-indicator" aria-hidden="true">${down ? "↓" : "↑"}</span>
+    </button>${help ? `<button type="button" class="stat-info" data-stat-info${attrs} aria-label="About ${esc(help.name)}">?</button>` : ""}
+  </th>`;
+}
+
+function openingPerformances(league, view) {
+  const { season, config, sportKey } = league;
+  const role = view.position;
+  const raw = season.statistics.filter(stat => stat.kind === "total");
+  const keys = new Set(summaryKeys(sportKey));
+  if (role) for (const stat of raw) if (stat.positions.includes(role)) keys.add(stat.id);
+  const rows = season.players.filter(p => !role || p.position === role).map(player => {
+    const logs = player.logs.filter(log => log.participated);
+    const values = { name: player.name, gp: logs.length };
+    for (const key of keys) {
+      // Use the role-aware analysis so a missed appearance or unobserved
+      // opportunity never becomes a recorded zero. Sum only raw workload.
+      if (raw.some(stat => stat.id === key)) values[key] = player.analyses[key]?.total;
+      else if (logs.length && logs.every(log => Number.isFinite(log.stats[key])) && applicable(league, player.position, key))
+        values[key] = logs.reduce((sum, log) => sum + log.stats[key], 0);
+    }
+    return { player, values };
+  });
+  const columns = ["name", "gp", ...[...keys].filter(key => rows.some(row => row.values[key] != null))];
+  const sortKey = columns.includes(view.sortKey) ? view.sortKey : null;
+  if (sortKey) rows.sort((a, b) => {
+    const x = a.values[sortKey], y = b.values[sortKey];
+    if (x == null || y == null) return Number(x == null) - Number(y == null);
+    return (view.descending ? -1 : 1) * (sortKey === "name" ? x.localeCompare(y) : x - y);
+  });
+  return `<section class="management-panel opening-performances">
+    <div class="section-heading"><div><h2>Player performances</h2>
+      <p>Opening five totals · A dash means no appearance or no applicable data.</p></div>
+      <label>Position <select data-opening-position data-focus-key="opening-position" data-focus="opening-position">
+        <option value="">All positions</option>
+        ${config.positions.map(p => option(p.position, p.position + " · " + p.label, role)).join("")}
+      </select></label>
+    </div>
+    <button type="button" class="text-button" data-route="season-analysis">Performances · Compare players and view graphs →</button>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="Opening five player totals">
+      <table class="season-table game-log-table">
+        <thead><tr>${columns.map(key => openingColumn(key, league, sortKey, view.descending)).join("")}</tr></thead>
+        <tbody>${rows.map(({ player, values }) => `<tr>
+          <th scope="row">
+            <button type="button" class="text-button" data-season-player="${esc(player.id)}" data-player-tab="overview"
+              aria-label="Profile for ${esc(player.name)}">${esc(player.name)}</button>
+            <small>${esc(player.position)} · ${player.starter ? "Starter" : "Reserve"}</small>
+            <button type="button" class="text-button player-log-link" data-season-player="${esc(player.id)}"
+              aria-label="Game log for ${esc(player.name)}">Game log →</button>
+          </th>
+          ${columns.slice(1).map(key => `<td>${values[key] == null ? "—" : number(values[key])}</td>`).join("")}
+        </tr>`).join("")}</tbody>
+      </table>
+    </div>
+  </section>`;
+}
+
+function openingCoverage(league) {
+  const { season } = league, { media } = season;
+  if (!media) return renderSportsCentral(league);
+  // The archive should still read as a recap after the schedule moves on.
+  const stories = media.stories.filter(s => !["race", "standings", "upcoming", "coaching"].includes(s.category));
+  const ids = new Set(stories.map(s => s.id));
+  const featuredIds = media.featuredIds.filter(id => ids.has(id));
+  const ticker = media.ticker.filter(t => t.type !== "upcoming" && (!t.storyId || ids.has(t.storyId)));
+  return renderSportsCentral({ ...league, season: { ...season, media: { ...media, stories, featuredIds, ticker } } });
+}
+
+export function renderOpeningFive(league, view = {}, { reveal = false, completedWeeks } = {}) {
+  const { season, sportKey } = league;
+  if (!season) return "";
+  const results = openingResults(league);
+  if (results.length !== 5) return '<main class="management-main"><p>Opening results are unavailable. Reload your saved progress.</p></main>';
+  const team = season.teams.find(t => t.id === "student");
+  const { wins, losses, draws, record } = results.at(-1);
+  const breakdown = [wins + (wins === 1 ? " win" : " wins"), losses + (losses === 1 ? " loss" : " losses")];
+  if (sportKey.includes("soccer")) breakdown.push(draws + (draws === 1 ? " draw" : " draws"));
+  const header = `<header class="opening-header">
+    ${logo(team)}
+    <div><p>${esc(team.name)}</p><h1 class="opening-title" tabindex="-1">Opening Five</h1></div>
+    <div class="opening-record">
+      ${reveal ? '<strong data-opening-record aria-live="polite" aria-atomic="true"></strong>' :
+        statTerm(record, "record", sportKey) + '<small>' + breakdown.join(" · ") + '</small>'}
+    </div>
+  </header>`;
+  const games = `<ol class="opening-list">${results.map((g, i) => openingRow(g, i, reveal)).join("")}</ol>`;
+  if (reveal) return `<main class="management-main opening-five opening-reveal">${header}
+    <section class="management-panel opening-games">
+      <div class="section-heading"><h2>Final scores</h2>
+        <button type="button" class="text-button" data-skip-opening>Skip reveal →</button>
+      </div>${games}
+    </section>
+  </main>`;
+  const confirmed = !!season.activeDecision || season.decision?.confirmed === true;
+  const status = renderWeekStatus(3, {
+    completedWeeks, confirmed, draft: season.decision?.confirmed === false,
+    detail: "You can still change playing time for future games while Week 3 is open.",
+    nextStep: "Your draft is saved. Confirm the decision to finish Week 3."
+  });
+  return `<main class="management-main opening-five">
+    ${header}
+    <section class="management-panel opening-task">
+      <div><p class="round-eyebrow">Week 3 assignment</p><h2>Boom or Bust?</h2>
+        ${status || "<p>Review your first five games, then compare a starter and a reserve to set playing time.</p>"}
+      </div>
+      <button type="button" class="management-primary" data-route="playing-time">Adjust Playing Time →</button>
+    </section>
+    <section class="management-panel opening-games">
+      <div class="section-heading"><h2>Game results</h2><small>Our score first</small></div>
+      ${games}
+    </section>
+    ${openingCoverage(league)}
+    ${openingPerformances(league, view)}
+  </main>`;
+}
+
+// This timer only reveals saved finals. Navigation, disposal, or skipping
+// cancels it. No presentation state is persisted or sent to the server.
+export function bindOpeningReveal(root, finish) {
+  const skip = root.querySelector("[data-skip-opening]");
+  if (!skip) return;
+  const view = root.ownerDocument?.defaultView || globalThis;
+  const motion = view.matchMedia?.("(prefers-reduced-motion: reduce)");
+  const rows = [...root.querySelectorAll("[data-opening-step]")];
+  const record = root.querySelector("[data-opening-record]");
+  let timer, index = 0, disposed = false;
+  function dispose() {
+    disposed = true;
+    view.clearTimeout(timer);
+    skip.removeEventListener?.("click", done);
+    motion?.removeEventListener?.("change", reduce);
+  }
+  function done() {
+    if (disposed) return;
+    dispose();
+    finish();
+  }
+  function reduce() { if (motion.matches) done(); }
+  function next() {
+    if (disposed) return;
+    if (motion?.matches || index === rows.length) return done();
+    const row = rows[index++];
+    row.hidden = false;
+    record.textContent = row.dataset.record;
+    timer = view.setTimeout(next, 700);
+  }
+  skip.addEventListener("click", done);
+  motion?.addEventListener?.("change", reduce);
+  next();
+  return dispose;
 }
 
 export function normalizeSeasonView(season, view, assignment = false) {
@@ -313,7 +515,7 @@ export function renderSchedule({ season }) {
     </section></main>`;
 }
 
-export function renderSeasonResults(league, gameId) {
+export function renderSeasonResults(league, gameId, { fromOpening = false } = {}) {
   const season = league.season;
   const game = season?.games.find(game => game.id === gameId) || season?.games.filter(game => [game.homeId, game.awayId].includes('student')).slice(-1)[0];
   if (!game) return '<main class="management-main"><section class="management-panel"><h2>RESULTS</h2><p>No completed game is available.</p></section></main>';
@@ -322,7 +524,9 @@ export function renderSeasonResults(league, gameId) {
   for (const box of game.boxScores) {
     for (const key of Object.keys(box.totals)) if (key !== "gp" && !keys.includes(key)) keys.push(key);
   }
-  return '<main class="management-main season-box-score"><div class="section-heading"><div><p class="round-eyebrow">' + esc(game.date) + ' · Final</p><h2>GAME RESULT</h2></div><button type="button" class="text-button" data-route="home">Team home →</button></div><section class="management-panel final-score"><div><span>' + esc(teamName(season, game.awayId)) + '</span><strong>' + game.awayScore + '</strong></div><span>at</span><div><span>' + esc(teamName(season, game.homeId)) + '</span><strong>' + game.homeScore + '</strong></div></section>' + renderCompetitionDetails(season, game) + game.boxScores.map(box => '<section class="management-panel"><h2>' + esc(teamName(season, box.teamId).toUpperCase()) + '</h2><div class="table-scroll" tabindex="0" role="region" aria-label="' + esc(teamName(season, box.teamId) + ' box score') + '"><table class="season-table"><thead><tr><th scope="col">Player / Role</th>' + keys.map(key => '<th scope="col" class="stat-heading">' + seasonStatHeading(key, league.sportKey) + '</th>').join('') + '</tr></thead><tbody>' + box.players.map(player => '<tr><th scope="row">' + esc(player.name) + '<small>' + esc(player.position + ' · ' + (player.starter ? 'Starter' : 'Reserve')) + '</small></th>' + keys.map(key => '<td>' + (!player.participated ? 'DNP' : !applicable(league, player.position, key) || player.stats[key] == null ? '—' : esc(number(player.stats[key]))) + '</td>').join('') + '</tr>').join('') + '<tr class="box-totals"><th scope="row">Team total</th>' + keys.map(key => '<td>' + (box.totals[key] == null ? '—' : esc(number(box.totals[key]))) + '</td>').join('') + '</tr></tbody></table></div><p class="muted">DNP = did not participate. A dash marks a statistic that does not apply to that role.</p></section>').join('') + '<section class="management-panel"><h2>LEAGUE RESULTS</h2><div class="season-result-list">' + season.games.filter(other => other.round === game.round).map(other => '<button type="button" data-season-game="' + esc(other.id) + '"><span>' + esc(other.date) + '</span><strong>' + esc(resultLabel(season, other)) + '</strong><small>View box score →</small></button>').join('') + '</div></section></main>';
+  return '<main class="management-main season-box-score"><div class="section-heading"><div><p class="round-eyebrow">' + esc(game.date) + ' · Final</p><h2>GAME RESULT</h2></div>' +
+    (fromOpening ? '<button type="button" class="text-button" data-route="opening-five">← Back to Opening Five</button>' :
+      '<button type="button" class="text-button" data-route="home">Team home →</button>') + '</div><section class="management-panel final-score"><div><span>' + esc(teamName(season, game.awayId)) + '</span><strong>' + game.awayScore + '</strong></div><span>at</span><div><span>' + esc(teamName(season, game.homeId)) + '</span><strong>' + game.homeScore + '</strong></div></section>' + renderCompetitionDetails(season, game) + game.boxScores.map(box => '<section class="management-panel"><h2>' + esc(teamName(season, box.teamId).toUpperCase()) + '</h2><div class="table-scroll" tabindex="0" role="region" aria-label="' + esc(teamName(season, box.teamId) + ' box score') + '"><table class="season-table"><thead><tr><th scope="col">Player / Role</th>' + keys.map(key => '<th scope="col" class="stat-heading">' + seasonStatHeading(key, league.sportKey) + '</th>').join('') + '</tr></thead><tbody>' + box.players.map(player => '<tr><th scope="row">' + esc(player.name) + '<small>' + esc(player.position + ' · ' + (player.starter ? 'Starter' : 'Reserve')) + '</small></th>' + keys.map(key => '<td>' + (!player.participated ? 'DNP' : !applicable(league, player.position, key) || player.stats[key] == null ? '—' : esc(number(player.stats[key]))) + '</td>').join('') + '</tr>').join('') + '<tr class="box-totals"><th scope="row">Team total</th>' + keys.map(key => '<td>' + (box.totals[key] == null ? '—' : esc(number(box.totals[key]))) + '</td>').join('') + '</tr></tbody></table></div><p class="muted">DNP = did not participate. A dash marks a statistic that does not apply to that role.</p></section>').join('') + '<section class="management-panel"><h2>LEAGUE RESULTS</h2><div class="season-result-list">' + season.games.filter(other => other.round === game.round).map(other => '<button type="button" data-season-game="' + esc(other.id) + '"><span>' + esc(other.date) + '</span><strong>' + esc(resultLabel(season, other)) + '</strong><small>View box score →</small></button>').join('') + '</div></section></main>';
 }
 
 export function renderPlayerSeason(league, playerId) {
@@ -339,6 +543,20 @@ export function renderPlayerSeason(league, playerId) {
 }
 
 export function bindSeasonEvents(root, view, onchange, onsave, season = null, assignment = false) {
+  root.querySelector?.("[data-opening-position]")?.addEventListener("change", event => {
+    view.position = event.target.value;
+    view.sortKey = null;
+    onchange();
+  });
+  root.querySelectorAll("[data-opening-sort]").forEach(button => button.addEventListener("click", () => {
+    const key = button.dataset.openingSort;
+    view.descending = key === view.sortKey ? !view.descending : key !== "name";
+    view.sortKey = key;
+    const scroll = button.closest(".table-scroll")?.scrollLeft;
+    onchange();
+    const table = root.querySelector(".opening-performances")?.querySelector(".table-scroll");
+    if (table && scroll != null) table.scrollLeft = scroll;
+  }));
   root.querySelectorAll('[data-season-field]').forEach(select => select.addEventListener('change', () => {
     const field = select.dataset.seasonField; view[field] = select.value;
     if (field === 'starterId') { view.reserveId = ''; view.statisticId = ''; }

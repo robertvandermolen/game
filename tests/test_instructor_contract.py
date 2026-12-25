@@ -180,7 +180,8 @@ class PythonAppsScriptContractTests(unittest.TestCase):
                 initialized = client.send(storage_client.new_request(
                     "student.league.initialize", accessCode=first_code, expectedVersion=created["version"],
                 ))["record"]
-                self.assertEqual(len(initialized["league"]["candidates"]), 15)
+                self.assertEqual(len(initialized["league"]["candidates"]), 25)
+                self.assertTrue(initialized["league"]["discretionary"]["available"])
                 created = storage_client.validate_record(initialized)
                 self.assertNotIn("league", created)
                 self.assertEqual(instructor.student_record(client, first_code), created)

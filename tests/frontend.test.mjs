@@ -351,6 +351,35 @@ test('legacy records default to traditional scouting and invalid recruiting payl
   }
 });
 
+test('football projects the full shortlist and only validated public signing facts', () => {
+  const incoming = recruitingRecord('football');
+  const { league } = incoming;
+  league.shortlistIds = league.candidates.map(player => player.id);
+  assert.ok(league.shortlistIds.length > 15);
+  league.discretionary.seed = 'private';
+  league.candidates[0].signingPreview.notes = 'private';
+  league.candidates[0].signingPreview.openingsAfter[0].ranking = 'private';
+  const saved = validateRecord(incoming).league;
+  assert.deepEqual(saved.shortlistIds, league.shortlistIds);
+  assert.deepEqual(saved.discretionary, { available: true, playerId: null });
+  assert.equal(JSON.stringify(saved).includes('private'), false);
+  for (const corrupt of [
+    value => { value.discretionary.available = 'yes'; },
+    value => { value.discretionary.playerId = value.candidates[0].id; },
+    value => { value.candidates[0].signingPreview = null; },
+    value => { value.candidates[0].signingPreview.budgetAfter++; },
+    value => { value.candidates[0].signingPreview.openingsAfter = []; },
+    value => { value.candidates[0].signingPreview.usesDiscretionary = !value.candidates[0].signingPreview.usesDiscretionary; },
+    value => { value.recruitingHistory[0].discretionary = true; },
+    value => { value.candidates.push(value.candidates[0]); },
+    value => { value.shortlistIds.push(value.shortlistIds[0]); },
+  ]) {
+    const malformed = structuredClone(incoming);
+    corrupt(malformed.league);
+    assert.throws(() => validateRecord(malformed), { code: 'TRANSPORT', uncertain: true });
+  }
+});
+
 test('league initialization and signing preserve exact retries and clear definite signing rejections', async () => {
   const saved = recruitingRecord();
   const unloaded = { ...saved, version: 1, league: null };

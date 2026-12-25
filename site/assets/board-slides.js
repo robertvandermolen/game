@@ -6,7 +6,7 @@ import { finishSlides } from "./board-slide-package.js?v=20261223-slides";
 import { meeting1, selectedEvidence } from "./board-data.js?v=20261223-board";
 import { teamArt } from "./board-pdf.js?v=20261225-analytics";
 import { renderPortrait } from "./portraits/index.mjs?v=20261225-analytics";
-import { targetFrequency } from "./season.js?v=20261225-analytics";
+import { targetFrequency } from "./season.js?v=20261225-depth";
 
 const FONT = "Arial", INK = "14283F", MUTED = "465E73", PAPER = "FFFFFF", PALE = "EDF3F8";
 const LEFT = 4.60, X = 5.10, W = 7.72, HEIGHT = 7.50;

@@ -84,7 +84,7 @@ for (const sport of sports) test(sport + " Game Day from the optional bye to sav
     return html;
   };
   const bye = {};
-  assert.match(show("prepare", bye), /Play the night off/);
+  assert.match(show("prepare", bye), /Simulate League Games &amp; View Matchups/);
   save(event(bye, "Save", "prepare"));
   const first = {};
   const initial = show("first", first);

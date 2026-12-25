@@ -52,7 +52,8 @@ the first confirmed playing-time decision and the Week 4 unlock. Students
 present their first five games, a signing, a starter comparison and their
 playing-time decision. See [the opening report](docs/week4-architecture.md).
 
-Both meetings start locked. In **Front Office**, **Start report** saves the
+Both meetings start locked. **Start Week 4 Report** and **Start Week 8 Report**
+on Team Home or in Front Office each open the builder after saving the
 available evidence and its order. Students choose what to show, address a
 fan concern and select a plan. **Prepare for Your Meeting** links directly
 to the selected evidence. Each meeting produces a two-page handout and four
@@ -60,7 +61,7 @@ editable slides in the browser. Only a confirmed save completes the week.
 Revisions preserve the previous confirmation. Neither meeting advances play.
 
 **Week 3 — “Boom or Bust?”** Sequential instructor unlocks
-include five permanent opening-season games, league standings, procedural sports
+include five permanent opening-season games, a results summary, ASPN sports
 news, game logs, variability comparisons and ongoing playing-time decisions.
 Week 3 starts locked and requires full recruiting and a confirmed Week 2 lineup.
 Permanent recruiting history, position-aware rates and lineup tools are retained. Team creation, team home
@@ -72,7 +73,8 @@ inspection. Private instructor documentation is maintained under ignored
 
 Existing leagues keep their teams, rosters, statistics, portraits, budgets,
 recruiting decisions and access codes. Generator versions preserve historical
-data. New leagues include additional recorded opportunities. Roster, profile and
+data. Fresh leagues use [generator 4](docs/league-configuration.md). They add one
+any-position signing beyond the required roles. Students can sign in any order. Roster, profile and
 assignment comparisons use role-specific raw totals and eligibility. The
 shared glossary explains statistics on hover, focus or tap. Reports preserve
 the actual samples, including the separate components of OPS.
@@ -143,7 +145,7 @@ constraints.
 Only `site/` is deployed by Pages. The approved portrait runtime belongs in the
 public frontend; source packages, references, review-only portraits, and local
 data stay outside it. All nine sports use the 339 approved portraits for
-returning players and the original 15 recruits. Signing changes the uniform
+returning players and all original recruits (15–25 per league). Signing changes the uniform
 and retains the face. Opponent rosters use jersey artwork. Names, interviews,
 statistics and scouting reports are fictional. Photographs are courtesy of
 SMWC Athletics. Private state and future

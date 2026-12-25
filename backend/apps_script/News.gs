@@ -99,10 +99,22 @@ var SeasonNews = (function () {
     if(e.type==='upcoming'){graphic='matchup';var opponent=team(v,e.opponentId),last=e.priorGameId&&v.games.filter(function(g){return g.id===e.priorGameId;})[0];headline=e.opponentRecord.losses===0&&e.opponentRecord.wins>=2?'Unbeaten '+opponent.name+' await':last&&!record(last,'student').won&&!record(last,'student').draw?'Another shot at '+opponent.name:last&&record(last,'student').won?opponent.name+' get another chance':'Next up: '+opponent.name;summary=a.name+' at '+h.name+' · '+e.nextDate+'.';post=(last?'Last time: '+team(v,last.awayId).name+' '+last.awayScore+', '+team(v,last.homeId).name+' '+last.homeScore+'. Now the return meeting. ':'Coming up: ')+a.name+' at '+h.name+' on '+e.nextDate+'. '+opponent.name+' are '+recordWords(e.opponentRecord)+'. '+(e.opponentRecord.losses===0&&e.opponentRecord.wins>=2?'An unbeaten opponent is waiting.':'The next result is still unwritten.');}
     if(e.type==='coaching'){graphic='player';value=e.adjustment==='more'?'MORE':e.adjustment==='less'?'LESS':'SAME';label='future reserve usage';headline='A role decision is in';summary=name+' have confirmed their playing-time plan.';post=name+' have confirmed '+(e.adjustment==='more'?'more playing time for ':e.adjustment==='less'?'less playing time for ':'the same playing-time distribution for ')+e.playerName+'. The change applies after Game 5. No later game has been played, so there is no result to judge yet.';}
     var ai=perspective===undefined?e.type==='individual'||e.type==='emerging'?2:e.type==='reserve'||e.type==='coaching'?3:e.type==='standings'||e.type==='race'||e.type==='upset'?0:e.involvesStudent?1:0:perspective;
-    if(ai===4)post=e.type==='upset'?finalText+' The unbeaten label is gone. '+name+' have changed the picture the standings painted before this game.':e.type==='close'?finalText+' A '+e.margin+'-'+unit(v.sportKey,1)+' margin. Is this a warning sign or the kind of close result every team has to navigate?':finalText+' '+summary+' The numbers are there. How much weight would you put on this result with more games still unplayed?';
+    if(ai===4)post=e.type==='upset'?finalText+' That’s the first loss for '+team(v,e.unbeatenId).name+'. How much does one game change your view of '+name+'?':e.type==='close'?finalText+' A '+e.margin+'-'+unit(v.sportKey,1)+' margin. Is this a warning sign or the kind of close result every team has to navigate?':finalText+' '+summary+' The numbers are there. How much weight would you put on this result with more games still unplayed?';
     var graphicIds=['player','streak','standings'].indexOf(graphic)!==-1&&e.type!=='race'?[e.teamId]:ids.slice(),author=JSON.parse(JSON.stringify(AUTHORS[ai]));return{id:e.eventId+'-'+author.id,eventId:e.eventId,round:e.round,date:e.date,category:e.type,priority:e.priority,involvesStudent:!!e.involvesStudent,teamIds:ids,teamId:e.teamId,gameId:e.gameId||null,playerId:e.playerId||null,headline:headline,summary:summary,post:post,author:author,graphic:{type:graphic,teamIds:graphicIds,playerId:e.playerId||null,value:value,label:label,records:graphicIds.map(function(id){return recordAt(v,id,e.round);})}};
   }
-  function edition(v){var events=mediaSelect(mediaEvents(v)),stories=[];events.forEach(function(e){stories.push(mediaStory(e,v));if(e.involvesStudent&&['upset','rematch','close'].indexOf(e.type)!==-1&&e.priority>=85)stories.push(mediaStory(e,v,4));});stories.sort(function(a,b){return b.round-a.round||b.priority-a.priority||a.id.localeCompare(b.id);});
+  function edition(v, includeStandings) {
+    // Opening coverage follows the scoreboard. The first Coaches Poll
+    // introduces formal standings, independently of the saved news archive.
+    var events = mediaEvents(v).filter(function (event) {
+      return includeStandings || (event.type !== 'standings' && event.type !== 'race');
+    });
+    var stories = [];
+    mediaSelect(events).forEach(function (event) {
+      stories.push(mediaStory(event, v));
+      if (event.involvesStudent && ['upset', 'rematch', 'close'].indexOf(event.type) !== -1 && event.priority >= 85)
+        stories.push(mediaStory(event, v, 4));
+    });
+    stories.sort(function (a, b) { return b.round - a.round || b.priority - a.priority || a.id.localeCompare(b.id); });
     var featured=[],seen={},headlines={},types={},ranked=stories.slice().sort(function(a,b){return(b.priority+b.round*2+(b.involvesStudent?8:0))-(a.priority+a.round*2+(a.involvesStudent?8:0))||a.id.localeCompare(b.id);});function feature(s){if(featured.length>=6||seen[s.eventId]||headlines[s.headline.toLowerCase()]||(types[s.category]||0)>=2||s.author.id==='booth')return;featured.push(s.id);seen[s.eventId]=true;headlines[s.headline.toLowerCase()]=true;types[s.category]=(types[s.category]||0)+1;}
     ranked.filter(function(s){return s.category==='upcoming';}).slice(0,1).forEach(feature);ranked.filter(function(s){return s.involvesStudent;}).slice(0,3).forEach(feature);ranked.filter(function(s){return!s.involvesStudent;}).slice(0,2).forEach(feature);ranked.forEach(feature);
     var ticker=v.games.slice().reverse().slice(0,7).map(function(g){var s=stories.filter(function(s){return s.gameId===g.id;})[0];return{id:'ticker-'+g.id,type:'final',label:team(v,g.awayId).name+' '+g.awayScore+' · '+team(v,g.homeId).name+' '+g.homeScore+' · Final',teamIds:[g.awayId,g.homeId],gameId:g.id,storyId:s?s.id:null};});
@@ -203,7 +215,7 @@ var SeasonNews = (function () {
     return stories;
   }
   function pollEdition(v, editions) {
-    var media = edition(v);
+    var media = edition(v, true);
     if (!editions.length) return media;
     var coverage = pollStories(v, editions).sort(function (a, b) { return b.round - a.round || b.priority - a.priority; });
     var features = coverage.filter(function (s) {

@@ -16,8 +16,10 @@ reviewed before a simulation from concurrent changes.
 
 Opening Coaches Poll shows a preview. Only **Simulate 2 Games** triggers
 `student.league.pollAdvance` for the opening checkpoint. Continue, direct links,
-browser history, login and instructor inspection cannot start those games. The optional night off requires an explicit
-student action after submission. The server rejects arbitrary round numbers.
+browser history, login and instructor inspection cannot start those games. The first standings view pairs both saved results with the updated
+record, schedule strength and the two players' recorded performances. The ballot
+opens on request. The optional night off requires an explicit student action
+after submission. The server rejects arbitrary round numbers.
 A ballot request contains an ordered list of team IDs, an evidence ID or null
 and a confirmation flag. Drafts can be partial. The server checks unique
 league membership, resolves evidence from that checkpoint and ties it to the

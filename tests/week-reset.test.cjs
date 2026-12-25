@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const League = require('../backend/apps_script/League.gs');
+const { createFixtureLeague } = require('./fixtures/league.cjs');
 const Week2 = require('../backend/apps_script/Week2.gs');
 const Reset = require('../backend/apps_script/WeekReset.gs');
 const Storage = require('../backend/apps_script/Core.gs');
@@ -21,8 +22,7 @@ function decisions(league) {
 }
 function fixture(sport='mens-basketball', version=2) {
   const org = {sport,homeCity:'Fictional',nickname:'Foxes',logoId:'foxes',primaryColor:'#0D2C6C',secondaryColor:'#61AEE1'};
-  let league = League.create({sport,organization:org,seed:'week-reset-fixture-'+sport,leagueId:'week-reset-fixture'});
-  league.generatorVersion = version;
+  let league = createFixtureLeague(League, {sport,organization:org,seed:'week-reset-fixture-'+sport,leagueId:'week-reset-fixture'}, version);
   league.unknownPrivateFixture = {retained:true,version:9};
   const initial = League.project(league,org), candidate = initial.candidates.at(-1);
   league = League.apply(league,org,{type:'interview',playerId:candidate.id,questionId:candidate.report.interviews[0].id,recordedAt:at});
