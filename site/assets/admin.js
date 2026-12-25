@@ -6,13 +6,13 @@ import { workingButton, workingNotice } from "./working.js?v=20261224-poll";
 import { escapeText as esc } from "./athletic-type.js?v=20261224-poll";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261224-poll";
 import { createPortraitObserver } from "./player-portraits.js?v=20261224-portraits";
-import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261225-coach7b";
+import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261225-poll-math";
 import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261224-poll";
 import { meeting1 } from "./board-data.js?v=20261224-poll";
 import { activeReport } from "./board-report.js?v=20261224-completion";
 
 import { renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents, currentLeague } from "./season.js?v=20261225-coach7";
-import { renderPoll, bindPoll } from "./poll.js?v=20261225-coach7";
+import { renderPoll, renderPollEvidence, bindPoll } from "./poll.js?v=20261225-poll-math";
 
 import { bindSportsCentral } from "./broadcast.js?v=20261224-poll";
 import { renderPressRow, bindPressRow } from "./press-row.js?v=20261224-game6";
@@ -258,7 +258,7 @@ function dayInspection(league, account) {
     '</h3><p>Win % ' + f.winPct + ' · Margin ' + f.margin + ' · Schedule ' + f.sos + ' · Elo ' + f.elo +
     ' · Cap ' + f.cap + ' ' + globalThis.RankingCore.limits(league.sportKey).unit + '</p>' : '';
   const vote = b ? '<h3>Updated ballot · ' + (b.confirmed ? 'Submitted' : 'Draft') + '</h3><p>' +
-    b.order.map(team).join(' → ') + '</p>' + (b.evidence ? '<p>' + esc(b.evidence.label) + ' · ' + esc(b.evidence.detail) + '</p>' : '') : '';
+    b.order.map(team).join(' → ') + '</p>' + renderPollEvidence(league.poll, b) : '';
   return heading + '<p>Upset prediction · ' + team(d.upsetId) + '</p>' + model + vote + '</section>' +
     seasonPresentation(renderGameDay(league, dayView, { readOnly: true }));
 }
@@ -272,13 +272,13 @@ function pollInspection(poll, complete) {
     return '<span class="account-avatar" aria-hidden="true" data-logo-id="' + esc(item.logoId) + '" data-logo-primary="' +
       esc(item.primaryColor) + '" data-logo-secondary="' + esc(item.secondaryColor) + '"></span>' + esc(item.name);
   };
-  const evidence = ballot => ballot?.evidence ? '<strong>' + esc(ballot.evidence.label) + '</strong><p>' + esc(ballot.evidence.detail) + '</p>' : 'No evidence selected.';
+  const evidence = (ballot, edition) => renderPollEvidence(poll, ballot, edition) || 'No evidence selected.';
   // Use the submitted first ballot for Week 5 even after a later edition.
   const ballot = poll.editions[0]?.ballot || poll.ballot;
   const ballotPanel = !ballot ? '<p>No ballot saved.</p>' :
     '<div class="report-columns"><div><h3>' + (ballot.confirmed ? 'Submitted ballot' : 'Saved draft') + '</h3>' +
     (ballot.order.length ? '<ol class="poll-inspection-order">' + ballot.order.map(id => '<li>' + team(id) + '</li>').join('') + '</ol>' : '<p>No teams ranked.</p>') +
-    '</div><div><h3>Evidence for No. 1</h3>' + evidence(ballot) + '</div></div>';
+    '</div><div><h3>Evidence for No. 1</h3>' + evidence(ballot, poll.editions[0]) + '</div></div>';
   const percent = value => Number.isFinite(value) ? (100 * value).toFixed(1) + '%' : 'Unavailable';
   const movement = value => value == null ? 'First poll' : value > 0 ? '↑ ' + value : value < 0 ? '↓ ' + Math.abs(value) : 'No change';
   const editionPanels = poll.editions.slice().reverse().map(edition => {
@@ -294,7 +294,7 @@ function pollInspection(poll, complete) {
       esc('Official Coaches Poll ' + label) + '"><table class="admin-table"><thead><tr>' +
       ['Team', 'Poll rank', 'Movement', 'Ballot rank', 'Points', '1st-place votes', 'Record', 'Schedule strength', 'Quality of wins']
         .map(value => '<th scope="col">' + value + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      (edition.number > 1 ? '<details><summary>Ballot evidence for this edition</summary>' + evidence(edition.ballot) + '</details>' : '') + '</section>';
+      (edition.number > 1 ? '<details><summary>Ballot evidence for this edition</summary>' + evidence(edition.ballot, edition) + '</details>' : '') + '</section>';
   }).join('');
   return '<section class="panel">' + heading + ballotPanel + '</section>' + (editionPanels ?
     '<h2>Official Coaches Poll history</h2><p class="table-note">Newest first. Movement compares each team with its rank in the previous edition. The student’s team is highlighted.</p>' + editionPanels :

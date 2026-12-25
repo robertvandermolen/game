@@ -482,7 +482,7 @@ test('a dropped Game Day response blocks double clicks, retries the original req
 
 async function portal(renderCoach) {
   const { featuresForProgress } = await import('../site/assets/management.js');
-  const { renderPoll } = await import('../site/assets/poll.js');
+  const { renderPoll, renderPollEvidence } = await import('../site/assets/poll.js');
   const { renderGameDay } = await import('../site/assets/game-day.js');
   const { currentLeague, renderSeasonHome, renderSeasonResults } = await import('../site/assets/season.js');
   const { renderPressRow } = await import('../site/assets/press-row.js');
@@ -490,7 +490,7 @@ async function portal(renderCoach) {
   const js = source('site/assets/admin.js').replace(/^import .+;\n/gm, '');
   const context = vm.createContext({
     document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, SPORT_IDS: sports,
-    featuresForProgress, renderPoll, renderGameDay, renderCoach, RankingCore: Ranking, currentLeague, renderSeasonHome, renderSeasonResults, renderPressRow,
+    featuresForProgress, renderPoll, renderPollEvidence, renderGameDay, renderCoach, RankingCore: Ranking, currentLeague, renderSeasonHome, renderSeasonResults, renderPressRow,
     esc: escapeText, money: String, localDate
   });
   vm.runInContext(js.slice(0, js.lastIndexOf('\nif (!isAdminLocation(location.href))')) + `
@@ -545,6 +545,8 @@ test('instructor markup and View as Student isolate saved poll history, media an
   const history = ui.show(finished, 'coaches-poll');
   assert.match(history, /Submitted ballot/);
   assert.ok(history.includes(escapeText(evidence.detail)));
+  assert.match(history, /Win % = \(wins \+ ½ × draws\) ÷ matches played/);
+  assert.match(history, /Through round 9/);
   assert.match(history, /Edition 2 · Night off/);
   assert.match(history, /Edition 1 · Round/);
   assert.match(history, /Movement/);

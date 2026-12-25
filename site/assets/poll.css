@@ -87,16 +87,16 @@
 .cp-match > div { display: grid; grid-template-columns: 1fr minmax(90px, 1fr) 1fr; align-items: center; text-align: center; border-bottom: 1px solid var(--cp-edge); padding: 5px 0; min-height: 48px; }
 .cp-match > div > b { color: var(--cp-sub); font-size: .88em; }
 .cp-match > div:nth-child(odd) { background: #0c233b; }
-.cp-match small, .cp-formula small { display: block; color: var(--cp-sub); margin-top: 4px; }
-.cp-schedules li, .cp-formula li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--cp-edge); }
+.cp-match small, :is(.cp-formula, .cp-breakdown) small { display: block; color: var(--cp-sub); margin-top: 4px; }
+.cp-schedules li, :is(.cp-formula, .cp-breakdown) li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--cp-edge); }
 .cp-schedules li > span { font-size: .79em; color: var(--cp-sub); }
 .cp-schedules li > span b { display: block; font-size: 1.17em; color: white; margin-top: 4px; }
 .cp-schedules li > strong { flex: none; font-size: .86em; }
 .cp-formula { margin-top: 20px; background: #071e34; padding: 20px; border-left: 4px solid var(--cp-ice); border-radius: 6px; scroll-margin: 14px; }
 .cp-formula h4 { margin: 0; }
 .cp-formula strong { display: block; margin-top: 16px; color: var(--cp-ice); }
-.cp-formula li div:last-child { text-align: right; }
-.cp-formula li div:first-child { flex: 1; }
+:is(.cp-formula, .cp-breakdown) li div:last-child { text-align: right; }
+:is(.cp-formula, .cp-breakdown) li div:first-child { flex: 1; }
 .cp-panel table { width: 100%; border-collapse: collapse; margin: 16px 0; text-align: center; }
 .cp-panel :is(th, td) { padding: 8px; border-bottom: 1px solid var(--cp-edge); }
 .cp-panel thead { background: #071e34; color: #c2d9ed; font-size: .88em; }
@@ -136,7 +136,13 @@
 .cp-select-proof { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--cp-edge); }
 .cp-select-proof label { margin-top: 12px; }
 .cp-select-proof select { min-width: 0; }
-.cp-evidence { margin-top: 12px; background: #071e34; padding: 14px; border-radius: 6px; border-left: 4px solid #e9bd74; }
+.cp-evidence { margin-top: 12px; background: #071e34; padding: 14px; border-radius: 6px; border-left: 4px solid #e9bd74; color: #f7fbff; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.cp-evidence p { margin-top: 7px; color: #c3d4e4; }
+.cp-evidence strong { color: #fff; font-size: 1.1em; }
+.cp-evidence .cp-equation, .cp-formula .cp-equation { color: #a3ddff; font-weight: 700; }
+.cp-breakdown { --cp-sub: #c3d4e4; --cp-edge: #36536d; margin-top: 12px; }
+.cp-breakdown summary { color: #a3ddff; font-weight: 700; cursor: pointer; }
+.cp-breakdown ul { margin: 0; padding: 0; }
 .cp-actions { margin-top: 22px; }
 .cp-line .cp-actions { margin: 0; }
 .cp-ballot-card { max-width: 750px; margin: 18px auto; }
@@ -186,8 +192,8 @@
   .cp-mast { gap: 10px; }
   .cp-mast > span:last-child { flex: 1 0 100%; }
   .cp-tabs { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .cp-formula li { flex-direction: column; align-items: start; gap: 5px; }
-  .cp-formula li div:last-child { text-align: left; }
+  :is(.cp-formula, .cp-breakdown) li { flex-direction: column; align-items: start; gap: 5px; }
+  :is(.cp-formula, .cp-breakdown) li div:last-child { text-align: left; }
 }
 @media (max-width: 640px) {
   .coaches-poll.management-main { width: 94%; --cp-pad: 14px; }

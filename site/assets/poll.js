@@ -9,7 +9,12 @@ const labels = { winPct: "Winning percentage", sos: "Strength of schedule", qow:
 const team = (p, id) => p.teams.find(t => t.id === id);
 const standing = (p, id) => p.standings.find(s => s.teamId === id);
 const name = (p, id) => esc(team(p, id).name);
-const record = s => `${s.wins}–${s.losses}${s.draws ? "–" + s.draws : ""}`;
+const soccer = p => p.sportKey.endsWith("soccer");
+const volleyball = p => p.sportKey.endsWith("volleyball");
+const contests = p => soccer(p) || volleyball(p) ? "matches" : "games";
+const scoreUnit = p => soccer(p) ? "goals" : volleyball(p) ? "sets" :
+  ["baseball", "softball"].includes(p.sportKey) ? "runs" : "points";
+const record = (p, s) => `${s.wins}–${s.losses}${soccer(p) ? "–" + s.draws : ""}`;
 const percent = n => Number.isFinite(n) ? (100 * n).toFixed(1) + "%" : "—";
 const num = n => Number.isFinite(n) ? new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(n) : "—";
 const opponent = (g, id) => g.homeId === id ? g.awayId : g.homeId;
@@ -36,28 +41,55 @@ function teamButton(p, id, compareWith = "") {
 function gameLink(p, g, text) {
   return p.games && g.status === "final" ? `<button type="button" class="cp-link" data-season-game="${esc(g.id)}" aria-label="${text} · View box score for ${esc(g.date)} · ${name(p, g.awayId)} at ${name(p, g.homeId)}">${text} ↗</button>` : text;
 }
-function explanatoryRecord(row) {
-  return `${row.wins} ${row.wins === 1 ? "win" : "wins"}${row.draws ? " + " + row.draws + " × ½" : ""}`;
+function count(n, plural) {
+  return `${n} ${n !== 1 ? plural : plural === "matches" ? "match" : plural.slice(0, -1)}`;
+}
+function winTerms(row) {
+  const wins = count(row.wins, "wins");
+  return row.draws ? `(${wins} + ½ × ${count(row.draws, "draws")})` : wins;
+}
+// Share the definitions without recalculating saved evidence from today's standings.
+function formula(p, key, id) {
+  const pooled = key === "sos" || key === "qow";
+  const metric = pooled ? key.toUpperCase() : "Win %";
+  const prefix = pooled ? "pooled " : "";
+  const wins = soccer(p) ? `(${prefix}wins + ½ × ${prefix}draws)` : prefix + (volleyball(p) ? "match wins" : "wins");
+  const played = pooled ? "pooled " + contests(p) : contests(p) + " played";
+  let rule = "";
+  if (pooled) {
+    const weight = key === "sos" ? "meeting" : "win over that opponent";
+    rule = `Exclude all ${contests(p)} against ${name(p, id)} from each opponent’s record. Add the remaining totals once per ${weight}, then divide.`;
+  } else if (soccer(p)) {
+    rule = "A draw counts as half a win here. Standings points = 3 × wins + draws.";
+  } else if (volleyball(p)) {
+    rule = "Each match counts once, whether it ends in three, four or five sets.";
+  }
+  return `<p class="cp-equation">${metric} = ${wins} ÷ ${played}</p>${rule ? `<p>${rule}</p>` : ""}`;
 }
 function metric(p, view, id, key) {
   const s = standing(p, id), value = percent(key === "winPct" ? s.winPct : s[key].value);
   return `<button type="button" class="cp-metric" data-poll-stat="${key}" data-id="${esc(id)}" data-focus-key="metric-${key}-${esc(id)}" aria-expanded="${view.stat === key && view.focusId === id}" aria-label="Show ${labels[key]} for ${name(p, id)}, ${value === "—" ? "unavailable" : value}">${value}</button>`;
 }
+function opponentRows(p, key, stat) {
+  return stat.opponents.map(o => {
+    const excluded = o.excluded.map(gameId => p.schedule.find(g => g.id === gameId)).map(g => `${esc(g.date)} · ${score(g, o.teamId)}`).join(" / ");
+    const adjusted = record(p, { ...o, losses: o.played - o.wins - o.draws });
+    return `<li><div><b>${name(p, o.teamId)} · ${record(p, standing(p, o.teamId))}</b><small>Excluded from their record — ${excluded}</small></div>
+      <div>${adjusted} after exclusions · ${key === "sos" ? count(o.count, "meetings") : count(o.count, "wins") + " over this team"}
+        <small>${o.count} × ${winTerms(o)} = ${o.count * (o.wins + o.draws / 2)}</small>
+        <small>${o.count} × ${count(o.played, contests(p))} = ${o.count * o.played}</small></div></li>`;
+  }).join("");
+}
 function calculation(p, view) {
   const id = view.focusId, key = view.stat;
   if (!id || !key) return "";
   const row = standing(p, id), pooled = key !== "winPct", stat = pooled ? row[key] : row;
-  const explanation = !pooled ? "Count all completed games. A draw counts as half a win." :
-    `Remove every game against ${name(p, id)} from each opponent’s record. Count that adjusted record once per ${key === "sos" ? "meeting" : "win over that opponent"}. Add the wins and games before dividing. A draw counts as half a win.`;
-  const table = pooled ? stat.opponents.map(o => {
-    const excluded = o.excluded.map(gameId => p.schedule.find(g => g.id === gameId)).map(g => `${esc(g.date)} · ${score(g, o.teamId)}`).join(" / ");
-    const adjusted = record({ ...o, losses: o.played - o.wins - o.draws });
-    return `<li><div><b>${name(p, o.teamId)} · ${record(standing(p, o.teamId))}</b><small>Excluded from their record — ${excluded}</small></div><div>${adjusted} after exclusions<small>${o.count} × (${explanatoryRecord(o)} in ${o.played} games)</small></div></li>`;
-  }).join("") : finals(p, id).map(g => `<li>${esc(g.date)} · ${name(p, opponent(g, id))}<b>${gameLink(p, g, score(g, id))}</b></li>`).join("");
+  const table = pooled ? opponentRows(p, key, stat) : finals(p, id).map(g =>
+    `<li>${esc(g.date)} · ${name(p, opponent(g, id))}<b>${gameLink(p, g, score(g, id))}</b></li>`).join("");
   return `<section class="cp-formula" tabindex="-1" aria-label="${labels[key]} calculation">
     <div class="cp-line"><div><p class="cp-tag">${name(p, id)}</p><h4>${labels[key]}</h4></div><button type="button" data-poll-close>Close</button></div>
-    <p>${explanation}</p>${table ? `<ul>${table}</ul>` : ""}
-    <strong>${stat.played ? `(${explanatoryRecord(stat)}) ÷ ${stat.played} games = ${percent(pooled ? stat.value : stat.winPct)}` : "Unavailable until there are qualifying games to count."}</strong>
+    ${formula(p, key, id)}${table ? `<ul>${table}</ul>` : ""}
+    <strong>${stat.played ? `${winTerms(stat)} ÷ ${count(stat.played, contests(p))} = ${percent(pooled ? stat.value : stat.winPct)}` : `No qualifying ${contests(p)}. This percentage is unavailable.`}</strong>
   </section>`;
 }
 function form(p, id) {
@@ -65,22 +97,23 @@ function form(p, id) {
   return `<span class="cp-form" aria-label="Last ${games.length} results, oldest first">${games.map(g => `<span data-result="${result(g, id)}" title="${esc(g.date)} · ${name(p, opponent(g, id))} · ${score(g, id)}">${result(g, id)}</span>`).join("")}</span>`;
 }
 function standings(p, view) {
-  const soccer = p.sportKey.includes("soccer");
+  const showPoints = soccer(p);
+  const recordLabel = showPoints ? "W–L–D" : "W–L";
   return `<section class="cp-panel">
     <div class="cp-line"><div><p class="cp-tag">Actual results · Round ${p.throughRound}</p><h3>League standings</h3></div>
     <div class="cp-actions">${p.impact ? '<button type="button" data-poll-impact>My playing-time decision ↓</button>' : ""}
       ${tabButton("compare", "Compare teams →")}</div></div>
     <p>${esc(p.standingsRule)} Select a team to see its schedule or a percentage to check the math.</p>
-    <div class="cp-grid cp-standings${soccer ? " cp-soccer" : ""}">
-      <div class="cp-row cp-hd" aria-hidden="true"><span>Rank / Team</span><span>Record</span>${soccer ? "<span>Pts</span>" : ""}<span>Win %</span><span>SOS</span><span>QOW</span><span>Last 3</span></div>
+    <div class="cp-grid cp-standings${showPoints ? " cp-soccer" : ""}">
+      <div class="cp-row cp-hd" aria-hidden="true"><span>Rank / Team</span><span>${recordLabel}</span>${showPoints ? "<span>Pts</span>" : ""}<span>Win %</span><span>SOS</span><span>QOW</span><span>Last 3</span></div>
       ${p.standings.map(s => `<div class="cp-row">
         <div class="cp-club"><b>${s.rank}</b>${teamButton(p, s.teamId)}</div>
-        <span><small>Record</small>${record(s)}</span>${soccer ? `<span><small>Pts</small>${s.points}</span>` : ""}
+        <span><small>${recordLabel}</small>${record(p, s)}</span>${showPoints ? `<span><small>Pts</small>${s.points}</span>` : ""}
         ${["winPct","sos","qow"].map((key, i) => `<span><small>${["Win %", "SOS", "QOW"][i]}</small>${metric(p, view, s.teamId, key)}</span>`).join("")}
         <span class="cp-streak"><small>Last 3</small>${form(p, s.teamId)}</span>
       </div>`).join("")}
     </div>
-    <p class="cp-hint">SOS = strength of schedule · QOW = quality of wins · Last 3 shows the newest result on the right. A dash means there are no qualifying games.</p>
+    <p class="cp-hint">SOS = strength of schedule · QOW = quality of wins · Last 3 shows the newest result on the right. A dash means there are no qualifying ${contests(p)}.</p>
     ${calculation(p, view)}
   </section>${impact(p)}`;
 }
@@ -102,14 +135,14 @@ function impact(p) {
 }
 function scheduleRow(p, id, g) {
   const other = opponent(g, id);
-  return `<li><span>${esc(g.date)}<b>${g.homeId === id ? "vs." : "at"} ${name(p, other)} (${record(standing(p, other))})</b></span>
+  return `<li><span>${esc(g.date)}<b>${g.homeId === id ? "vs." : "at"} ${name(p, other)} (${record(p, standing(p, other))})</b></span>
     <strong>${g.status === "final" ? gameLink(p, g, score(g, id)) : "Scheduled"}</strong></li>`;
 }
 function scheduleCard(p, id) {
   const games = finals(p, id);
   return `<section><h4>${name(p, id)}</h4><p>Recent results</p>
     <ul>${games.slice(-3).reverse().map(g => scheduleRow(p, id, g)).join("")}</ul>
-    <details><summary>Full schedule · ${schedule(p, id).length} games</summary>
+    <details><summary>Full schedule · ${schedule(p, id).length} ${contests(p)}</summary>
     <p>Opponent records are current through round ${p.throughRound}.</p>
     <ul>${schedule(p, id).map(g => scheduleRow(p, id, g)).join("")}</ul></details>
   </section>`;
@@ -125,13 +158,14 @@ function compare(p, view) {
       <select data-poll-pick="${i}" data-focus-key="pick-${i}">${alphabetical(p).map(t => `<option value="${esc(t.id)}"${t.id === id ? " selected" : ""}>${labelForOption(t)}</option>`).join("")}</select></label>`).join("")}</div>
     <div class="cp-match">
       ${row("League standing", id => "#" + standing(p, id).rank)}
-      ${row("Record", id => record(standing(p, id)))}
+      ${row(soccer(p) ? "Record (W–L–D)" : "Record (W–L)", id => record(p, standing(p, id)))}
+      ${soccer(p) ? row("Standings points", id => standing(p, id).points) : ""}
       ${Object.entries(labels).map(([key, text]) => row(text, id => metric(p, view, id, key))).join("")}
       ${row("Last 3", id => form(p, id))}
     </div>
     <p class="cp-hint">Choose a percentage to see the calculation and exclusions. The newest result is on the right.</p>
     ${calculation(p, view)}
-    <h4>Head-to-head results</h4><div class="cp-match">${h2h.map(g => row(esc(g.date), id => gameLink(p, g, score(g, id)))).join("") || "<p>These teams haven’t played yet.</p>"}</div>
+    <h4>Head-to-head results · ${scoreUnit(p)}</h4><div class="cp-match">${h2h.map(g => row(esc(g.date), id => gameLink(p, g, score(g, id)))).join("") || "<p>These teams haven’t played yet.</p>"}</div>
     <div class="cp-pair cp-schedules">${ids.map(id => scheduleCard(p, id)).join("")}</div>
   </section>`;
 }
@@ -154,7 +188,7 @@ function rankingList(p, order, editing, blocked = false) {
     const id = order[index], place = index + 1;
     const rank = `<span class="cp-rank">${place}</span>`;
     if (!id) return `<li class="cp-empty" data-drop="${index}">${rank}${editing ? `Add your No. ${place}` : "Unranked"}</li>`;
-    const content = `${rank}${logo(p, id)}<div class="cp-picked"><strong>${label(p, id)}</strong>${editing ? `<small>${record(standing(p, id))}</small>` : ""}</div>`;
+    const content = `${rank}${logo(p, id)}<div class="cp-picked"><strong>${label(p, id)}</strong>${editing ? `<small>${record(p, standing(p, id))}</small>` : ""}</div>`;
     if (!editing) return `<li>${content}</li>`;
     const control = (move, title, icon, inactive) =>
       `<button type="button" data-poll-move="${move}" data-id="${esc(id)}" data-focus-key="${move}-${esc(id)}" aria-label="${title} ${name(p, id)}, currently No. ${place}"${disabled(blocked || inactive)}>${icon}</button>`;
@@ -164,18 +198,48 @@ function rankingList(p, order, editing, blocked = false) {
     </li>`;
   }).join("")}</ol>`;
 }
-function evidenceCard(evidence) {
-  return evidence ? `<div class="cp-evidence"><b>${esc(evidence.label)}</b><p>${esc(evidence.detail)}</p></div>` : "";
+function evidenceKey(e) {
+  return e.id.slice(e.teamId.length + 1);
+}
+function evidenceLabel(p, e) {
+  const key = evidenceKey(e);
+  return esc(e.label) + (key === "recent" ? " " + contests(p) : "");
+}
+function evidenceOption(p, e) {
+  // Keep the select short. The full recorded calculation wraps below it.
+  const summary = e.detail.replace(/^(.*? · )?[^·]+ = (\d+\.\d+%)$/, "$1$2");
+  return `${evidenceLabel(p, e)} · ${esc(summary)}`;
+}
+export function renderPollEvidence(p, choice, edition) {
+  const e = choice?.evidence;
+  if (!e) return "";
+  const key = evidenceKey(e);
+  const isRecord = key === "record" || key === "recent";
+  const pooled = key === "sos" || key === "qow";
+  // A carried ballot retains the original server snapshot, even if an
+  // opponent's record changed on the night off or in a later round.
+  const vote = choice.confirmed && p.editions.findLast(item => item.round <= (edition?.round ?? p.throughRound) &&
+    ["opening", "forecast"].includes(item.checkpoint));
+  const asOf = vote && vote.round < p.throughRound ? ` · Through round ${esc(vote.round)}` : "";
+  const order = !soccer(p) ? "W–L" : /^\d+–\d+ · /.test(e.detail) ? "W–L (0 draws)" : "W–L–D";
+  const context = isRecord ? " · " + order : pooled ? "" : " · Final score in " + scoreUnit(p);
+  const math = isRecord || pooled ? formula(p, key, e.teamId) : `<p>The first score belongs to ${name(p, e.teamId)}.</p>`;
+  // The projection contains opponent rows only for the current round.
+  const breakdown = pooled && (!choice.confirmed || vote?.round === p.throughRound) ?
+    `<details class="cp-breakdown"><summary>See how each opponent counts</summary>
+      <ul>${opponentRows(p, key, standing(p, e.teamId)[key])}</ul></details>` : "";
+  return `<section class="cp-evidence"><b>${evidenceLabel(p, e)}${context}${asOf}</b>
+    <p><strong>${esc(e.detail)}</strong></p>${math}${breakdown}</section>`;
 }
 function firstPick(p, id) {
   const s = standing(p, id);
   return `<div class="cp-first"><div>${logo(p, id)}<b>${name(p, id)}</b></div>
-    <dl>${[["Record", record(s)], ["Win %", percent(s.winPct)], ["SOS", percent(s.sos.value)], ["QOW", percent(s.qow.value)]].map(([text, value]) =>
+    <dl>${[[soccer(p) ? "W–L–D" : "W–L", record(p, s)], ["Win %", percent(s.winPct)], ["SOS", percent(s.sos.value)], ["QOW", percent(s.qow.value)]].map(([text, value]) =>
       `<div><dt>${text}</dt><dd>${value}</dd></div>`).join("")}</dl></div>`;
 }
-function ballotCard(p, choice) {
+function ballotCard(p, choice, edition) {
   return `<div class="cp-ballot-card">${rankingList(p, choice.order, false)}
-    <h4>Evidence for No. 1</h4>${evidenceCard(choice.evidence) || "<p>No evidence selected.</p>"}</div>`;
+    <h4>Evidence for No. 1</h4>${renderPollEvidence(p, choice, edition) || "<p>No evidence selected.</p>"}</div>`;
 }
 function ballot(p, view) {
   const { order, review, readOnly, blocked } = view;
@@ -207,7 +271,7 @@ function ballot(p, view) {
     <div class="cp-pair cp-workspace">
       <section><h4>${all ? "Your No. 1" : "Available teams"}</h4>
         <div class="cp-pool">${available.map(t => `<button type="button" draggable="${!blocked}" data-drag="${esc(t.id)}" data-poll-add="${esc(t.id)}" data-focus-key="add-${esc(t.id)}" aria-label="Add ${name(p, t.id)} at No. ${order.length + 1}"${disabled(blocked)}>
-          ${logo(p, t.id)}<span>${label(p, t.id)}</span><small>${record(standing(p, t.id))}</small><b>+</b>
+          ${logo(p, t.id)}<span>${label(p, t.id)}</span><small>${record(p, standing(p, t.id))}</small><b>+</b>
         </button>`).join("") || firstPick(p, leader) + `<p>All teams ranked. ${evidence ? "Check your order and evidence before submitting." : "Choose one piece of evidence below."}</p>`}</div>
         ${tabButton("compare", "Compare teams ↗")}</section>
       <section><h4>My ballot</h4>${rankingList(p, order, true, blocked)}</section>
@@ -215,8 +279,8 @@ function ballot(p, view) {
     <div class="cp-select-proof"><p class="cp-tag">Step 2 of 3</p><h3>Evidence for ${leader ? name(p, leader) : "No. 1"}</h3>
     ${leader ? `<label>Choose one statistic or result
       <select data-poll-proof data-focus-key="proof"${disabled(blocked)}><option value="">Select evidence…</option>
-        ${options.map(e => `<option value="${esc(e.id)}"${e === evidence ? " selected" : ""}>${esc(e.label)} · ${esc(e.detail)}</option>`).join("")}
-      </select></label>${evidenceCard(evidence)}` : "<p>Rank one team first to see its evidence.</p>"}</div>
+        ${options.map(e => `<option value="${esc(e.id)}"${e === evidence ? " selected" : ""}>${evidenceOption(p, e)}</option>`).join("")}
+      </select></label>${renderPollEvidence(p, { evidence })}` : "<p>Rank one team first to see its evidence.</p>"}</div>
     <div class="cp-actions">
       <button type="button" data-save-ballot="draft" data-focus-key="save-ballot"${disabled(blocked || !order.length && !p.ballot)}>Save draft</button>
       <button type="button" class="cp-primary" data-poll-review${disabled(blocked || !valid)}>Step 3 · Review ballot →</button>
@@ -248,7 +312,7 @@ function official(p, view) {
         const other = myRank !== r.rank ? choice.order[r.rank - 1] : "";
         return `<div class="cp-row">
           <div class="cp-club"><b>${r.rank}</b>${teamButton(p, r.teamId, other)}</div>
-          <span><small>Record</small>${record(r)}</span>
+          <span><small>Record</small>${record(p, r)}</span>
           <span><small>Points</small><b>${r.points}</b></span>
           <span><small>1st votes</small>${r.firstPlaceVotes}</span>
           <span><small>Change</small>${change(r.movement)}</span>
@@ -258,7 +322,7 @@ function official(p, view) {
     </div>
     <p class="cp-hint">Gold marks a difference from your ballot. Select a team to compare it with your pick at that rank using current results. Change shows movement since the previous poll.</p>
     <details><summary>How ties work</summary><p>Tied points go to the team with more first-place votes, then more second-place votes, and so on. A fixed team ID breaks an exact tie.</p></details>
-    <details><summary>My ballot and evidence for Poll ${edition.number}</summary>${ballotCard(p, choice)}</details>
+    <details><summary>My ballot and evidence for Poll ${edition.number}</summary>${ballotCard(p, choice, edition)}</details>
   </section>${nightOff(p, view, edition)}`;
 }
 function nightOff(p, view, edition) {
@@ -282,7 +346,7 @@ function nightOff(p, view, edition) {
     <p>${name(p, "student")} sat out. Your ballot stayed the same. Compare the two polls, then follow the results below.</p>
     <table>
       <thead><tr><th>My team</th><th>Before · Poll ${previous.number}</th><th>After · Poll ${edition.number}</th></tr></thead>
-      <tbody>${[["Record", record], ["Strength of schedule", r => percent(r.sos)], ["Quality of wins", r => percent(r.qow)], ["Poll rank", r => "#" + r.rank], ["Poll points", r => r.points]].map(([title, value]) =>
+      <tbody>${[["Record", r => record(p, r)], ["Strength of schedule", r => percent(r.sos)], ["Quality of wins", r => percent(r.qow)], ["Poll rank", r => "#" + r.rank], ["Poll points", r => r.points]].map(([title, value]) =>
         `<tr><th scope="row">${title}</th>${rows.map(r => `<td>${value(r)}</td>`).join("")}</tr>`).join("")}
       </tbody>
     </table>
@@ -300,7 +364,7 @@ function reveal(p) {
     <h3>Coaches Poll · Edition ${edition.number}</h3>
     <div aria-live="polite">${[...edition.rankings].reverse().map((r, i) =>
       `<div class="cp-spotlight" data-reveal-team${i ? " hidden" : ""}><span>#${r.rank}</span>${logo(p, r.teamId)}
-        <div><h4>${name(p, r.teamId)}</h4><p>${record(r)} · ${r.points} poll points</p></div></div>`).join("")}</div>
+        <div><h4>${name(p, r.teamId)}</h4><p>${record(p, r)} · ${r.points} poll points</p></div></div>`).join("")}</div>
   </section>`;
 }
 export function renderPoll(league, view = {}, { completedWeeks, readOnly = false, blocked = false, busy = false } = {}) {

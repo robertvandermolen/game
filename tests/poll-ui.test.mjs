@@ -11,6 +11,66 @@ const require = createRequire(import.meta.url);
 const { fixture, sports } = require("./fixtures/board.cjs");
 const Poll = require("../backend/apps_script/Poll.gs"), Season = require("../backend/apps_script/Season.gs");
 
+// Check every offered justification against the final scores alone. Build
+// the pools by listing each qualifying appearance, without using standings.
+function checkEvidence(poll, id) {
+  const soccer = poll.sportKey.endsWith("soccer"), volleyball = poll.sportKey.endsWith("volleyball");
+  const games = soccer || volleyball ? "matches" : "games";
+  const unit = soccer ? "goals" : volleyball ? "sets" : ["baseball", "softball"].includes(poll.sportKey) ? "runs" : "points";
+  const results = team => poll.schedule.filter(g => g.status === "final" && [g.homeId, g.awayId].includes(team)).map(g => {
+    const home = team === g.homeId;
+    const [a, b] = home ? [g.homeScore, g.awayScore] : [g.awayScore, g.homeScore];
+    return { game: g.id, other: home ? g.awayId : g.homeId, win: a > b, draw: a === b,
+      detail: `${a > b ? "W" : a === b ? "D" : "L"} ${a}–${b} · ${g.date}` };
+  });
+  const own = results(id);
+  const adjusted = g => results(g.other).filter(appearance => appearance.other !== id);
+  const samples = { record: own, recent: own.slice(-3), sos: own.flatMap(adjusted), qow: own.filter(g => g.win).flatMap(adjusted) };
+  const order = [id, ...poll.teams.map(t => t.id).filter(t => t !== id)];
+  const choices = poll.evidence.filter(e => e.teamId === id);
+  assert.equal(choices.length, own.length + Object.values(samples).filter(sample => sample.length).length);
+  for (const e of choices) {
+    const key = e.id.slice(id.length + 1);
+    const view = { tab: "ballot", order, evidenceId: e.id };
+    const html = renderPoll({ poll }, view);
+    const card = html.match(/<section class="cp-evidence">.*?<\/section>/s)[0];
+    assert.ok(card.includes(e.detail));
+    assert.ok(renderPoll({ poll }, { ...view, review: true }).includes(card));
+    assert.doesNotMatch(card, /undefined|NaN|Infinity|÷ 0 /);
+    if (!soccer) assert.doesNotMatch(card, /draw|½|W–L–D/i);
+    const sample = samples[key];
+    if (!sample) {
+      assert.equal(e.detail, own.find(g => g.game === key).detail);
+      assert.ok(card.includes("Final score in " + unit));
+      assert.doesNotMatch(card, /÷/);
+      continue;
+    }
+    const wins = sample.filter(g => g.win).length, draws = sample.filter(g => g.draw).length;
+    const numerator = draws ? `(${wins} + ½ × ${draws})` : wins;
+    const percentage = (100 * ((wins + draws / 2) / sample.length)).toFixed(1) + "%";
+    assert.ok(card.includes(`${numerator} ÷ ${sample.length} = ${percentage}`));
+    if (key === "sos" || key === "qow") {
+      assert.ok(card.includes(key.toUpperCase() + " = "));
+      assert.ok(card.includes("÷ pooled " + games));
+      assert.ok(card.includes("Exclude all " + games));
+      assert.ok(card.includes(key === "sos" ? "once per meeting" : "once per win over that opponent"));
+      assert.match(card, /See how each opponent counts/);
+      const contributions = [...card.matchAll(/<small>\d+ × .*? = ([\d.]+)<\/small>/g)].map(match => Number(match[1]));
+      const sum = parity => contributions.reduce((n, v, i) => i % 2 === parity ? n + v : n, 0);
+      assert.equal(sum(0), wins + draws / 2);
+      assert.equal(sum(1), sample.length);
+      if (soccer) assert.match(card, /\(pooled wins \+ ½ × pooled draws\)/);
+    } else {
+      assert.ok(card.includes("Win % = " + (soccer ? "(wins + ½ × draws)" : volleyball ? "match wins" : "wins") + " ÷ " + games + " played"));
+      if (soccer) {
+        assert.ok(card.includes(draws ? "W–L–D" : "W–L (0 draws)"));
+        assert.match(card, /Standings points = 3 × wins \+ draws/);
+      }
+      if (key === "recent") assert.ok(card.includes("Last 3 " + games));
+    }
+  }
+}
+
 test("direct navigation requires Week 5 access and all four completions", () => {
   const route = parseManagementRoute("#/coaches-poll");
   assert.equal(route.page, "coaches-poll");
@@ -42,13 +102,16 @@ for (const sport of sports) test(sport + " standings, comparisons, editing, hist
   assert.match(opening, /data-poll-stat="sos"/);
   assert.doesNotMatch(opening, /data-poll-night|undefined/);
   for (const id of poll.teams.map(t => t.id)) {
+    checkEvidence(poll, id);
     const pair = [id, poll.teams.find(t => t.id !== id).id];
     const compare = renderPoll({ poll }, { tab: "compare", pair, focusId: id, stat: "sos" });
     assert.match(compare, /Head-to-head results/);
     assert.match(compare, /Full schedule/);
     assert.match(compare, /after exclusions/);
     const sos = poll.standings.find(s => s.teamId === id).sos;
-    assert.ok(compare.includes("÷ " + sos.played + " games = " + (100 * sos.value).toFixed(1) + "%"));
+    const games = /soccer|volleyball/.test(sport) ? "matches" : "games";
+    assert.ok(compare.includes("÷ " + sos.played + " " + games + " = " + (100 * sos.value).toFixed(1) + "%"));
+    if (!sport.endsWith("soccer")) assert.doesNotMatch(compare, /draw|½/i);
   }
   const view = { tab: "ballot" };
   const draft = () => renderPoll({ poll }, view);
@@ -95,6 +158,7 @@ for (const sport of sports) test(sport + " standings, comparisons, editing, hist
   assert.match(after, /After · Poll 2/);
   assert.doesNotMatch(after, /data-poll-night|undefined/);
   assert.ok(after.includes(fact.detail));
+  assert.match(after, /Through round 9/);
   assert.doesNotMatch(renderPoll({ poll: night }, { tab: "official", edition: 1 }), /Before · Poll 1/);
   for (const data of [project(partial), published, night]) for (const tab of ["standings", "compare", "ballot", "official"]) {
     assert.doesNotMatch(renderPoll({ poll: data }, { tab }, { readOnly: true }),
@@ -115,6 +179,36 @@ for (const sport of sports) test(sport + " standings, comparisons, editing, hist
   assert.match(renderPlayerSeason(extended, season.players[0].id), /After the opening five/);
   const { games, media, ...restricted } = night;
   assert.doesNotMatch(renderPoll({ poll: restricted }, { tab: "compare" }), /data-season-game/);
+});
+
+test("a carried ballot keeps its original opponent pool and never shows the later breakdown", () => {
+  const f = fixture("womens-soccer");
+  const league = { ...f.league, season: f.state.season };
+  const opening = Poll.advance(league, null, "opening");
+  const submitted = Poll.save(league, opening, opening.teamIds, "student:sos", true);
+  const before = Poll.project(league, submitted);
+  const after = Poll.project(league, Poll.advance(league, submitted, "nightOff"));
+  const original = before.ballot.evidence.detail;
+  assert.notEqual(after.evidence.find(e => e.id === "student:sos").detail, original);
+  assert.match(renderPoll({ poll: before }, {}), /See how each opponent counts/);
+  for (const view of [{ tab: "ballot" }, { tab: "official", edition: 1 }, { tab: "official", edition: 2 }]) {
+    const html = renderPoll({ poll: after }, view);
+    assert.ok(html.includes(original));
+    assert.match(html, /Through round 9/);
+    assert.doesNotMatch(html, /See how each opponent counts/);
+  }
+});
+
+test("a missing opponent denominator stays unavailable", () => {
+  const teams = ["student", "A"].map(id => ({ id, name: id }));
+  const schedule = [{ id: "only", homeId: "student", awayId: "A", homeScore: 1, awayScore: 0, status: "final", date: "Season Day 7" }];
+  const sportKey = "mens-soccer";
+  const poll = { sportKey, teams, schedule, standings: Poll.standings(teams, schedule, sportKey), editions: [], throughRound: 1 };
+  for (const stat of ["sos", "qow"]) {
+    const html = renderPoll({ poll }, { tab: "standings", focusId: "student", stat });
+    assert.match(html, /No qualifying matches. This percentage is unavailable/);
+    assert.doesNotMatch(html, /÷ 0|NaN|Infinity/);
+  }
 });
 
 test("dragging, up and down controls share a stable order and ignore foreign drops", () => {

@@ -5,7 +5,7 @@ import { renderJersey } from "./jerseys.js?v=20261221-week2";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { stageForRecord, normalizeTeamName, validTeamName } from "./progression.js?v=20261221-week2";
 import { workingButton } from "./working.js?v=20261223-progress";
-import { createManagement } from "./management.js?v=20261225-coach7b";
+import { createManagement } from "./management.js?v=20261225-poll-math";
 import { LIVE_GAME_URL, isCanonicalGameLocation, bootstrapGame } from "./deployment.js?v=20261221-week2";
 
 const root = document.getElementById("app");

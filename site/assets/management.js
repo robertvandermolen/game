@@ -9,7 +9,7 @@ import { createPortraitObserver } from "./player-portraits.js?v=20261224-portrai
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 
 import { statHelp } from "./stat-help.js?v=20261225-coach7";
-import { renderPoll, bindPoll } from "./poll.js?v=20261225-coach7";
+import { renderPoll, bindPoll } from "./poll.js?v=20261225-poll-math";
 import { currentLeague, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261225-coach7";
 
 import { bindSportsCentral } from "./broadcast.js?v=20261223-aspn-final";
