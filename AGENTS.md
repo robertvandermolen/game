@@ -104,7 +104,7 @@ and prevent duplicate submissions. Clear the indicator on success or failure
 and keep recovery controls usable. Never indicate completion before the
 server confirms a save. Immediate local navigation needs no artificial delay.
 
-## Weekly course progression (Weeks 1–7)
+## Weekly course progression (Weeks 1–8)
 
 Team creation and customization, sport selection, login, team home and the basic
 roster are always available. Week 1 governs recruiting, reports, interviews,
@@ -115,8 +115,8 @@ earlier weeks to be complete. Week 3 governs the opening five games, current-sea
 news, performance variability and playing-time decisions. Week 3 defaults locked.
 Week 4 controls Board Meeting 1 and defaults locked. Week 5 controls the ASPN
 Coaches Poll and defaults locked. Week 6 controls the managed rounds and
-ranking system. Week 7 controls the coached game and Coaching Review. Both
-default locked. Weeks 8–16 remain locked until their mechanics are implemented.
+ranking system. Week 7 controls the coached game and Coaching Review. Week 8 controls
+Board Meeting 2. All three default locked. Weeks 9–16 remain locked until their mechanics are implemented.
 Class defaults and league overrides must preserve legacy permissions.
 Locking never removes progress or invalidates saved choices. Enforce access
 in backend projections and mutations as well as navigation.
@@ -191,7 +191,8 @@ playing-time decision. Week 4 completes when Board Meeting 1 has a saved
 confirmation. Week 5 completes with the first confirmed ballot and its evidence.
 Week 6 completes on publication of the updated ballot after the second managed
 round and results review. Week 7 completes on a saved Coaching Review after
-the coached final is posted. Later weeks require every earlier
+the coached final is posted. Week 8 completes when Board Meeting 2 has a saved
+confirmation. Later weeks require every earlier
 completion, even if the instructor opens several weeks ahead. Unimplemented
 weeks and unregistered future features fail closed. Enforce this in projections
 and saves, and hide unavailable student tools and navigation. Preserve class
@@ -283,6 +284,7 @@ report, including its archive. Week 5 clears the extension segments, ballots and
 poll history. Week 6 removes the managed rounds, ranking work and updated
 ballot and restores the original Week 5 checkpoint. Week 7 clears the coached
 game, dependent results and review and restores the Week 6 checkpoint.
+Week 8 clears only Board Meeting 2 and any later dependent work.
 A subsequent eligible student visit uses the retained seed and lineup, so an
 unchanged setup reproduces the same opening results. Only an explicit reset
 can clear those results. Reading, relocking or changing a lineup preserves them.
@@ -396,5 +398,21 @@ Post the coached result exactly once through the existing season pipeline.
 Never simulate a second result for that fixture. Preserve previous ranking
 and poll snapshots. The saved review identifies one decision to defend and
 a different decision to reconsider, regardless of the result. Retain the
-archive for Week 8 without opening that week or collecting written responses.
+archive for Week 8 without automatically opening it or collecting written responses.
 See docs/week7-architecture.md.
+
+## Week 8 — Board Meeting 2 and shared report rules
+
+Require the independent Week 8 unlock and all seven earlier completions.
+Freeze the reporting window at the coached final. Preserve recorded poll
+editions, locked forecasts, eligible results and the exact Defend and
+Reconsider calls. Separate pre-call evidence, observed outcomes and the
+student’s current view. Keep both reports independent of season advancement.
+
+Assign evidence order only on explicit start, using anonymous counts and
+seeded ties. Save the choices, alternatives and private preparation sources
+with each meeting. Keep the opening report limited to the first five games
+and decisions through Week 3. Preserve earlier formats, originals, reopening
+and exports. Keep rehearsal directions off handouts and visible slides.
+Use two Letter pages and four editable slides with presenter notes. See
+docs/week4-architecture.md and docs/week8-architecture.md.

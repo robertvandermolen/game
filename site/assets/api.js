@@ -1,3 +1,4 @@
+import {} from "./meeting-data.js?v=20261225-board2";
 import {} from "./rankings.js?v=20261224-game6";
 import { meeting1, reportSelection, selectedEvidence } from "./board-data.js?v=20261223-board";
 import { SPORT_IDS } from "./catalog.js?v=20261221-week2";
@@ -36,7 +37,7 @@ export function validateApiUrl(value) {
 }
 
 export const DEFAULT_BRANDING = Object.freeze({ homeCity: "", nickname: "", primaryColor: "#0D2C6C", secondaryColor: "#61AEE1", logoId: "mustangs" });
-export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false });
+export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false });
 const logoIds = ["foxes", "comets", "summit", "tempest", "wings", "breakers", "royals", "pilots", "mustangs", "anchors", "guardians", "inferno"];
 
 export function validateBranding(value, final = false) {
@@ -388,7 +389,23 @@ function boardEvidence(raw, sportKey) {
 }
 
 function boardReportsProjection(value, sportKey) {
-  const meeting = object(object(value).meeting1);
+  const meeting = object(value).meeting1;
+  function readBrief(raw, week) {
+    const { version, bank, draft, confirmed } = object(raw);
+    if (version !== 2 || raw.week !== week || !!bank !== !!(draft || confirmed)) projectionError();
+    if (bank) {
+      try {
+        globalThis.MeetingData.validate(bank, week, sportKey);
+        validateBranding({ ...bank.team, homeCity: "Team" }, true);
+        for (const item of [draft, confirmed]) {
+          if (!item) continue;
+          if (!Number.isFinite(Date.parse(item.updatedAt))) projectionError();
+          globalThis.MeetingData.resolve(bank, item.choices, item === confirmed);
+        }
+      } catch { projectionError(); }
+    }
+    return { version, week, bank, draft, confirmed };
+  }
   function revision(raw, confirmed) {
     if (raw == null) return null;
     object(raw);
@@ -404,8 +421,13 @@ function boardReportsProjection(value, sportKey) {
     }
     return result;
   }
-  return { meeting1: { evidence: boardEvidence(meeting.evidence, sportKey),
-    draft: revision(meeting.draft, false), confirmed: revision(meeting.confirmed, true) } };
+  const reports = {};
+  if (meeting) reports.meeting1 = { evidence: boardEvidence(meeting.evidence, sportKey),
+    draft: revision(meeting.draft, false), confirmed: revision(meeting.confirmed, true),
+    ...(meeting.brief ? { brief: readBrief(meeting.brief, 4) } : {}) };
+  if (value.meeting2) reports.meeting2 = { brief: readBrief(value.meeting2.brief, 8) };
+  if (!reports.meeting1 && !reports.meeting2) projectionError();
+  return reports;
 }
 
 // Project an allowlist of public facts. The opening analysis retains its
@@ -663,7 +685,7 @@ export function validateRecord(record) {
   const features = { ...DEFAULT_FEATURES };
   if (record.features != null) {
     for (const key of Object.keys(features)) {
-      if (["recruiting", "recruitingHistory", "statisticalRates", "playerComparisons", "startingLineup", "currentSeason", "performanceAnalysis", "playingTime", "boardReports", "coachesPoll", "gameDay", "coach"].includes(key) && record.features[key] === undefined) continue;
+      if (["recruiting", "recruitingHistory", "statisticalRates", "playerComparisons", "startingLineup", "currentSeason", "performanceAnalysis", "playingTime", "boardReports", "coachesPoll", "gameDay", "coach", "boardFollowUp"].includes(key) && record.features[key] === undefined) continue;
       if (typeof record.features[key] !== "boolean" || (key === "traditionalScouting" && record.features[key] !== true)) {
         throw new ApiError("TRANSPORT", "The server returned invalid feature settings.", { uncertain: true });
       }
@@ -692,7 +714,10 @@ export function validateRecord(record) {
   if (league?.gameDay && (!dayAccess || (league.gameDay.stage === "complete") !== progression.completedWeeks.week6)) projectionError();
   if (league?.poll && (!pollAccess && !dayAccess || league.poll.throughRound > 10 && !league.gameDay ||
       !features.currentSeason && (league.poll.media || league.poll.games))) projectionError();
-  if (league?.boardReports && (!features.boardReports || !league.complete || !progression?.availableWeeks.week4 ||
+  if (league?.boardReports?.meeting2 && (!features.boardFollowUp || !league.complete || !progression?.availableWeeks.week8 ||
+      !progression.unlockedWeeks.week8 || !["week1","week2","week3","week4","week5","week6","week7"].every(k => progression.completedWeeks[k]) ||
+      !!league.boardReports.meeting2.brief.confirmed !== progression.completedWeeks.week8)) projectionError();
+  if (league?.boardReports?.meeting1 && (!features.boardReports || !league.complete || !progression?.availableWeeks.week4 ||
       !progression.unlockedWeeks.week4 || !["week1", "week2", "week3"].every(key => progression.completedWeeks[key]))) projectionError();
   return {
     ...(record.weeks === undefined ? {} : { weeks }),
@@ -909,11 +934,21 @@ export function createSession(api) {
       return exclusive(async () => {
         if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
         if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
-        const report = record.league?.boardReports?.meeting1;
-        if (!record.features.boardReports || !report) throw new ApiError("FEATURE_LOCKED", "This activity is currently locked.");
-        const selection = reportSelection(edits);
-        if (meeting !== meeting1.id || !selection || typeof confirmed !== "boolean" || (confirmed && !selectedEvidence(report.evidence, selection).complete)) {
-          throw new ApiError("VALIDATION", "Check your evidence selections before saving the report.");
+        const second = meeting === "meeting2";
+        const invalid = () => new ApiError("VALIDATION", "Check your evidence selections before saving the report.");
+        if (meeting !== meeting1.id && !second || second && edits?.version !== 2 || typeof confirmed !== "boolean") throw invalid();
+        const report = record.league?.boardReports?.[meeting];
+        if (!record.features[second ? "boardFollowUp" : "boardReports"] || !report) throw new ApiError("FEATURE_LOCKED", "This activity is currently locked.");
+        let selection;
+        if (edits?.version === 2) {
+          if (edits.start === true && !confirmed && report.brief && !report.brief.bank) selection = { version: 2, start: true };
+          else {
+            try { globalThis.MeetingData.resolve(report.brief.bank, edits.choices, confirmed); } catch { throw invalid(); }
+            selection = { version: 2, choices: { ...edits.choices } };
+          }
+        } else {
+          selection = reportSelection(edits);
+          if (!selection || report.brief?.bank || confirmed && !selectedEvidence(report.evidence, selection).complete) throw invalid();
         }
         pending = api.makeRequest("student.league.boardReport", { accessCode, meeting, selection, confirmed, expectedVersion: record.version });
         return confirmSave();

@@ -375,10 +375,112 @@ var BoardCore = (function () {
       restore: firstRestore, source: firstSource, checkSource: checkFirstSource, changes: firstChanges }
   };
   function validDate(value) { return typeof value === 'string' && isFinite(Date.parse(value)); }
-  function validate(reports) {
+  // The v2 archive freezes a bounded evidence bank once, before any choices.
+  // Drafts and confirmations retain independent IDs into the same immutable
+  // bank, including the exact prep sources, artwork and option order.
+  function data() { return typeof MeetingData !== 'undefined' ? MeetingData : require('../../site/assets/meeting-data.js'); }
+  function storageKey(id) { return id === 'meeting2' ? id : 'briefing1'; }
+  function usage(rows, sport, id) {
+    var counts = Object.create(null);
+    rows.forEach(function (row) {
+      var league = row.state && row.state.league;
+      if (!league || league.sportKey !== sport || !league.boardReports) return;
+      var saved = league.boardReports[storageKey(id)];
+      if (!saved) return;
+      function count(key) { counts[key] = (counts[key] || 0) + 1; }
+      count('topic:' + saved.bank.featured);
+      saved.bank.groups.forEach(function (g) { count(g.key + ':' + g.options[0].angle); });
+    });
+    return counts;
+  }
+  function begin(state, league, week, counts) {
+    var bank, team = league.roster[0].team;
+    if (week === 4) {
+      var opening = typeof BoardOpening !== 'undefined' ? BoardOpening : require('./BoardOpening.gs');
+      var seasonState = Object.assign({}, state.season);
+      if (seasonState.boardLineupCurrent) seasonState.boardLineup = state.week2.decisions;
+      var historical = Object.assign({}, state, { season: seasonState });
+      var roster = Object.assign({}, league, { lineup: Object.assign({}, league.lineup, {
+        decisions: seasonState.boardLineup || state.week2.decisions }) });
+      var view = season().project(seasonState, roster, true);
+      var earlier = firstEvidence(historical, roster, { activeDecision: seasonState.decision });
+      bank = opening.build(historical, roster, earlier, view);
+    } else {
+      var development = typeof BoardDevelopment !== 'undefined' ? BoardDevelopment : require('./BoardDevelopment.gs');
+      bank = development.build(state, league);
+    }
+    if (!bank) fail('Finish the earlier assignments first.');
+    bank = copy({ version: 2, week: week, sportKey: league.sportKey, sportLabel: league.sportLabel,
+      team: { name: team.name, nickname: team.nickname, logoId: team.logoId,
+        primaryColor: team.primaryColor, secondaryColor: team.secondaryColor },
+      metrics: bank.metrics, groups: bank.groups, sources: bank.sources || {} });
+    // Include definitions only for metrics that appear in this bank.
+    var labels = JSON.stringify(bank).toLowerCase().replace(/ \/ /g, ' per ');
+    bank.rates = week2().catalog(league.sportKey).filter(function (r) {
+      return r.label.split(' · ').some(function (label) { return labels.indexOf(label.toLowerCase().replace(/ \/ /g, ' per ')) >= 0; });
+    });
+    // Stable league-specific tie breaks. Never permute numeric comparisons,
+    // chart categories, game order, ranks or evidence inside an option.
+    counts = counts || {};
+    var seed = state.seed + '|briefing|' + week;
+    function order(key) {
+      var n = 2166136261, value = seed + '|' + key;
+      for (var i = 0; i < value.length; i++) n = Math.imul(n ^ value.charCodeAt(i), 16777619);
+      n ^= n >>> 16; n = Math.imul(n, 0x7feb352d); n ^= n >>> 15;
+      return n >>> 0;
+    }
+    function less(a, b) { return (counts[a] || 0) - (counts[b] || 0) || order(a) - order(b); }
+    var topics = week === 4 ? ['game', 'lineup', 'usage'] : ['ranking', 'defend', 'reconsider'];
+    bank.featured = topics.sort(function (a, b) { return less('topic:' + a, 'topic:' + b); })[0];
+    bank.groups.forEach(function (g) {
+      g.options.sort(function (a, b) {
+        return less(g.key + ':' + a.angle, g.key + ':' + b.angle) || order(g.key + a.id) - order(g.key + b.id);
+      });
+    });
+    return bank;
+  }
+  function checkBrief(saved, week, sport) {
+    fields(saved, ['version', 'bank', 'draft', 'confirmed', 'startedAt']);
+    if (saved.version !== 2 || !validDate(saved.startedAt) || !object(saved.bank) || (!saved.draft && !saved.confirmed) ||
+        JSON.stringify(saved.bank).length > 150000) fail();
+    data().validate(saved.bank, week, sport || saved.bank.sportKey);
+    ['draft','confirmed'].forEach(function (key) {
+      var item = saved[key];
+      if (item === null) return;
+      fields(item, ['choices','updatedAt']);
+      if (!validDate(item.updatedAt)) fail();
+      data().resolve(saved.bank, item.choices, key === 'confirmed');
+    });
+  }
+  function saveBrief(state, league, action, counts) {
+    var next = copy(state.boardReports || {}), key = storageKey(action.meetingId);
+    var week = key === 'meeting2' ? 8 : 4, saved = next[key], input = action.selection;
+    if (input.start === true) {
+      fields(input, ['version','start']);
+      if (action.confirm || saved) fail('This meeting has already started. Reload your saved report.');
+      saved = { version: 2, bank: begin(state, league, week, counts), startedAt: action.recordedAt, confirmed: null };
+    } else {
+      fields(input, ['version','choices']);
+      if (!saved || !object(input.choices)) fail('Start this report before saving your selections.');
+      data().resolve(saved.bank, input.choices, action.confirm);
+    }
+    var item = { choices: copy(input.choices || {}), updatedAt: action.recordedAt };
+    if (action.confirm) { saved.confirmed = item; saved.draft = null; }
+    else saved.draft = item;
+    checkBrief(saved, week, state.sportKey);
+    next[key] = saved;
+    return next;
+  }
+  function briefView(state, key, week) {
+    var saved = state.boardReports && state.boardReports[key];
+    if (!saved) return { week: week, version: 2, bank: null, draft: null, confirmed: null };
+    return { week: week, version: 2, bank: copy(saved.bank), draft: copy(saved.draft), confirmed: copy(saved.confirmed) };
+  }
+  function validate(reports, sport) {
     if (reports == null) return;
-    fields(reports, Object.keys(DEFINITIONS));
+    fields(reports, ['meeting1', 'briefing1', 'meeting2']);
     Object.keys(reports).forEach(function (id) {
+      if (id !== 'meeting1') return checkBrief(reports[id], id === 'meeting2' ? 8 : 4, sport);
       var stored = reports[id], definition = DEFINITIONS[id];
       fields(stored, ['version', 'draft', 'confirmed']);
       if (stored.version !== definition.version || !stored.draft && !stored.confirmed) fail();
@@ -395,9 +497,10 @@ var BoardCore = (function () {
       }
     });
   }
-  function project(state, league, seasonView) {
+  function project(state, league, seasonView, flags) {
     var result = {};
     Object.keys(DEFINITIONS).forEach(function (id) {
+      if (flags && !flags.boardReports) return;
       var definition = DEFINITIONS[id], evidence = definition.evidence(state, league, seasonView);
       var stored = state.boardReports && state.boardReports[id], view = { evidence: evidence, draft: null, confirmed: null };
       if (stored && stored.draft) {
@@ -411,15 +514,21 @@ var BoardCore = (function () {
         view.confirmed = { selection: original, updatedAt: report.updatedAt, evidence: frozen,
           staleSections: definition.changes(original, definition.source(original, frozen), evidence, false) };
       }
+      view.brief = briefView(state, 'briefing1', 4);
       result[id] = view;
     });
+    if (flags ? flags.boardFollowUp : state.boardReports && state.boardReports.meeting2)
+      result.meeting2 = { brief: briefView(state, 'meeting2', 8) };
     return result;
   }
-  function save(state, league, action) {
+  function save(state, league, action, counts) {
     fields(action, ['type', 'meetingId', 'selection', 'confirm', 'recordedAt']);
     var id = action.meetingId;
-    if (action.type !== undefined && action.type !== 'boardReport' || !identifier(id) || !owns(DEFINITIONS, id) ||
+    if (action.type !== undefined && action.type !== 'boardReport' || (id !== 'meeting1' && id !== 'meeting2') ||
         typeof action.confirm !== 'boolean' || !validDate(action.recordedAt)) fail('Choose an available board meeting.');
+    if (object(action.selection) && action.selection.version === 2) return saveBrief(state, league, action, counts);
+    if (id !== 'meeting1' || state.boardReports && state.boardReports.briefing1)
+      fail('Use the new Board Reports builder to revise this meeting.');
     var definition = DEFINITIONS[id], evidence = definition.evidence(state, league);
     if (!evidence) fail('Complete the earlier decisions before preparing this report.');
     var selected = definition.selection(action.selection, action.confirm, evidence);
@@ -437,6 +546,6 @@ var BoardCore = (function () {
     validate(next);
     return next;
   }
-  return { project: project, save: save, validate: validate };
+  return { project: project, save: save, validate: validate, usage: usage };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = BoardCore;

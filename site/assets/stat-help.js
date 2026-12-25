@@ -434,3 +434,48 @@ export function bindStatHelp(root, viewport = window) {
     viewport.removeEventListener('pointerdown', outsideStatHelp);
   };
 }
+
+// Board exhibits use plain-language and abbreviated labels. Match those
+// labels to the report's frozen rates, including on a relocked earlier week.
+export function reportTerm(value, sport, context = "", rates = []) {
+  const label = String(value ?? "");
+  const clean = s => s.toLowerCase().replaceAll(" / ", " per ").replaceAll(" ", "");
+  const name = clean(label);
+  const key = Object.keys(COMMON).find(k => clean(fullName(k, sport)) === name || k.toLowerCase() === name);
+  const aliases = {
+    made:"fgm", makes:"fgm", shots:family(sport) === "basketball" ? "fga" : "shots",
+    offensiveboards:"offensiveRebounds", defensiveboards:"defensiveRebounds", games:"gp",
+    ontarget:"shotsOnTarget", faced:"shotsFaced", allowed:"goalsAllowed", serveerrors:"serviceErrors",
+    attempts:"attacks", rushyards:"rushYards", carries:"rushAttempts", passyards:"passYards",
+    passes:"passAttempts", picksthrown:"interceptionsThrown", rushtd:"rushTd", passtd:"passTd",
+    catches:"receptions", complete:"passCompletions", completions:"passCompletions", samplesd:"sampleSD",
+    yards:"receivingYards", threes:"threePm", fieldgoals:"fgm", winrate:"winPct", schedule:"sos",
+    "points/25":"pollPoints", "firsts/5":"firstPlaceVotes", elowin:"eloWin",
+    "cappedmarginpergame":"margin", standing:"standingRank", winestimate:"chance", rank:"custom",
+    "hit%":"hitPct", "yards/carry":"rushYards", "sets":"sets", "outs":"outs"
+  };
+  const custom = text => helpTerm(label, {name:label,description:text});
+  if (/record|w–l|^games 6–/i.test(label)) return statTerm(label,"record",sport);
+  if (/^standings/i.test(label)) return statTerm(label,"standingRank",sport);
+  if (/^capped margin/i.test(label)) return statTerm(label,"margin",sport);
+  if (/margin|differential|running difference/i.test(label)) return custom("Our score minus the opponent’s in the units shown. A positive value favors our team. A running total adds each game’s difference in order.");
+  if (/^(points|goals|runs|sets) (scored|won)$|^scored$/i.test(label)) return statTerm(label,"for",sport);
+  if (/^(points|goals|runs|sets) (allowed|lost)$/i.test(label)) return statTerm(label,"against",sport);
+  if (/^our vote/i.test(label)) return statTerm(label,"ballotRank",sport);
+  if (/^poll( |$)/i.test(label)) return statTerm(label,"poll",sport);
+  if (/^elo win/i.test(label)) return statTerm(label,"eloWin",sport);
+  if (/^(model|locked|trial) score$/i.test(label)) return statTerm(label,"weightedScore",sport);
+  if (/^(locked|trial) rank$/i.test(label)) return statTerm(label,"custom",sport);
+  if (/^(win|loss|draw)$/.test(name)) return custom("Estimated probability of this final result given the game state at the point shown. Compare alternatives at the same point in time.");
+  if (/chance|immediate event|play success/i.test(label)) return custom("Estimated probability of the named event on this play. The team can still win or lose after this event.");
+  if (/pitching|pitcher|pitching line|workload|mound|whip/i.test(context) && /^(hits|walks)$/.test(name)) return statTerm(label,name + "Allowed",sport);
+  if (name === "errors" && family(sport) === "volleyball") return statTerm(label,"attackErrors",sport);
+  if (name === "yards/carry") return custom("Rushing yards divided by carries. Compare the number of attempts. More yards per carry generally indicates more productive runs.");
+  const matches = rates.filter(r => r.label.split(" · ").concat(r.label).some(a => clean(a) === name));
+  const rate = matches.length === 1 ? matches[0] : matches.find(r => context.includes(r.label));
+  if (rate) return statTerm(label,"rate:" + rate.id,sport,rates,true);
+  if (matches.length > 1) return custom(matches.map(r => r.label + " = " + r.formula).join(". "));
+  if (name === "slugging") return custom(metricLegend({id:"slugging"}));
+  const stat = aliases[name] || key;
+  return stat ? statTerm(label,stat,sport,[],!/last season|prior|recruit|opening day/i.test(context)) : esc(label);
+}

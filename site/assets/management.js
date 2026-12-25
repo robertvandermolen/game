@@ -1,6 +1,7 @@
+import { renderMeeting, bindMeeting } from "./meeting.js?v=20261225-board2";
 import { bindCoach, renderCoach } from "./coach.js?v=20261225-analytics";
-import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261225-analytics";
-import { nextStep } from "./next-step.js?v=20261225-analytics";
+import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261225-board2";
+import { nextStep } from "./next-step.js?v=20261225-board2";
 import { renderGameDay, bindGameDay } from "./game-day.js?v=20261225-analytics";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
@@ -8,7 +9,7 @@ import { renderLogo } from "./branding.js?v=20261221-week2";
 import { createPortraitObserver } from "./player-portraits.js?v=20261225-analytics";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 
-import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261225-analytics";
+import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261225-board2";
 import { renderPoll, bindPoll } from "./poll.js?v=20261225-analytics";
 import { currentLeague, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261225-analytics";
 
@@ -22,7 +23,7 @@ import { workingButton, workingNotice } from "./working.js?v=20261223-progress";
 function saveProgress({ type, confirmed, step }) {
   const mode = confirmed ? "confirm" : "draft";
   switch (type) {
-    case "boardReport": return [confirmed ? "Confirming your Board Report…" : "Saving report draft…", '[data-save-report="' + mode + '"]'];
+    case "boardReport": return step === "start" ? ["Preparing your evidence…", "[data-bm-start]"] : [confirmed ? "Confirming your Board Report…" : "Saving report draft…", '[data-save-report="' + mode + '"]'];
     case "playingTime": return ["Saving playing-time decision…", '[data-save-playing-time="' + mode + '"]'];
     case "lineup": return ["Saving lineup…", '[data-save-lineup="' + mode + '"]'];
     case "opening": return ["Playing games 6 and 7 and saving league results…", "[data-poll-open]"];
@@ -46,9 +47,9 @@ const LOCK_COPY = "Unlocks later in the semester";
 const ARROW = '<svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 10h19m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 const LOCK = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M5 10V6a5 5 0 0 1 10 0v4M4 10h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M10 14v4" stroke="currentColor" stroke-width="2.4"/></svg>';
 const DISCLAIMER = "Names, interviews, statistics and scouting reports are fictional. Photographs courtesy of SMWC Athletics.";
-const knownPages = new Set(["home", "front-office", "schedule", "roster", "recruiting", "team-stats", "recruiting-history", "lineup", "season-analysis", "playing-time", "results", "press-row", "board-report", "coaches-poll", "game-day", "coach"]);
+const knownPages = new Set(["home", "front-office", "schedule", "roster", "recruiting", "team-stats", "recruiting-history", "lineup", "season-analysis", "playing-time", "results", "press-row", "board-report", "board-meeting-2", "coaches-poll", "game-day", "coach"]);
 const tabs = new Set(["overview", "statistics", "scouting", "game-log", "advanced"]);
-export const FEATURE_ROUTES = Object.freeze({ "team-stats": "teamStats", "game-log": "gameLog", advanced: "advancedAnalytics", "recruiting-history": "recruitingHistory", lineup: "startingLineup", "season-analysis": "performanceAnalysis", "playing-time": "playingTime", schedule: "currentSeason", results: "currentSeason", "press-row": "currentSeason", "board-report": "boardReports", "coaches-poll": "coachesPoll", "game-day": "gameDay", coach: "coach" });
+export const FEATURE_ROUTES = Object.freeze({ "team-stats": "teamStats", "game-log": "gameLog", advanced: "advancedAnalytics", "recruiting-history": "recruitingHistory", lineup: "startingLineup", "season-analysis": "performanceAnalysis", "playing-time": "playingTime", schedule: "currentSeason", results: "currentSeason", "press-row": "currentSeason", "board-report": "boardReports", "board-meeting-2": "boardFollowUp", "coaches-poll": "coachesPoll", "game-day": "gameDay", coach: "coach" });
 
 export function parseManagementRoute(hash) {
   const raw = String(hash || "").replace(/^#\/?/, "");
@@ -104,6 +105,11 @@ export function featuresForProgress(league, features = {}, progression = null) {
       progression.unlockedWeeks?.week7 !== true ||
       !["week1", "week2", "week3", "week4", "week5", "week6"].every(k => progression.completedWeeks?.[k] === true)) {
     available.coach = false;
+  }
+  if (!league?.boardReports?.meeting2?.brief || !league.complete || progression?.availableWeeks?.week8 !== true ||
+      progression.unlockedWeeks?.week8 !== true ||
+      !["week1","week2","week3","week4","week5","week6","week7"].every(k => progression.completedWeeks?.[k] === true)) {
+    available.boardFollowUp = false;
   }
   return available;
 }
@@ -254,7 +260,10 @@ export function createManagement({ root, session, onLogout }) {
   let historyStatus = "";
   let lineupDraft = null;
   let seasonDraft = null;
-  let reportView = {};
+  let reportView = {}, secondView = {}, returnFromReplay = false;
+  const meetingKey = () => route.page === "board-meeting-2" ? "meeting2" : route.page === "board-report" ? "meeting1" : null;
+  const meetingView = () => meetingKey() === "meeting2" ? secondView : reportView;
+  const unsavedReports = () => reportView.dirty || secondView.dirty || reportView.old?.dirty;
   let dayView = {};
   let coachView = {}, coachCleanup = null;
   let pollView = {}, pollCleanup = null;
@@ -339,7 +348,7 @@ export function createManagement({ root, session, onLogout }) {
       <p>Week ${laterWeek} is open, but Week ${week} is unfinished. ${catchUp}</p></section>` : "";
     if (task && allowed(task.page)) {
       const title = { 1: "Build your roster", 2: "Choose your starters", 3: league().season ? "Playing time" : "Start your season",
-        4: "Prepare Your Board Report", 5: "Coaches Poll", 6: "How much is an upset worth?", 7: "Do You Play It Safe?" }[week];
+        4: "Prepare Your Board Report", 5: "Coaches Poll", 6: "How much is an upset worth?", 7: "Do You Play It Safe?", 8: "Board Meeting 2" }[week];
       return notice + `<section class="management-panel next-step" data-assignment-week="${week}">
         <div><h2>${title || "Next assignment"}</h2>
         <button type="button" class="management-primary" data-continue data-route="${task.page}" aria-describedby="next-action">Continue Week ${week}${ARROW}</button>
@@ -797,10 +806,20 @@ export function createManagement({ root, session, onLogout }) {
       completedWeeks, review: simulationReview(state), readOnly: typeof session.advancePoll !== "function" || typeof session.saveBallot !== "function",
       blocked: blocked(), busy
     });
-    else if (route.page === "board-report") content = renderBoardReport(state.boardReports.meeting1, reportView, { completedWeeks, blocked: blocked(), readOnly: typeof session.saveBoardReport !== "function" });
+    else if (meetingKey()) {
+      const current = state.boardReports[meetingKey()], view = meetingView();
+      const options = {completedWeeks, blocked:blocked(), readOnly:typeof session.saveBoardReport !== "function",
+        coach:features().coach ? state.coach : null};
+      if (current.brief && !view.legacy) content = renderMeeting(current,view,options);
+      else if (view.legacy) content = '<div class="management-main bm-old"><button type="button" class="management-secondary" data-new-report>← Return to the new report</button></div>' +
+        renderBoardReport(current, view.old ||= {}, {...options, readOnly:true});
+      else content = renderBoardReport(current,view,options);
+    }
     else content = route.page === "roster" ? roster() : route.page === "recruiting" ? recruiting() : route.page === "team-stats" ? teamStats() : route.page === "recruiting-history" ? recruitingHistory() : route.page === "lineup" ? lineup() : home();
+    if (route.page === "coach" && returnFromReplay && features().boardFollowUp)
+      content = '<div class="management-main bm-old"><button class="management-secondary" type="button" data-bm-back>← Return to meeting evidence</button></div>' + content;
     disposeStatHelp?.();
-    root.innerHTML = '<div class="management-shell">' + renderNavigation(route, allowed, state, busy) + (ownedProfile || route.page === "coach" ? "" : banner()) + feedback() + returnBar() + content + footer() + '<div id="stat-tooltip" class="stat-tooltip" role="tooltip" hidden></div></div>';
+    root.innerHTML = '<div class="management-shell">' + renderNavigation(route, allowed, state, busy) + (ownedProfile || route.page === "coach" || meetingKey() && state?.boardReports?.[meetingKey()]?.brief ? "" : banner()) + feedback() + returnBar() + content + footer() + '<div id="stat-tooltip" class="stat-tooltip" role="tooltip" hidden></div></div>';
     root.style.setProperty?.("--club-primary", organization().primaryColor);
     root.style.setProperty?.("--club-secondary", organization().secondaryColor);
     bind();
@@ -875,7 +894,7 @@ export function createManagement({ root, session, onLogout }) {
     if (!task || !routeAllowed(task, access, saved.league, saved.progression)) return render();
     const { page, focus } = task;
     const targets = {
-      coach: ".c7", "confirm-lineup": ".lineup-actions", compare: ".season-comparison-controls",
+      "brief-start":"[data-bm-start]", "brief-edit":"[data-bm-editor]", coach: ".c7", "confirm-lineup": ".lineup-actions", compare: ".season-comparison-controls",
       "confirm-playing-time": ".season-coaching", "confirm-report": ".br-actions",
       "open-season": "[data-simulation]", "open-poll": "[data-simulation]", rank: ".cp-workspace", evidence: ".cp-select-proof",
       "review-ballot": "[data-poll-review]", prepare: ".gd-bye", matchup: ".gd-intro",
@@ -905,12 +924,33 @@ export function createManagement({ root, session, onLogout }) {
   }
 
   function bind() {
-    if (route.page === "board-report" && features().boardReports) {
-      bindBoardReport(root, league().boardReports.meeting1, reportView, () => {
+    if (meetingKey()) {
+      const id = meetingKey(), current = league().boardReports[id], view = meetingView();
+      const repaint = () => {
         if (!busy && !error && !session.hasPendingSave) message = "";
         render();
-      }, (selection, confirmed) => void mutate(() => session.saveBoardReport("meeting1", selection, confirmed), { type: "boardReport", confirmed }), league().roster);
+      };
+      const save = (selection, confirmed) => void mutate(() => session.saveBoardReport(id, selection, confirmed),
+        { type:"boardReport", id, confirmed, step:selection.start ? "start" : "save" });
+      if (current.brief && !view.legacy) bindMeeting(root,current,view,{
+        render:repaint, save, readOnly:typeof session.saveBoardReport !== "function",
+        replay: source => {
+          if (!features().coach || league().coach?.gameId !== source.gameId || !league().coach.review) return;
+          returnFromReplay = true;
+          coachView = { replay:source.eventIndex };
+          navigate("coach");
+        }
+      });
+      else {
+        root.querySelector("[data-new-report]")?.addEventListener("click", () => { view.legacy = false; repaint(); });
+        bindBoardReport(root,current,view.legacy ? view.old : view,repaint,view.legacy ? () => {} : save,league().roster);
+      }
     }
+    root.querySelector("[data-bm-back]")?.addEventListener("click", () => {
+      returnFromReplay = false;
+      coachView = {};
+      navigate("board-meeting-2");
+    });
     if (route.page === "coach" && features().coach) {
       coachCleanup = bindCoach(root, league().coach, coachView, () => render(), {
         blocked: blocked(), readOnly: typeof session.saveCoach !== "function",
@@ -979,7 +1019,7 @@ export function createManagement({ root, session, onLogout }) {
       navigate(button.dataset.route, null, null, button.dataset.section);
     }));
     root.querySelectorAll("[data-logout]").forEach((button) => button.addEventListener("click", () => {
-      if (reportView.dirty && !window.confirm("Log out and discard your unsaved Board Report edits?")) return;
+      if (unsavedReports() && !window.confirm("Log out and discard your unsaved Board Report edits?")) return;
       if (dayView.dirty && !window.confirm("Log out and discard your unsaved Game Day edits?")) return;
       if (pollView.dirty && !window.confirm("Log out and discard your unsaved ballot?")) return;
       if (!busy) { dispose(); onLogout(); }
@@ -1070,7 +1110,7 @@ export function createManagement({ root, session, onLogout }) {
 
   async function mutate(operation, intent) {
     if (disposed || blocked()) return;
-    if (reportView.dirty && intent.type === "lineup" &&
+    if (reportView.dirty && !reportView.ids && intent.type === "lineup" &&
         !window.confirm("Saving this decision will discard unsaved Board Report edits. Continue?")) return;
     focusToRestore = document.activeElement?.dataset?.focusKey || (intent.type === "sign" ? "sign-" + intent.playerId : null);
     lastIntent = intent;
@@ -1096,7 +1136,7 @@ export function createManagement({ root, session, onLogout }) {
       if (lineup) lineupDraft = null;
       else seasonDraft = null;
       // Board Meeting 1 cites the original Week 3 decision.
-      if (lineup) reportView = {};
+      if (lineup && !reportView.ids) reportView = {};
       if (route.page === (lineup ? "lineup" : "playing-time")) {
         message = "";
         focusToRestore = "week-status";
@@ -1138,9 +1178,12 @@ export function createManagement({ root, session, onLogout }) {
         intent.confirmed ? "" : "Ballot draft saved.";
     }
     if (intent?.type === "boardReport") {
-      reportView = intent.confirmed ? {} : { section: reportView.section, page: reportView.page };
-      if (intent.confirmed && route.page === "board-report") focusToRestore = "week-status";
-      message = intent.confirmed ? "" : "Board Report draft saved.";
+      const old = intent.id === "meeting2" ? secondView : reportView;
+      const next = intent.confirmed ? {} : { section:old.section, page:old.page, step:old.step };
+      if (intent.id === "meeting2") secondView = next;
+      else reportView = next;
+      if (intent.confirmed && meetingKey() === intent.id) focusToRestore = "week-status";
+      message = intent.confirmed ? "" : intent.step === "start" ? "Your report is ready to build." : "Board Report draft saved.";
     }
     if (intent?.type === "sign") {
       const signed = league().roster.find((player) => player.id === intent.playerId);
@@ -1161,7 +1204,7 @@ export function createManagement({ root, session, onLogout }) {
     error = true;
     focusToRestore = "save-error";
     // A failed refresh cannot make a known-stale record safe to edit again.
-    const accessChanged = failure.code === "FEATURE_LOCKED" && ["gameDay", "coach", "ballot", "playingTime", "season", "opening", "nightOff"].includes(lastIntent?.type);
+    const accessChanged = failure.code === "FEATURE_LOCKED" && ["boardReport", "gameDay", "coach", "ballot", "playingTime", "season", "opening", "nightOff"].includes(lastIntent?.type);
     conflict = conflict || accessChanged || failure.code === "CONFLICT" || failure.code === "FINALIZED" || failure.code === "ALREADY_SIGNED";
     message = accessChanged ? "Access changed. Reload your saved progress." :
       conflict ? "Your saved game changed elsewhere. Reload saved progress before continuing." :
@@ -1181,14 +1224,14 @@ export function createManagement({ root, session, onLogout }) {
 
   async function reload() {
     if (disposed || busy) return;
-    if (reportView.dirty && !window.confirm("Reload saved progress and discard unsaved Board Report edits?")) return;
+    if (unsavedReports() && !window.confirm("Reload saved progress and discard unsaved Board Report edits?")) return;
     if (dayView.dirty && !window.confirm("Reload saved progress and discard Game Day edits?")) return;
     if (pollView.dirty && !window.confirm("Reload saved progress and discard your unsaved ballot?")) return;
     beginWork("Loading saved progress…");
     try {
       await session.refresh();
       if (disposed) return;
-      conflict = false; error = false; message = ""; lastIntent = null; signingSummary = null; lineupDraft = null; seasonDraft = null; reportView = {}; simulationReturn = null; pollView = {}; dayView = {}; coachView = {};
+      conflict = false; error = false; message = ""; lastIntent = null; signingSummary = null; lineupDraft = null; seasonDraft = null; reportView = {}; secondView = {}; returnFromReplay = false; simulationReturn = null; pollView = {}; dayView = {}; coachView = {};
       if (!record().organization) { busy = false; dispose(); onLogout(); return; }
     } catch (failure) { if (!disposed) failed(failure); }
     finally { busy = false; if (!disposed) { render(); } }
@@ -1233,7 +1276,7 @@ export function createManagement({ root, session, onLogout }) {
   }
 
   function warnUnsavedReport(event) {
-    if (reportView.dirty || pollView.dirty || dayView.dirty) { event.preventDefault(); event.returnValue = ""; }
+    if (unsavedReports() || pollView.dirty || dayView.dirty) { event.preventDefault(); event.returnValue = ""; }
   }
 
   function dispose() {

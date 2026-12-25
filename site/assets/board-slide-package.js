@@ -44,14 +44,53 @@ async function labelWorkbook(workbook, { category, source, rows, format }) {
   book.file(table, (await book.file(table).async("string")).replace('name="Column1"', 'name="' + label + '"'));
   book.file(sheet, (await book.file(sheet).async("string"))
     .replace(/<dimension ref="A1:([A-Z]+)\d+"\/>/, '<dimension ref="A1:$1' + note + '"/>')
-    .replace(/<c r="([BC]\d+)">/g, '<c r="$1" s="1">')
-    .replace('<sheetData>', '<cols><col min="1" max="3" width="35" customWidth="1"/></cols><sheetData>')
+    .replace(/<c r="([B-Z]\d+)">/g, '<c r="$1" s="1">')
+    .replace('<sheetData>', '<cols><col min="1" max="6" width="35" customWidth="1"/></cols><sheetData>')
     .replace('</sheetData>', '<row r="' + note + '"><c r="A' + note + '" t="inlineStr"><is><t>' +
       escapeXml(source) + '</t></is></c></row></sheetData>'));
   return book.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 }
 
-export async function finishSlides(deck, cards, charts) {
+// In the new meetings each slide has a short private rehearsal prompt and
+// source directions. Only the server-authored cue strings go into notes.
+function presenterNotes(xml, { cues, sources }) {
+  function section(title, values) {
+    return '<a:p><a:r><a:rPr b="1"/><a:t>' + title + '</a:t></a:r></a:p>' +
+      values.map(str => '<a:p><a:pPr marL="228600" indent="-228600"><a:buChar char="•"/></a:pPr>' +
+        '<a:r><a:t>' + escapeXml(str) + '</a:t></a:r></a:p>').join('');
+  }
+  const body = section("Notes", cues) + "<a:p/><a:p/>" + section("Sources", sources);
+  return xml.replace(/(<p:ph type="body"[^]*?<a:lstStyle\/>)<a:p>[^]*?<\/a:p>/, (_, tag) => tag + body);
+}
+
+function pointLabels(series, line, stacked) {
+  // The pale second stack needs dark text. Chart-wide label settings
+  // cannot distinguish the two fills in a grayscale presentation.
+  if (stacked && series.includes('<c:order val="1"/>')) {
+    return series.replace(/<c:dLbls>[^]*?<\/c:dLbls>/, labels => labels.replace('val="FFFFFF"', 'val="172535"'));
+  }
+  // A tiny nonzero probability must never read as impossible or certain.
+  // Keep the original probability in the cache and worksheet. Attach a
+  // conditional number format only to the affected point.
+  const probability = series.includes('formatCode="0.0%"');
+  if (!probability && !line) return series;
+  let formats = "";
+  const values = series.match(/<c:numCache>([^]*?)<\/c:numCache>/)?.[1] || "";
+  for (const pt of values.matchAll(/<c:pt idx="(\d+)"><c:v>([^<>]+)<\/c:v>/g)) {
+    const n = Number(pt[2]);
+    const code = !probability ? "" : n>0 && n<.0005 ? '[<0.0005]"<0.1%";0.0%' :
+      n>=.9995 && n<1 ? '[>=0.9995]">99.9%";0.0%' : "";
+    // Match the handout's placement below the marker for negative margins.
+    const position = line && n < 0 ? '<c:dLblPos val="b"/>' : "";
+    if (code || position) formats += '<c:dLbl><c:idx val="' + pt[1] + '"/>' +
+      (code ? '<c:numFmt formatCode="' + escapeXml(code) + '" sourceLinked="0"/>' : "") +
+      position + '<c:showLegendKey val="0"/><c:showVal val="1"/>' +
+      '<c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbl>';
+  }
+  return series.replace("<c:dLbls>", "<c:dLbls>" + formats);
+}
+
+export async function finishSlides(deck, cards, charts, notes = []) {
   const zip = await JSZip.loadAsync(await deck.write({ outputType: "arraybuffer" }));
   // PptxGenJS can declare one master per slide when they share just one.
   // Keep declarations only for masters that exist in the package.
@@ -67,6 +106,10 @@ export async function finishSlides(deck, cards, charts) {
     // connector references use these IDs. Give every object its own ID.
     let id = 0;
     zip.file(file, xml.replace(/<p:cNvPr id="\d+"/g, () => '<p:cNvPr id="' + (++id) + '"'));
+    if (notes[index]) {
+      const path = "ppt/notesSlides/notesSlide" + (index + 1) + ".xml";
+      zip.file(path, presenterNotes(await zip.file(path).async("string"), notes[index]));
+    }
   }
   // The vendor's chart counter continues across downloads in the same tab.
   const books = zip.file(/^ppt\/embeddings\/Microsoft_Excel_Worksheet\d+\.xlsx$/)
@@ -75,7 +118,15 @@ export async function finishSlides(deck, cards, charts) {
   // Each chart uses one category column. Use the matching single-level
   // string reference for editors that cannot read a multi-level cache.
   for (const file of zip.file(/^ppt\/charts\/chart\d+\.xml$/)) {
-    const xml = await file.async("string");
+    let xml = await file.async("string");
+    if (notes.length) {
+      // Missing opportunities create gaps in the plotted series and empty
+      // worksheet cells. A recorded zero keeps its own point.
+      const line = xml.includes('<c:lineChart>'), stacked = xml.includes('<c:grouping val="stacked"/>');
+      xml = xml.replace(/<c:pt idx="\d+"><c:v><\/c:v><\/c:pt>/g, "")
+        .replace(/<c:ser>[^]*?<\/c:ser>/g, series => pointLabels(series, line, stacked))
+        .replace('<c:dispBlanksAs val="span"/>','<c:dispBlanksAs val="gap"/>');
+    }
     zip.file(file.name, xml.replaceAll("c:multiLvlStr", "c:str").replace(/<\/?c:lvl>/g, ""));
   }
   await Promise.all(books.map(async (book,i) => {

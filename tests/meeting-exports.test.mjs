@@ -1,0 +1,126 @@
+// Nonplayable output checks. Load only fictional completed reports and a
+// stand-in raster for the browser artwork. Read the final Office ZIPs.
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {readFileSync} from "node:fs";
+import {fileURLToPath} from "node:url";
+import {createRequire} from "node:module";
+import {reportBytes, slideBytes} from "../site/assets/board-brief.js";
+import {layoutBrief, scaleFor} from "../site/assets/board-brief-layout.js";
+const require=createRequire(import.meta.url);
+const {sample,sports,ready,save,Data}=require("./fixtures/meetings.cjs");
+const pdf=require("../site/assets/vendor/pdf-lib.min.js");
+const one="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+const doc=await pdf.PDFDocument.create();
+const fonts=["Helvetica","Helvetica-Bold","Times-Italic"].map(name=>doc.embedStandardFont(name));
+function measure(str,size,bold=false,italic=false) {
+  return [...String(str)].reduce((s,c)=>{
+    try { return s+fonts[italic?2:Number(bold)].widthOfTextAtSize(c,size); }
+    catch { return s+size; }
+  },0);
+}
+function chars(value) { return value.replace(/\s+/g," ").trim(); }
+function included(haystack, needle) {
+  assert.ok(chars(haystack).includes(chars(needle)), "Missing "+needle);
+}
+function checkPages(report) {
+  const layout=layoutBrief(report,measure);
+  assert.equal(layout.pages.length,2);
+  for(const page of layout.pages) {
+    assert.equal(page.filter(mark=>mark.kind==="crest").length,1);
+    const labels=page.filter(mark=>mark.kind==="text");
+    for(const [i,m] of labels.entries()) {
+      assert.ok(m.x>=24 && m.x+m.w<=588 && m.y>=24 && m.y<=770, m.str);
+      assert.ok(m.size>0 && Number.isFinite(m.size),m.str);
+      for(const other of labels.slice(0,i)) {
+        if(Math.abs(m.y-other.y)<Math.min(m.size,other.size)*.82) {
+          assert.ok(m.x+m.w<=other.x+.01 || other.x+other.w<=m.x+.01, m.str+" overlaps "+other.str);
+        }
+      }
+    }
+  }
+  return layout.pages.flat().filter(mark=>mark.kind==="text").map(m=>m.str).join(" ");
+}
+function slides(bytes) {
+  const path=fileURLToPath(new URL("./inspect_board_slides.py", import.meta.url));
+  return JSON.parse(execFileSync("python3",[path,"--brief"],{input:bytes,encoding:"utf8"}));
+}
+test("new meetings retain two Letter pages, four editable slides, accurate workbook data and private presenter cues",async t=>{
+  const saved={document:globalThis.document,Image:globalThis.Image,PDFLib:globalThis.PDFLib,fetch:globalThis.fetch};
+  t.after(()=>Object.assign(globalThis,saved));
+  globalThis.PDFLib=pdf;
+  globalThis.fetch=async url=>({ok:true,text:async()=>readFileSync(url,"utf8")});
+  globalThis.Image=class {async decode(){}};
+  globalThis.document={createElement:()=>{
+    const canvas={toDataURL:()=>one};
+    canvas.getContext=()=>({canvas,drawImage(){},scale(){},save(){},restore(){},translate(){},fillText(){},
+      measureText:s=>({width:measure(s,12)})});
+    return canvas;
+  }};
+  for(const week of [4,8]) for(const [variation,sport] of sports.entries()) {
+    const report=sample(sport,week,{variation});
+    report.private="PRIVATE_FIXTURE";
+    const handout=checkPages(report);
+    const bytes=await reportBytes(report);
+    const loaded=await pdf.PDFDocument.load(bytes);
+    assert.deepEqual(loaded.getPages().map(p=>p.getSize()),[{width:612,height:792},{width:612,height:792}]);
+    const portraits=new Map(report.panels[2].portraits?.map(p=>[p.id,{data:one,width:300,height:375}]));
+    const fields=new Map(week===8?[[3,one]]:[]);
+    const deck=slides(await slideBytes(report,{logo:one,portraits,fields}));
+    assert.equal(deck.length,4);
+    assert.ok(deck.every(slide=>slide.images>=1));
+    if (report.panels[3].diagram) assert.equal(deck[3].images,2);
+    const body=deck.map(s=>s.text).join(" ");
+    const notes=deck.map(s=>s.notes).join(" ");
+    for (const str of [handout,body,notes]) {
+      assert.doesNotMatch(str,/PRIVATE_FIXTURE|NaN|undefined|Infinity|accessCode|sessionHash/);
+      if (week===4) assert.doesNotMatch(str,/\b(?:poll|rankings?|standings|Elo|Week [5-8])\b/i);
+    }
+    for (const str of [handout,body]) {
+      included(str,report.fan);
+      included(str,report.plan);
+    }
+    report.panels.forEach((panel,i)=>{
+      const slide=deck[i];
+      included(slide.text,panel.title);
+      for(const cue of panel.prep) {
+        included(slide.notes,cue.source);
+        included(slide.notes,cue.task);
+        included(slide.notes,cue.question);
+        assert.equal(handout.includes(cue.task)||body.includes(cue.task),false);
+      }
+      assert.equal(slide.tables,panel.tables?.length || 0);
+      for (const table of panel.tables||[]) for (const row of table.rows) for (const cell of row) {
+        included(handout,String(cell));
+        included(slide.text,String(cell));
+      }
+      const c=panel.chart;
+      const data=c?[c.series.map(s=>s.values.map(v=>v==null?null:v/(c.format==="percent1"?100:1)))]:[];
+      assert.deepEqual(slide.charts,data);
+    });
+  }
+});
+test("draft previews and extreme team names stay in bounds without publishing prep",async()=>{
+  for(const week of [4,8]) {
+    const {bank}=save(ready("football",week),week);
+    const draft=Data.compose(bank,{});
+    const text=checkPages(draft);
+    assert.match(text,/Draft/);
+    await assert.rejects(slideBytes(draft),/Choose evidence/);
+    const r=sample("softball",week,{branding:{homeCity:"W".repeat(48),nickname:"M".repeat(32)}});
+    checkPages(r);
+  }
+});
+test("shared charts handle gaps, negative values and near-certain chances",async()=>{
+  const report=sample("softball",8);
+  const chart={title:"Win chance",type:"bar",format:"percent1",categories:["A","B","C","D"],
+    series:[{name:"Win",values:[0,null,.003,99.99]}]};
+  report.panels[2].chart=chart;
+  const output=checkPages(report);
+  included(output,"<0.1%");
+  included(output,">99.9%");
+  assert.deepEqual(slides(await slideBytes(report))[2].charts,[[[0,null,.003/100,99.99/100]]]);
+  const scale=scaleFor({...chart,format:"integer",series:[{values:[-3,0,4]}]});
+  assert.ok(scale.ticks.includes(0)&&scale.lo<=-3&&scale.hi>=4);
+});

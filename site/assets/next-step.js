@@ -24,8 +24,19 @@ function playingTime({ season }) {
     : task("playing-time", "compare", "Compare a starter and a reserve to decide their playing time.");
 }
 
+function meetingTask(meeting, page) {
+  if (!meeting?.brief) return null;
+  const { bank, draft } = meeting.brief;
+  const start = page === "board-report" ? "Explore your first five games and prepare Board Meeting 1." :
+    "Compare the new results and revisit both coaching decisions for Board Meeting 2.";
+  if (!bank) return task(page, "brief-start", start);
+  const missing = bank.groups.find(g => !draft?.choices[g.key]);
+  return task(page, "brief-edit", missing ? "Choose evidence for " + missing.label + "." :
+    !draft?.choices.fan ? "Choose a fan question to investigate." : "Rehearse your answers, then review and confirm your report.");
+}
 function boardReport({ boardReports }) {
   const meeting = boardReports?.meeting1;
+  if (meeting?.brief) return meetingTask(meeting, "board-report");
   if (!meeting?.evidence) return null;
   const { draft, evidence } = meeting;
   const { ready } = selectedEvidence(evidence, draft?.selection || {});
@@ -96,6 +107,7 @@ const assignments = {
   week5: { feature: "coachesPoll", resolve: ballot },
   week6: { feature: "gameDay", resolve: gameDay },
   week7: { feature: "coach", resolve: coaching },
+  week8: { feature: "boardFollowUp", resolve: league => meetingTask(league.boardReports?.meeting2, "board-meeting-2") },
 };
 
 // Older projections predate the progression block. A redacted assignment

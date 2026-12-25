@@ -27,7 +27,8 @@ const office = [
     ["game-day", "Ranking Comparisons", "See which systems called the most winners.", "compare", "comparison"]
   ]],
   ["Management", [
-    ["board-report", "Board Reports", "Build and revisit your report for the board.", "report"]
+    ["board-report", "Board Reports", "Meeting 1 · First five games and roster decisions.", "report"],
+    ["board-meeting-2", "Board Reports · Meeting 2", "Team development, rankings and your coaching calls.", "report"]
   ]],
   ["Media", [
     ["press-row", "Press Row", "Catch up on stories from around the league.", "mic"]

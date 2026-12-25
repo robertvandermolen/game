@@ -3,7 +3,7 @@ import { renderLogo } from "./branding.js?v=20261220-leagues";
 import { layoutReport } from "./board-layout.js?v=20261225-analytics";
 
 const previews = new WeakMap();
-const cssFont = (size,bold) => (bold?"bold ":"")+size+"px Arial, sans-serif";
+const cssFont = (size,bold,italic) => (italic?"italic ":"")+(bold?"bold ":"")+size+(italic?"px 'Times New Roman', serif":"px Arial, sans-serif");
 function canvas(width,height,scale) {
   const node=document.createElement("canvas");
   node.width=Math.ceil(width*scale);
@@ -44,23 +44,24 @@ export function teamArt(team) {
   return artwork.image;
 }
 
-async function prepare(report) {
-  const [logo]=await Promise.all([teamArt(report.evidence.team),import("./vendor/pdf-lib.min.js")]);
+async function prepare(report, layout=layoutReport) {
+  const [logo]=await Promise.all([teamArt(report.team || report.evidence.team),import("./vendor/pdf-lib.min.js")]);
   const lib=globalThis.PDFLib;
   const doc=await lib.PDFDocument.create({updateMetadata:false});
   const fonts=[doc.embedStandardFont(lib.StandardFonts.Helvetica),doc.embedStandardFont(lib.StandardFonts.HelveticaBold)];
-  const widths=[new Map(),new Map()];
+  if (layout!==layoutReport) fonts.push(doc.embedStandardFont(lib.StandardFonts.TimesRomanItalic));
+  const widths=fonts.map(()=>new Map());
   const glyphs=new Set(fonts[0].getCharacterSet());
   const native=str=>Array.from(str).every(char=>glyphs.has(char.codePointAt(0)));
   const context=canvas(1,1,1);
-  function measure(str,size,bold) {
+  function measure(str,size,bold,italic) {
     if (!native(str)) {
-      context.font=cssFont(size,bold);
+      context.font=cssFont(size,bold,italic);
       return context.measureText(str).width;
     }
     // PDF standard fonts are drawn without pair kerning. Measure the same
     // advances here and fit the corresponding preview line to that width.
-    const i=Number(bold);
+    const i=italic?2:Number(!!bold);
     let width=0;
     for (const c of str) {
       if (!widths[i].has(c)) widths[i].set(c,fonts[i].widthOfTextAtSize(c,1));
@@ -68,13 +69,13 @@ async function prepare(report) {
     }
     return width*size;
   }
-  return {...layoutReport(report,measure),lib,doc,fonts,logo,native};
+  return {...layout(report,measure),lib,doc,fonts,logo,native};
 }
 
 function drawText(ctx,m) {
   ctx.save();
   ctx.fillStyle=m.color;
-  ctx.font=cssFont(m.size,m.bold);
+  ctx.font=cssFont(m.size,m.bold,m.italic);
   ctx.translate(m.x,m.y);
   ctx.scale(m.w/Math.max(.01,ctx.measureText(m.str).width),1);
   ctx.fillText(m.str,0,0);
@@ -109,15 +110,15 @@ function pageCanvas({width,height,pages,logo,title},page,scale) {
   return ctx.canvas;
 }
 
-export async function previewReport(container,report,page=1) {
-  const request=prepare(report);
+export async function previewReport(container,report,page=1,layoutReportFn) {
+  const request=prepare(report,layoutReportFn);
   previews.set(container,request);
   const layout=await request;
   if (previews.get(container)===request) container.replaceChildren(pageCanvas(layout,page,2));
 }
 
-export async function reportBytes(report) {
-  const {pages,width,height,lib,doc,fonts,logo,native,title}=await prepare(report);
+export async function reportBytes(report,layoutReportFn) {
+  const {pages,width,height,lib,doc,fonts,logo,native,title}=await prepare(report,layoutReportFn);
   doc.setTitle(title+" - "+(report.confirmed?"Confirmed":"Draft"));
   const image=await doc.embedPng(logo.toDataURL());
   const rgb=hex=>lib.rgb(...hex.slice(1).match(/../g).map(v=>parseInt(v,16)/255));
@@ -131,7 +132,12 @@ export async function reportBytes(report) {
         case "line":page.drawLine({start:{x,y},end:{x:m.x2,y:height-m.y2},thickness:m.width,color});break;
         case "dot":page.drawCircle({x,y,size:m.r,color:m.open?lib.rgb(1,1,1):color,borderColor:color,borderWidth:1.4});break;
         case "text":
-          if (native(m.str)) page.drawText(m.str,{x,y,size:m.size,font:fonts[Number(m.bold)],color});
+          if (native(m.str)) {
+            // Display headings use a condensed width, shared with the canvas.
+            if (m.squeeze) page.pushOperators(lib.pushGraphicsState(),lib.concatTransformationMatrix(m.squeeze,0,0,1,x,0));
+            page.drawText(m.str,{x:m.squeeze?0:x,y,size:m.size,font:fonts[m.italic?2:Number(m.bold)],color});
+            if (m.squeeze) page.pushOperators(lib.popGraphicsState());
+          }
           else {
             // Preserve non-WinAnsi team names in the browser's own script font.
             const w=m.w+8,h=m.size*2;
@@ -157,8 +163,9 @@ export async function downloadReport(report) {
   a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-export async function printReport(report) {
-  const layout=await prepare(report);
+export async function printReport(report,layoutReportFn,isCurrent=()=>true) {
+  const layout=await prepare(report,layoutReportFn);
+  if (!isCurrent()) return;
   const root=document.createElement("div");
   root.id="board-print";
   root.setAttribute("aria-hidden","true");

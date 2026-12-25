@@ -468,7 +468,7 @@ test('weekly controls migrate legacy access, remain independent, and preserve ev
   assert.equal(controls.weeks.week1, false); assert.equal(controls.weeks.week2, false);
   assert.equal(controls.features.teamStats, true);
   assert.equal(controls.weekCatalog.length, 16); assert.equal(controls.weekCatalog[2].implemented, true); assert.equal(controls.weekCatalog[3].implemented, true);
-  assert.equal(controls.weekCatalog[4].implemented, true); assert.equal(controls.weekCatalog[5].implemented, true); assert.equal(controls.weekCatalog[6].implemented, true); assert.equal(controls.weekCatalog[7].implemented, false);
+  assert.equal(controls.weekCatalog[4].implemented, true); assert.equal(controls.weekCatalog[5].implemented, true); assert.equal(controls.weekCatalog[6].implemented, true); assert.equal(controls.weekCatalog[7].implemented, true); assert.equal(controls.weekCatalog[8].implemented, false);
   assert.equal(controls.weeks.week5, false); assert.equal(controls.features.coachesPoll, false);
   assert.equal(controls.weeks.week4, false);
   assert.equal(controls.features.boardReports, false);
@@ -479,7 +479,7 @@ test('weekly controls migrate legacy access, remain independent, and preserve ev
   assert.equal(f.send('admin.controls.set', fields, id).replayed, true);
   assert.deepEqual(f.db.rows, before, 'Class locks must never rewrite student leagues');
   rejects('CONFLICT', () => f.send('admin.controls.set', { ...fields, enabled: false }));
-  rejects('VALIDATION', () => f.send('admin.controls.set', { week: 'week8', enabled: true, expectedFeatureVersion: changed.featureVersion }));
+  rejects('VALIDATION', () => f.send('admin.controls.set', { week: 'week9', enabled: true, expectedFeatureVersion: changed.featureVersion }));
   const opened = f.send('admin.controls.set', { week: 'week4', enabled: true, expectedFeatureVersion: changed.featureVersion });
   assert.equal(opened.weeks.week4, true); assert.equal(opened.weeks.week3, false); assert.equal(opened.features.boardReports, true);
   const locked = f.send('admin.controls.set', { week: 'week4', enabled: false, targets: f.targets(['league-001']) });

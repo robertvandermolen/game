@@ -18,7 +18,8 @@ var SportsStorage = (function () {
     week4: ['boardReports'],
     week5: ['coachesPoll'],
     week6: ['gameDay'],
-    week7: ['coach']
+    week7: ['coach'],
+    week8: ['boardFollowUp']
   };
   var WEEK_RULES = WEEK_KEYS.map(function (key) {
     return { key: key, implemented: !!WEEK_FEATURES[key], features: WEEK_FEATURES[key] || [] };
@@ -204,7 +205,7 @@ var SportsStorage = (function () {
   function defaultFeatures() {
     return { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true,
       recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false,
-      currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false };
+      currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false };
   }
 
   // Old permissions are interpreted without rewriting any league or code. Week 1
@@ -300,7 +301,8 @@ var SportsStorage = (function () {
       }
       // Project only bounded historical evidence, independently of earlier
       // weeks' interactive screens. Never attach stored reports directly.
-      if (flags.boardReports === true) league.boardReports = LeagueCore.boardRules().project(state.league, league, league.season);
+      if (flags.boardReports || flags.boardFollowUp)
+        league.boardReports = LeagueCore.boardRules().project(state.league, league, league.season, flags);
       if ((flags.coachesPoll || flags.gameDay) && state.league.poll) {
         // Each relock restores the last visible checkpoint on a copy.
         var visible = state.league.coach && !flags.coach ? LeagueCore.coachRules().throughWeek6(state.league) : state.league;
@@ -587,7 +589,7 @@ var SportsStorage = (function () {
       var isSeason = request.action === 'student.league.seasonAdvance';
       var isPlayingTime = request.action === 'student.league.playingTime';
       var recruitingClosed = current.league && current.league.complete === true && current.features.startingLineup === true;
-      var required = isCoach ? 'coach' : isDay ? 'gameDay' : isAdvance || isBallot ? 'coachesPoll' : isReport ? 'boardReports' : isLineup ? 'startingLineup' : isSeason ? 'currentSeason' : isPlayingTime ? 'playingTime' : 'recruiting';
+      var required = isCoach ? 'coach' : isDay ? 'gameDay' : isAdvance || isBallot ? 'coachesPoll' : isReport ? (request.meeting === 'meeting2' ? 'boardFollowUp' : 'boardReports') : isLineup ? 'startingLineup' : isSeason ? 'currentSeason' : isPlayingTime ? 'playingTime' : 'recruiting';
       if (request.action !== 'student.league.initialize' && (!current.features[required] || (required === 'recruiting' && recruitingClosed))) {
         fail('FEATURE_LOCKED', 'This activity is currently locked by your instructor.', false);
       }
@@ -621,7 +623,11 @@ var SportsStorage = (function () {
           if (isDay || isCoach) action = { type: isCoach ? 'coach' : 'gameDay', change: request.change };
           if (isAdvance) action = { type: 'pollAdvance', checkpoint: request.checkpoint };
           if (isBallot) action = { type: 'ballot', order: request.order, evidenceId: request.evidenceId, confirm: request.confirmed };
-          league = LeagueCore.apply(state.league, state.organization, action);
+          // Count only already assigned angles, under the same lock as this
+          // first save. No class or other account data enters a report.
+          var usage = isReport && request.selection.start === true ?
+            LeagueCore.boardRules().usage(rows, state.league.sportKey, request.meeting) : null;
+          league = LeagueCore.apply(state.league, state.organization, action, usage);
         } catch (error) {
           if (error && ['VALIDATION', 'ALREADY_SIGNED', 'ROSTER_FULL', 'NO_OPENING', 'INSUFFICIENT_FUNDS', 'NO_VALID_COMPLETION', 'INVALID_LINEUP', 'INSUFFICIENT_COVERAGE'].indexOf(error.leagueCode) !== -1) {
             fail(error.leagueCode, error.message, false);
@@ -636,7 +642,7 @@ var SportsStorage = (function () {
         updatedAt: timestamp(), version: state.version + 1,
         receipts: state.receipts.concat([{ requestId: request.requestId, fingerprint: fingerprint, version: state.version + 1 }]).slice(-MAX_RECEIPTS) });
       // The Sheets adapter validates segmented images before journaling.
-      if (JSON.stringify(next).length > (repository.maxStateLength || (league.poll ? 480000 : 49000)))
+      if (JSON.stringify(next).length > (repository.maxStateLength || (league.poll || league.boardReports && league.boardReports.briefing1 ? 480000 : 49000)))
         fail('CAPACITY', 'This season needs a storage update. Your saved progress is unchanged. Contact your instructor.', false);
       var response = { record: recordFor({ gameId: row.gameId, state: next }), replayed: false };
       if (dependencies.recordStudentActivity) dependencies.recordStudentActivity(row, request, rows, next);
@@ -776,7 +782,8 @@ var SportsStorage = (function () {
       if (request.action === 'student.league.lineup' && (!Array.isArray(request.decisions) || request.decisions.length > 3 || typeof request.confirmed !== 'boolean')) fail('VALIDATION', 'Supply up to three lineup decisions and a confirmation flag.', false);
       if (request.action === 'student.league.playingTime' && (!plainObject(request.decision) || typeof request.confirmed !== 'boolean')) fail('VALIDATION', 'Supply a playing-time decision and a confirmation flag.', false);
       if (request.action === 'student.league.playingTime') requireFields(request.decision, ['starterId', 'reserveId', 'statisticId', 'adjustment']);
-      if (request.action === 'student.league.boardReport' && (request.meeting !== 'meeting1' || !plainObject(request.selection) || typeof request.confirmed !== 'boolean')) fail('VALIDATION', 'Supply a supported board meeting, report selections and confirmation flag.', false);
+      if (request.action === 'student.league.boardReport' && (!plainObject(request.selection) || typeof request.confirmed !== 'boolean' ||
+          !(request.meeting === 'meeting1' || request.meeting === 'meeting2' && request.selection.version === 2))) fail('VALIDATION', 'Supply a supported board meeting, report selections and confirmation flag.', false);
       if (['student.league.gameDay', 'student.league.coach'].indexOf(request.action) >= 0 && !plainObject(request.change))
         fail('VALIDATION', 'Supply a Game Day action.', false);
       if (request.action === 'student.league.pollAdvance' && ['opening', 'nightOff'].indexOf(request.checkpoint) < 0)

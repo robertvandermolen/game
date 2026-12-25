@@ -22,6 +22,12 @@ and any focus target in `management.js`, and place it in an existing section
 in `navigation.js`. Both the section links and direct routes use the same
 access checks. The existing nine-sport fixtures cover reopening and relocking.
 
+**Week 8 — Board Meeting 2** opens after the coached final, saved Coaching
+Review and Week 8 unlock. Students show what changed since the opening five,
+investigate one poll or prediction story and revisit both calls they chose to
+defend and reconsider. The report separates what they knew at the time from
+the result. See [the follow-up report](docs/week8-architecture.md).
+
 **Week 7 — Do You Play It Safe?** opens after the second confirmed ballot
 and the Week 7 unlock. Students scout the next scheduled opponent, set a
 lineup and make three coaching calls during an overhead ASPN broadcast.
@@ -41,12 +47,17 @@ entire league and choose supporting evidence. The optional night off updates
 the ASPN Coaches Poll while the student's team sits out. See the
 [poll, schedule and storage architecture](docs/week5-architecture.md).
 
-**Week 4 — The Board Meeting** adds a two-page Board Meeting 1 report after
-recruiting, lineup confirmation and the playing-time decision. It starts
-locked. Students select evidence, save drafts and confirm a version they can
-reprint. Once all three sections are ready, students can download an editable
-PowerPoint with player cards. Preview, PDF, printing and slide generation run
-in the browser. No games advance. See [report architecture](docs/week4-architecture.md).
+**Week 4 — Board Meeting 1** opens after recruiting, lineup confirmation,
+the first confirmed playing-time decision and the Week 4 unlock. Students
+present their first five games, a signing, a starter comparison and their
+playing-time decision. See [the opening report](docs/week4-architecture.md).
+
+Both meetings start locked. In **Front Office**, **Start report** saves the
+available evidence and its order. Students choose what to show, address a
+fan concern and select a plan. **Prepare for Your Meeting** links directly
+to the selected evidence. Each meeting produces a two-page handout and four
+editable slides in the browser. Only a confirmed save completes the week.
+Revisions preserve the previous confirmation. Neither meeting advances play.
 
 **Week 3 — “Boom or Bust?”** Sequential instructor unlocks
 include five permanent opening-season games, league standings, procedural sports
@@ -112,7 +123,9 @@ constraints.
 | --- | --- |
 | `site/index.html`, `site/assets/app.js` | Login, onboarding, team home and recruiting screens |
 | `site/assets/season.js`, `season.css` | Current-season dashboard, news, box scores, performance comparisons and playing-time assignment |
-| `site/assets/board-*.js`, `board-*.css` | Board Report selections, shared page layout, PDF, duplex printing and editable PowerPoint downloads |
+| `backend/apps_script/Board*.gs` | Meeting evidence, story ordering, validation and versioned archives |
+| `site/assets/meeting.js`, `meeting-data.js` | Report choices, shared selection rules and private preparation |
+| `site/assets/board-*.js`, `board-*.css` | Shared page layout, PDF, duplex printing, editable PowerPoint downloads and original-format reports |
 | `site/assets/api.js` | Google API transport and response validation |
 | `site/admin/`, `site/assets/admin*` | Existing live instructor portal; authenticated administration and strictly read-only student preview |
 | `site/assets/progression.js` | Saved onboarding stages and transitions |

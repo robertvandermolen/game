@@ -11,7 +11,7 @@ import zipfile
 RID = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 
 
-def parts(archive):
+def parts(archive, brief=False):
     """Check internal links and all XML, including metadata and hidden sheets."""
     xml, links = {}, {}
     names = set(archive.namelist())
@@ -25,7 +25,7 @@ def parts(archive):
         if path == "[Content_Types].xml":
             for part in xml[path].findall("{*}Override"):
                 assert part.get("PartName").lstrip("/") in names, part.attrib
-        if path.startswith("ppt/notesSlides/notesSlide"):
+        if not brief and path.startswith("ppt/notesSlides/notesSlide"):
             # Keep the slide number, never generate a presentation script.
             assert all(not t.text or t.text.isdigit() for t in xml[path].findall(".//{*}t")), path
         if path.endswith(".rels"):
@@ -68,9 +68,9 @@ def chart_values(package, xml, links, path):
     return series
 
 
-def inspect(stream):
+def inspect(stream, brief=False):
     with zipfile.ZipFile(stream) as package:
-        xml, links = parts(package)
+        xml, links = parts(package, brief)
         main = "ppt/presentation.xml"
         size = xml[main].find("{*}sldSz")
         slides = []
@@ -94,8 +94,13 @@ def inspect(stream):
                 "charts": [chart_values(package, xml, links, links[path][ref.get(RID)])
                            for ref in slide.findall(".//{*}chart")],
             })
+            if brief:
+                note = next(v for v in links[path].values() if v.startswith("ppt/notesSlides/notesSlide"))
+                slides[-1]["notes"] = " ".join(node.text or "" for node in xml[note].findall(".//{*}t"))
+                assert len(xml[note].findall(".//{*}buChar")) >= 2
+                assert not re.search(r"https?://|accessCode|leagueId|requestId|sessionHash", slides[-1]["notes"])
         return slides
 
 
 if __name__ == "__main__":
-    print(json.dumps(inspect(io.BytesIO(sys.stdin.buffer.read())), allow_nan=False))
+    print(json.dumps(inspect(io.BytesIO(sys.stdin.buffer.read()), "--brief" in sys.argv), allow_nan=False))

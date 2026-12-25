@@ -681,7 +681,7 @@ var LeagueCore = (function () {
       var seasonRoster = generated.roster.concat(state.signedIds.map(function (id) { return generated.candidates.filter(function (p) { return p.id === id; })[0]; }));
       seasonRules().validate(state.season, { sportKey: state.sportKey, roster: seasonRoster, opponents: generated.opponents, lineup: state.week2 || null });
     }
-    if (state.boardReports !== undefined) boardRules().validate(state.boardReports);
+    if (state.boardReports !== undefined) boardRules().validate(state.boardReports, state.sportKey);
     if (state.poll !== undefined) {
       if (!state.season) fail('VALIDATION', 'The Coaches Poll needs a recorded opening season.');
       var world = { sportKey: state.sportKey, season: state.season, roster: seasonRoster,
@@ -743,7 +743,7 @@ var LeagueCore = (function () {
       config: { statsVersion: state.generatorVersion === 3 ? 2 : 1, currency: config.currency, currencyLabel: config.currencyLabel, rosterColumns: copy(config.rosterColumns), statColumns: copy(config.statColumns), positions: copy(config.positions) }
     };
   }
-  function apply(state, organization, action) {
+  function apply(state, organization, action, reportUsage) {
     state = validate(state, organization);
     if (object(action) && action.type === 'coach') {
       var done = completion(state);
@@ -781,8 +781,10 @@ var LeagueCore = (function () {
       var facts = completion(state);
       if (!facts.week1 || !facts.week2 || !facts.week3) fail('VALIDATION', 'Complete the first three weeks before preparing a board report.');
       if (Object.keys(action).some(function (key) { return ['type', 'meetingId', 'selection', 'confirm', 'recordedAt'].indexOf(key) === -1; })) fail('VALIDATION', 'Choose a supported report action.');
+      if (action.meetingId === 'meeting2' && (!facts.week4 || !facts.week5 || !facts.week6 || !facts.week7))
+        fail('VALIDATION', 'Finish the first seven weeks and save your Coaching Review first.');
       var reportNext = copy(state);
-      reportNext.boardReports = boardRules().save(state, project(state, organization), action);
+      reportNext.boardReports = boardRules().save(state, project(state, organization), action, reportUsage);
       return validate(reportNext, organization);
     }
     if (object(action) && ['seasonAdvance', 'playingTime'].indexOf(action.type) !== -1) {
@@ -791,7 +793,12 @@ var LeagueCore = (function () {
       if (!completion(state).week1 || !completion(state).week2) fail('VALIDATION', 'Complete recruiting and confirm your starting lineup first.');
       var seasonNext = copy(state), seasonLeague = project(state, organization);
       if (action.type === 'seasonAdvance') {
-        if (!state.season) seasonNext.season = seasonRules().start(seasonLeague, state.seed + '|season|1');
+        if (!state.season) {
+          seasonNext.season = seasonRules().start(seasonLeague, state.seed + '|season|1');
+          // Copy on first edit. While the existing Week 2 snapshot remains
+          // unchanged, avoid duplicating it in compact opening records.
+          seasonNext.season.boardLineupCurrent = true;
+        }
       } else {
         if (!state.season) fail('VALIDATION', 'The opening five games must be recorded first.');
         if (!object(action.decision)) fail('VALIDATION', 'Choose a valid playing-time decision.');
@@ -804,6 +811,12 @@ var LeagueCore = (function () {
       if (Object.keys(action).some(function (key) { return ['type', 'decisions', 'confirm', 'recordedAt'].indexOf(key) === -1; })) fail('VALIDATION', 'Choose a supported lineup action.');
       var rules = week2Rules(), updated = copy(state);
       updated.week2 = rules.save(project(state, organization), state.week2 || null, action);
+      // Avoid enlarging an existing season on an unchanged lineup save.
+      if (updated.season && updated.season.boardLineupCurrent &&
+          JSON.stringify(updated.week2.decisions) !== JSON.stringify(state.week2.decisions)) {
+        updated.season.boardLineup = copy(state.week2.decisions);
+        delete updated.season.boardLineupCurrent;
+      }
       return validate(updated, organization);
     }
     if (!object(action) || ['shortlist', 'sign', 'interview'].indexOf(action.type) === -1 || typeof action.playerId !== 'string' ||
@@ -847,10 +860,12 @@ var LeagueCore = (function () {
       week2: !!(state.week2 && state.week2.confirmed === true),
       // The first confirmed submission survives later plan revisions and drafts.
       week3: !!(state.season && state.season.decision && state.season.decision.confirmed === true),
-      week4: !!(state.boardReports && state.boardReports.meeting1 && state.boardReports.meeting1.confirmed),
+      week4: !!(state.boardReports && (state.boardReports.meeting1 && state.boardReports.meeting1.confirmed ||
+        state.boardReports.briefing1 && state.boardReports.briefing1.confirmed)),
       week5: !!state.poll && pollRules().complete(state.poll),
       week6: !!state.gameDay && dayRules().complete(state.gameDay, state.poll),
-      week7: !!state.coach && coachRules().complete(state.coach) };
+      week7: !!state.coach && coachRules().complete(state.coach),
+      week8: !!(state.boardReports && state.boardReports.meeting2 && state.boardReports.meeting2.confirmed) };
   }
 
   function pollRules() {

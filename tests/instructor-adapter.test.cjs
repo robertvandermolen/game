@@ -10,7 +10,8 @@ const hash = value => crypto.createHash('sha256').update(value, 'utf8').digest('
 const MASTER = 'Z'.repeat(43), CODES = ['A'.repeat(43), 'B'.repeat(43), 'C'.repeat(43)];
 const CLIENT = '123456789012-adapter_fixture.apps.googleusercontent.com';
 const SECRET = 'GOCSPX-adapter-test-only-secret';
-const MODULES = ['Week2.gs', 'News.gs', 'Season.gs', 'Board.gs', 'Poll.gs', '../../site/assets/rankings.js',
+const MODULES = ['Week2.gs', 'News.gs', 'Season.gs', '../../site/assets/meeting-data.js',
+  'BoardOpening.gs', 'BoardDevelopment.gs', 'Board.gs', 'Poll.gs', '../../site/assets/rankings.js',
   'GameDay.gs', 'CoachEngine.gs', 'Coach.gs', 'League.gs', 'WeekReset.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
 const SOURCES = MODULES.map(name => [name, fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8')]);
 
@@ -616,6 +617,109 @@ test('Week 4 uses the shared journal for report saves and never rewrites Games o
   assert.equal(f.admin(CODES[2], 'admin.accounts.detail', { gameId: 'league-003' }).error.code, 'AUTH_EXPIRED');
   assert.equal(gameWrites(), count);
   assert.deepEqual(f.games(), after);
+});
+
+for (const week of [4, 8]) test('Week ' + week + ' v2 report survives interrupted start and confirmation, backup and reset', () => {
+  const { ready, save, pick } = require('./fixtures/meetings.cjs');
+  const f = fixture(), token = f.login(), sheet = f.sheets.get('Games');
+  const old = sheet.cells[3], state = JSON.parse(old[3]), extras = old.slice(4);
+  const key = 'week' + week, meeting = week === 4 ? 'meeting1' : 'meeting2';
+  const archive = week === 4 ? 'briefing1' : 'meeting2';
+  const event = week === 4 ? 'board-report' : 'board-followup';
+  state.sport = state.organization.sport = week === 4 ? 'softball' : 'football';
+  const input = ready(state.sport, week, { branding: state.organization });
+  if (week === 8) {
+    // Keep a legacy confirmation and a redesigned Week 4 report alongside
+    // the full coached season during the second meeting's transactions.
+    const first = save(input, 4);
+    save(input, 4, pick(first.bank), true);
+  }
+  state.league = input.state;
+  const row = sheet.cells[3] = clone(f.context.gameCells_({
+    gameId: old[0], codeHash: old[1], enabled: old[2], state
+  }, extras, 6));
+  const readStored = () => clone(f.context.readGameState_(row));
+  const read = () => f.post('student.get', { accessCode: CODES[2] }).data.record;
+  const brief = record => record.league.boardReports[meeting].brief;
+  const req = (version, selection, confirmed = false) => f.request('student.league.boardReport', {
+    accessCode: CODES[2], expectedVersion: version, meeting, selection, confirmed
+  });
+  function control(enabled) {
+    const account = detail(f, token, old[0]).account;
+    const result = f.admin(token, 'admin.controls.set', { week:key, enabled, targets:[target(account)] });
+    assert.equal(result.ok, true, JSON.stringify(result.error));
+  }
+  function interrupt(request, duringRow) {
+    if (duringRow) f.failNextWrite('Games', 2, 1, 2 * row.length + 7);
+    else f.failNextWrite('_InstructorState', 1, 1, 1);
+    const failure = f.postRequest(request);
+    assert.equal(failure.error?.code, 'UNAVAILABLE', JSON.stringify(failure.error));
+    if (duringRow) assert.throws(readStored, /Incomplete game history/, 'partial row cannot pass its checksum');
+    const journal = f.jsonTab('_InstructorJournal');
+    assert.equal(journal.requestId, request.requestId);
+    assert.notEqual(journal.complete, true);
+    assert.ok(!JSON.stringify(journal).includes(CODES[2]));
+    const durable = clone(f.context.readGameState_(journal.image.values[2]));
+    assert.equal(durable.receipts.filter(r => r.requestId === request.requestId).length, 1);
+    const recovered = read();
+    assert.equal(f.jsonTab('_InstructorJournal').complete, true);
+    assert.deepEqual(readStored(), durable);
+    assert.equal(recovered.version, request.expectedVersion + 1);
+    assert.deepEqual(brief(recovered).bank, durable.league.boardReports[archive].bank);
+    const after = f.games(), replay = f.postRequest(request);
+    assert.equal(replay.data.replayed, true);
+    assert.deepEqual(replay.data.record, recovered);
+    assert.deepEqual(f.games(), after);
+    assertStudentProjection(recovered);
+    assert.deepEqual(row.slice(4,6), extras);
+    assert.ok(row.every(cell => String(cell).length < 49000));
+    assert.ok(JSON.parse(row[3]).count >= 2);
+    return recovered;
+  }
+  const before = f.games(), start = req(state.version, {version:2, start:true});
+  assert.equal(f.postRequest(start).error.code, 'FEATURE_LOCKED');
+  control(true);
+  assert.equal(brief(read()).bank, null);
+  assert.deepEqual(f.games(), before, 'opening the week or inspecting the report cannot assign a story');
+  const started = interrupt(start, false), { bank } = brief(started);
+  assert.deepEqual(Object.keys(started.league.boardReports), [meeting]);
+  assert.equal(started.progression.completedWeeks[key], false);
+  const choices = pick(bank);
+  const draft = f.postRequest(req(started.version, {version:2, choices}));
+  assert.equal(draft.ok, true, JSON.stringify(draft.error));
+  assert.deepEqual(brief(draft.data.record).draft.choices, choices);
+  const confirm = req(draft.data.record.version, {version:2, choices}, true);
+  const concurrent = req(confirm.expectedVersion, {version:2, choices:pick(bank,1)});
+  const confirmed = interrupt(confirm, true);
+  assert.equal(confirmed.progression.completedWeeks[key], true);
+  assert.deepEqual(brief(confirmed).bank, bank);
+  assert.deepEqual(brief(confirmed).confirmed.choices, choices);
+  assert.equal(brief(confirmed).draft, null);
+  assert.equal(f.postRequest(concurrent).error.code, 'CONFLICT');
+  const audit = f.jsonTab('_InstructorState').audit;
+  assert.equal(audit.filter(a => a.type === event + '-saved').length, 2, 'one start, one draft');
+  assert.equal(audit.filter(a => a.type === event + '-confirmed').length, 1);
+  const after = f.games(), done = readStored();
+  control(false);
+  const locked = detail(f, token, old[0]);
+  assert.equal(locked.account.loginCount, 0);
+  assert.equal(locked.record.league.boardReports, undefined);
+  assert.deepEqual(locked.progress.boardReports[meeting].brief, brief(confirmed));
+  assert.equal(read().league.boardReports, undefined);
+  assert.deepEqual(f.games(), after);
+  control(true);
+  const reset = f.admin(token, 'admin.accounts.resetWeek', { target:target(detail(f,token,old[0]).account),
+    week:key, confirmation:'RESET WEEK ' + week });
+  assert.equal(reset.ok, true, JSON.stringify(reset.error));
+  const snapshot = f.admin(token, 'admin.backups.download', {backupId:reset.data.backup.backupId}).data.snapshot;
+  assert.deepEqual(snapshot.rows[2].state, done);
+  assert.deepEqual(clone(f.context.readGameState_(snapshot.gamesImage.values[2])), done);
+  assert.deepEqual(readStored().league, state.league, 'earlier decisions, games and editions remain unchanged');
+  assert.deepEqual(readStored().retainedPrivate, state.retainedPrivate);
+  assert.ok(row.slice(6 + (JSON.parse(row[3]).count || 0)).every(cell => cell === ''));
+  assert.deepEqual(f.games().slice(0,3).map(r => r.slice(0,6)), before.slice(0,3).map(r => r.slice(0,6)));
+  assert.equal(f.postRequest(confirm).error.code, 'CONFLICT');
+  assert.equal(f.postRequest(start).error.code, 'CONFLICT');
 });
 
 test('segmented saves preserve unknown columns, reject damage and remain bounded even with Unicode at a split', () => {

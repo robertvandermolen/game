@@ -22,7 +22,7 @@ const all = [1, 2, 3, 4, 5, 6];
 function project(org, league, open = all) {
   const organization = { ...org, organizationId: "10000000-0000-4000-8000-000000000001", creationStatus: "created", createdAt: at };
   const row = { gameId: "league-001", state: { sport: org.sport, organization, league, version: 8, updatedAt: at, receipts: [] } };
-  const weeks = Object.fromEntries([...all, 7].map(n => ["week" + n, open.includes(n)]));
+  const weeks = Object.fromEntries([...all, 7, 8].map(n => ["week" + n, open.includes(n)]));
   const { features } = Storage.normalizeFeatures({ weeks });
   return validateRecord(structuredClone(Storage.publicRecord(row, features)));
 }
@@ -101,7 +101,10 @@ for (const sport of sports) test(sport + " resumes saved work across all six wee
   resume(project(org, plan), 3, "playing-time", '[data-save-playing-time="confirm"]');
   const report = { type: "boardReport", meetingId: "meeting1", selection: selection(evidence), confirm: true };
   const draft = apply(state, { ...report, confirm: false, selection: { ...report.selection, statisticId: null, playingTime: null } });
-  resume(project(org, draft), 4, "board-report", '[data-report-section="2"][aria-pressed="true"]');
+  const legacy = project(org, draft);
+  resume(legacy, 4, "board-report", "[data-bm-start]");
+  delete legacy.league.boardReports.meeting1.brief;
+  resume(legacy, 4, "board-report", '[data-report-section="2"][aria-pressed="true"]');
   const board = apply(draft, report);
   const nextTwo = project(org, board);
   resume(nextTwo, 5, "coaches-poll", "[data-poll-open]");
@@ -262,7 +265,7 @@ test("Week 6 rankings open at the authorized stage, followed by the new ballot, 
     assert.equal(find("[data-continue]"), null);
     assert.match(find(".assignment-status").textContent, /Week 6/i);
   });
-  browse(project(org, saved, [...all, 7]), ({ find, press }) => {
+  browse(project(org, saved, [...all, 7, 8]), ({ find, press }) => {
     assert.match(find("[data-simulation]").textContent, /Your team · 1 game.*Elsewhere in the league · 1 game/s);
     assert.ok(find('[data-coach-save="start"]'));
     press("[data-review-starters]");
@@ -326,4 +329,32 @@ test("an eligible student's direct entry, refresh and review are inert until a s
     assert.ok(find("[data-poll-open]"));
     assert.equal(find("[data-review-before-sim]"), null);
   }, "#/coaches-poll");
+});
+
+test("Week 8 direct routes follow the unlock, Continue resumes the draft and completed reports leave Team Home", () => {
+  const {ready,save,pick} = require("./fixtures/meetings.cjs");
+  const f = ready("softball",8);
+  const direct = "#/board-meeting-2";
+  const open = () => project(f.org,f.state,[8]);
+  browse(project(f.org,f.state),({find,location}) => {
+    assert.equal(location.hash,"#/home");
+    assert.equal(find("[data-bm-start]"),null);
+    assert.equal(find('[data-route="board-meeting-2"]'),null);
+  },direct);
+  resume(open(),8,"board-meeting-2","[data-bm-start]");
+  const {bank} = save(f,8);
+  const ids = pick(bank);
+  save(f,8,{team:ids.team});
+  resume(open(),8,"board-meeting-2",'[data-bm-step="1"][aria-pressed="true"]');
+  save(f,8,ids,true);
+  browse(open(),({find,navigate}) => {
+    assert.equal(find("[data-continue]"),null);
+    navigate("#/front-office");
+    assert.ok(find('.office-tile[data-route="board-meeting-2"]'));
+    assert.equal(find('.office-tile[data-route="board-report"]'),null);
+    navigate(direct);
+    assert.ok(find('[data-week-complete="8"]'));
+    assert.ok(find(".bm-prep"));
+    assert.ok(find("[data-bm-switch]"));
+  });
 });

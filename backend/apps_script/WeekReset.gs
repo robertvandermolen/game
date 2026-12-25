@@ -47,10 +47,11 @@ var WeekResetCore = (function () {
     week4: {
       label: 'Week 4 · The Board Meeting',
       description: 'Board Meeting 1 draft, confirmation and saved evidence.',
-      hasProgress: function (league) { return !!(league.boardReports && league.boardReports.meeting1); },
+      hasProgress: function (league) { return !!(league.boardReports && (league.boardReports.meeting1 || league.boardReports.briefing1)); },
       clear: function (league) {
         if (!league.boardReports) return;
         delete league.boardReports.meeting1;
+        delete league.boardReports.briefing1;
         if (!Object.keys(league.boardReports).length) delete league.boardReports;
       }
     },
@@ -80,6 +81,16 @@ var WeekResetCore = (function () {
         if (!league.coach) return;
         league.poll = leagueRules().coachRules().throughWeek6(league).poll;
         delete league.coach;
+      }
+    },
+    week8: {
+      label: 'Week 8 · Board Meeting 2',
+      description: 'Board Meeting 2 story order, drafts, confirmation and evidence. Preserve the coached final and Coaching Review.',
+      hasProgress: function (league) { return !!(league.boardReports && league.boardReports.meeting2); },
+      clear: function (league) {
+        if (!league.boardReports) return;
+        delete league.boardReports.meeting2;
+        if (!Object.keys(league.boardReports).length) delete league.boardReports;
       }
     }
   };

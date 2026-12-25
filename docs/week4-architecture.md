@@ -1,101 +1,78 @@
-# Week 4 — The Board Meeting
+# Week 4 — Board Meeting 1
 
-Board Meeting 1 uses the existing anonymous game, instructor dashboard and
-storage service. It adds no simulation, request on selection, external renderer,
-student identity, free response or grading data. The opening record covers
-the five games played before the coaching adjustment.
+**Front Office → Board Reports** opens the first five games report. Week 4
+starts locked. The `boardReports` feature requires its own unlock, a full
+roster, a confirmed Week 2 lineup and the first confirmed Week 3 playing-time
+decision. The server checks these conditions on reads and writes. Confirmation
+completes Week 4 and satisfies the [Week 5](week5-architecture.md) prerequisite.
 
-## Progress and evidence
+## Opening evidence
 
-SportsStorage registers boardReports for Week 4, locked by default. Both the
-projection and student.league.boardReport require that unlock plus the Week 1
-roster, Week 2 lineup confirmation and Week 3 playing-time confirmation.
-The authoritative Week 4 completion fact is the presence of a valid confirmed
-meeting1 archive. The existing earliest-assignment rule and catch-up notice
-apply. Completed students can revisit the report through navigation while open.
+[BoardOpening.gs](../backend/apps_script/BoardOpening.gs) uses only the team's
+first five played games. Byes contribute no observations. Page one pairs the
+team's performance with a game or statistical development. Page two covers a
+signing, one of the student's three lineup decisions and the original playing-time
+comparison. Students choose a fan concern tied to their evidence and a plan.
+League standings, rankings, polls and subsequent games stay out of this report.
 
-Board.gs builds a separate bounded historical projection. It can supply this
-assignment after a completed earlier week is relocked without restoring the
-earlier tools. It includes signed recruits and feasible same-position unsigned
-alternatives, personal lineup choices and comparisons, and only the selected
-starter and reserve from the coaching decision. An alternative's availability
-does not imply the student considered that player. Rates use Week2Core and
-opening observations use SeasonCore. The game distinguishes an observed zero,
-no appearance and an undefined rate. Pooled production rates and per-game
-averages have different denominators. Sample SD requires two observations.
+- A recruiting alternative must fit the same position and original budget with
+  the other signings held fixed. Availability says nothing about prior interest.
+- New seasons retain the opening Week 2 comparison across later edits. If an
+  older season lacks that history, the report labels the surviving saved
+  comparison and marks earlier revisions unavailable. The first confirmed
+  playing-time decision remains separate from the active plan.
+- [Week 2 rates](week2-architecture.md) and [Week 3 observations](week3-architecture.md)
+  distinguish observed zero, no appearance and an unavailable rate. Pooled
+  rates use raw totals and opportunities. Sample standard deviation needs at
+  least two observations. ERA uses pitching outs and a factor of 27 for
+  baseball or 21 for softball. OPS retains both on-base opportunities and
+  official at-bats. A game with no at-bats has no individual OPS.
 
-## Transactions and history
+## Shared meeting contract
 
-The browser sends a meeting key, allowlisted selection fields and a confirmation
-flag with the normal authentication, request ID and game revision. It cannot
-supply player data, calculations or snapshots. Normal script locking, durable
-receipts, transaction recovery and [bounded storage](week5-architecture.md#persistence) apply.
-Class controls and overrides journal metadata without rewriting game cells.
+[Board.gs](../backend/apps_script/Board.gs) handles `student.league.boardReport`
+for `meeting1` and [`meeting2`](week8-architecture.md). Both use the existing
+authenticated request ID and game revision. The API remains version 1 with
+save schema 3.
 
-A draft stores selections and source references. When an earlier choice changes,
-affected draft fields appear unselected until reviewed. A confirmation freezes
-the selected player identities, historical evidence, calculations, opportunities,
-game observations, record and branding in a versioned compact archive. Later
-edits preserve this edition until the student explicitly reconfirms. Instructor
-detail can inspect saved editions after relocking. View as Student follows the
-student projection. Neither view changes the game. WeekResetCore clears both
-editions for a Week 4 or earlier reset while preserving all prior weeks.
+1. **Start report** sends `selection: {version: 2, start: true}` with
+   `confirmed: false`. It saves a fixed set of eligible evidence, sources,
+   definitions, team branding and option order. Before this action the
+   meeting's `brief.bank` is null. Login, navigation and inspection never start it.
+2. Under the shared script lock, anonymous counts for the same sport and
+   meeting favor less frequently featured topics and first-listed story
+   angles. A league-specific seed breaks ties. The student can choose any
+   eligible option. No other account data, counts or seed reach the browser.
+3. **Save draft** and **Confirm and save** send `selection: {version: 2, choices}`
+   with `confirmed` false or true. [MeetingData](../site/assets/meeting-data.js)
+   validates option IDs and dependencies in both environments. Week 4 uses
+   `team`, `game`, `signing`, `lineup`, `usage`, `plan` and `fan`. Confirmation
+   requires all choices. A later draft leaves the confirmed edition intact.
+4. The server stores Week 4 under `league.boardReports.briefing1` and Week 8
+   under `league.boardReports.meeting2`. Each bank is capped at 150,000 UTF-16
+   units of serialized JSON. [Segmented storage](week5-architecture.md#persistence),
+   durable receipts and journal recovery protect starts, saves and retries.
 
-## Presentation and extension
+## History and presentation
 
-- board-data.js defines section membership, page count and selection resolution.
-- board-report.js manages the working selection and confirmed edition. Only
-  explicit saves use the backend. Report changes, preview and output are local.
-- board-layout.js produces fixed page instructions in PDF points. Both pages
-  are 612 × 792. A signing and one supporting evidence format share the front
-  with one historical starter comparison. The reverse holds one coaching
-  comparison. Each section has a bounded print area.
-- board-pdf.js shares those instructions between canvas preview, dedicated
-  print pages and a browser-only vector PDF. The MIT-licensed pdf-lib 1.17.1
-  distribution is bundled with its license in site/assets/vendor and loaded
-  on demand. The approved team artwork and nonstandard glyph runs are rendered
-  as local images. No PDF data enters a game record.
-- board-slides.js creates a four-slide PowerPoint once all three sections
-  have evidence. The selected draft or confirmation supplies the facts.
-  A matching roster ID and fictional name allow the game to reuse the
-  assigned portrait and jersey in every sport. The archived palette and
-  matching team's nickname supply the uniform colors and lettering.
-  An unsigned recruiting alternative appears in the text
-  comparison only. No recruiting history needs to be reopened.
-- board-slide-package.js groups pictures and text into editable player
-  cards and formats the embedded chart workbooks. The game loads the
-  bundled PptxGenJS and JSZip module on demand. The download runs in the
-  browser and never writes to the game. Editing a file has no effect on
-  the saved edition. The slide export leaves the oral defense to the student.
+**Open original-format report** retains access to older `meeting1` drafts
+and confirmed snapshots, including the two-fraction OPS supplement. A valid
+original confirmation still counts. A reset to Week 4 removes both formats
+and all later work. Relocking preserves progress. An open meeting can show
+focused evidence from a completed, relocked week without reopening that tool.
 
-For a later meeting, register a new definition, validator, archive version and
-reader, section renderers and page budget. Register its separate week gate,
-completion fact and cascading reset rules. Preserve previous meeting keys,
-readers and print layouts. Before storing more games or meetings, introduce
-bounded storage segments under the same journal. Never reclaim space by
-dropping earlier reports or rerunning completed games. Weeks 5–7 use bounded
-season segments. Weeks 8–16 remain closed.
+[Prepare for Your Meeting](../site/assets/meeting.js) links each investigation
+to the relevant game, player, decision or comparison. Preparation remains
+available after confirmation. Students provide their own oral interpretation.
+The game collects no written defense, grade or student identity.
 
-Pure fixture tests cover the domain, service gate, reset paths, UI and printable
-layout. The PowerPoint tests inspect slide XML, embedded workbooks and
-internal links using the Python standard library. Verification includes
-all nine sport variants, report regeneration,
-retries and interrupted transactions. Instructor procedures and release
-records stay in ignored private documentation.
+Both meetings share a two-page, team-branded US Letter layout for preview,
+PDF and long-edge duplex printing. Player photos stay off the handout. A
+complete draft or confirmation also exports four editable widescreen slides
+with chart data, selected visuals and presenter notes. The browser generates
+the files. Downloads never alter the archive or advance play.
 
-## Statistic samples and exports
-
-The report only offers comparisons for the same position with usable observations
-on both sides. Each edition preserves the exact selected numbers and formula.
-Single-fraction reports retain the original array layout. An OPS comparison adds
-a bounded version 2 supplement with the second fraction and, for game logs,
-the official at-bats alongside on-base opportunities. A reprint validates the
-two fractions before displaying them. The on-base fraction includes walks and
-hit batters even in a game without an official at-bat. A single-game OPS is
-undefined in that case. The pooled result uses both complete samples.
-
-The report layout and editable slides include a static interpretation of the
-selected statistic. They distinguish averages of observed games from overall
-pooled rates. See [MLB on OPS](https://www.mlb.com/glossary/standard-stats/on-base-plus-slugging),
-[MLB on isolated power](https://www.mlb.com/glossary/advanced-stats/isolated-power)
-and the [NBA statistics glossary](https://www.nba.com/stats/help/glossary).
+[Opening fixtures](../tests/board-opening.test.cjs) cover all nine sports,
+roles, missing observations and later edits. [Original-format tests](../tests/board.test.cjs)
+protect earlier reports. See [shared verification](week8-architecture.md#verification)
+for both meetings.

@@ -49,7 +49,12 @@ for (const sport of sports) test(sport + " resumes the next saved step through a
   const save = (type, action) => {
     league = League.apply(league, organization, { type, recordedAt: at, ...action });
   };
-  const read = (open = all) => project({ sport, organization, league }, open);
+  let useLegacy = false;
+  const read = (open = all) => {
+    const record = project({ sport, organization, league }, open);
+    if (useLegacy && record.league.boardReports?.meeting1) delete record.league.boardReports.meeting1.brief;
+    return record;
+  };
   function check(week, page, focus, open) {
     const record = read(open), before = JSON.stringify(record);
     const step = nextStep(record);
@@ -89,6 +94,8 @@ for (const sport of sports) test(sport + " resumes the next saved step through a
   save("playingTime", { decision, confirm: true });
   caughtUp(3);
 
+  check(4, "board-report", "brief-start", [4, 6]);
+  useLegacy = true;
   const meeting = check(4, "board-report", "report-0", [4, 6]).boardReports.meeting1;
   const full = selection(meeting.evidence, "comparison", "target");
   const report = (edits, confirm = false) => save("boardReport", { meetingId: "meeting1", selection: { ...full, ...edits }, confirm });
@@ -102,6 +109,7 @@ for (const sport of sports) test(sport + " resumes the next saved step through a
   assert.equal(nextStep(stale).task.focus, "report-1");
   report({}, true);
   report({ rateId: null });
+  useLegacy = false;
   caughtUp(4);
 
   check(5, "coaches-poll", "open-poll");
@@ -159,5 +167,5 @@ for (const sport of sports) test(sport + " resumes the next saved step through a
   caughtUp(6);
   assert.deepEqual(league.gameDay, archive);
   league = Reset.resetFrom(league, organization, "week4").league;
-  check(4, "board-report", "report-0");
+  check(4, "board-report", "brief-start");
 });
