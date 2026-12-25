@@ -22,8 +22,10 @@ var BoardCore = (function () {
   function person(player) { return { id: player.id, name: player.name, position: player.position }; }
   function calculation(result) {
     if (!result) return null;
-    return { numerator: result.numerator, denominator: result.denominator, value: result.value,
+    var row = { numerator: result.numerator, denominator: result.denominator, value: result.value,
       display: result.display, formula: result.formula };
+    if (result.components) row.components = copy(result.components);
+    return row;
   }
 
   // Only historical extracts needed by this assignment are public. Never
@@ -52,9 +54,26 @@ var BoardCore = (function () {
 
   function opportunity(rate) {
     // ERA and strikeouts per inning both count outs, with different scaling.
+    if (rate.id === 'ops') return 'OBP chances · AB';
+    if (rate.id === 'tsPct') return '2 × (FGA + .44 × FTA)';
+    if (rate.denominatorTerms[0].key === 'minutes') return 'Minutes';
+    if (rate.denominatorTerms[0].key === 'snaps') return 'Snaps';
     return rate.denominatorTerms[0].key === 'outs' ? 'Pitching outs' : rate.denominatorLabel;
   }
   function numerator(rate) {
+    var names = { tacklesWon90: 'Tackles won', clearances90: 'Clearances', assists90: 'Assists',
+      'fgm:fga': 'Field goals made', 'threePm:threePa': 'Threes made', 'ftm:fta': 'Free throws made',
+      'saves:shotsFaced': 'Saves', 'goals:shots': 'Goals', 'shotsOnTarget:shots': 'Shots on target',
+      'fgMade:fgAttempts': 'Field goals made', 'passCompletions:passAttempts': 'Completions',
+      onBase: 'Times on base', slugging: 'Total bases', ops: 'On base · bases', iso: 'Extra bases',
+      walkRate: 'Walks', strikeoutRate: 'Batting strikeouts', whip: 'Walks + hits', pitchingKRate: 'Strikeouts',
+      pitchingBBRate: 'Walks allowed', era: 'Earned runs', efgPct: 'FGM + ½ × 3PM', tsPct: 'Points',
+      fieldingPct: 'Putouts + assists', caughtStealingPct: 'Runners caught', stealPct: 'Steals',
+      astTo: 'Assists', tacklesWonPct: 'Tackles won', passPct: 'Passes completed', goals90: 'Goals',
+      goalsAllowed90: 'Goals allowed', interceptions90: 'Interceptions', keyPasses90: 'Key passes',
+      receptionErrorPct: 'Receive errors', catchPct: 'Catches', sacksAllowedPct: 'Sacks allowed',
+      tackles100: 'Tackles', sacks100: 'Sacks', yardsTarget: 'Receiving yards', inside20Pct: 'Inside 20', xpPct: 'Extra points' };
+    if (names[rate.id]) return names[rate.id];
     if (rate.id === 'battingAverage') return 'Hits';
     if (rate.id === 'hitting:attacks') return 'Kills minus errors';
     return rate.statistic;
@@ -118,8 +137,10 @@ var BoardCore = (function () {
       };
     }
     function extract(player, data) {
-      return analysisData(data.values, data.opportunities, player.logs.map(function (log) { return log.participated; }),
+      var out = analysisData(data.values, data.opportunities, player.logs.map(function (log) { return log.participated; }),
         calculation(data.rate));
+      if (data.atBats) out.atBats = data.atBats.slice();
+      return out;
     }
     var analyzeStarter = analysisFor(a), analyzeReserve = analysisFor(b);
     stats.forEach(function (stat) {
@@ -139,8 +160,11 @@ var BoardCore = (function () {
     return { starter: person(a), reserve: person(b), adjustment: decision.adjustment,
       originalStatisticId: decision.statisticId, statistics: comparisons };
   }
-  function firstEvidence(state, league) {
-    if (!league.complete || !state.week2 || !state.week2.confirmed || !state.season ||
+  function firstEvidence(state, league, view) {
+    // A confirmed edition is self-contained. Never rebuild editable evidence
+    // against a later incomplete roster or treat it as the recorded lineup.
+    if (!league.complete || league.roster.length !== league.totalSpots ||
+        !state.week2 || !state.week2.confirmed || !state.season ||
         !state.season.decision || !state.season.decision.confirmed) return null;
     var rates = week2().catalog(league.sportKey), stats = season().statistics(league.sportKey);
     var team = league.roster[0].team, record = { wins: 0, losses: 0 };
@@ -155,7 +179,8 @@ var BoardCore = (function () {
       sportKey: league.sportKey, sportLabel: league.sportLabel, seasonLabel: '2026 season', record: record,
       currency: league.config.currency, startingBudget: league.startingBudget,
       recruits: recruitingEvidence(league), lineups: lineupEvidence(league, rates, stats),
-      decision: decisionEvidence(league.sportKey, state.season.decision, rates, stats) };
+      decision: decisionEvidence(league.sportKey, state.season.currentPlan ?
+        (view || season().project(state.season, league, true)).activeDecision : state.season.decision, rates, stats) };
   }
 
   var FIRST_KEYS = ['recruitId', 'recruiting', 'alternativeId', 'slotId', 'rateId', 'statisticId', 'playingTime', 'target'];
@@ -257,29 +282,62 @@ var BoardCore = (function () {
       lineups: [Object.assign({}, lineup, { rates: [find(lineup.rates, selected.rateId)] })],
       decision: Object.assign({}, evidence.decision, { statistics: [find(evidence.decision.statistics, selected.statisticId)] })
     });
-    return archive(reduced, ARCHIVE_1, false);
+    // Preserve the v1 array layout for every single-fraction report. OPS
+    // adds one bounded, versioned supplement with its second fraction.
+    var packed = archive(reduced, ARCHIVE_1, false);
+    var rate = reduced.lineups[0].rates[0], stat = reduced.decision.statistics[0];
+    function second(row) { return [row.components[1].numerator, row.components[1].denominator]; }
+    if (rate.id === 'ops' || stat.id === 'rate:ops') {
+      packed.push([2, rate.id === 'ops' ? [second(rate.starter), second(rate.alternative)] : null,
+        stat.id === 'rate:ops' ? [stat.starter, stat.reserve].map(function (row) { return [second(row.rate), row.atBats]; }) : null]);
+    }
+    return packed;
   }
   function firstRestore(snapshot) {
-    var evidence = archive(snapshot, ARCHIVE_1, true), lineup = evidence.lineups[0], decision = evidence.decision;
+    var fieldsCount = Object.keys(ARCHIVE_1).length;
+    var extra = Array.isArray(snapshot) && snapshot.length === fieldsCount + 1 ? snapshot[fieldsCount] : undefined;
+    var evidence = archive(extra === undefined ? snapshot : snapshot.slice(0, fieldsCount), ARCHIVE_1, true), lineup = evidence.lineups[0], decision = evidence.decision;
     var rate = lineup.rates[0], stat = decision.statistics[0], record = evidence.record;
     if (record.wins + record.losses + (record.draws || 0) !== 5 ||
         lineup.starter.id === lineup.alternative.id || lineup.starter.position !== lineup.alternative.position ||
         decision.starter.id === decision.reserve.id || decision.starter.position !== decision.reserve.position ||
         ['more', 'same', 'less'].indexOf(decision.adjustment) < 0 || ['total', 'rate'].indexOf(stat.kind) < 0) fail();
-    function check(calc, multiplier) {
-      if (calc.denominator <= 0 || multiplier <= 0 || calc.value !== calc.numerator * multiplier / calc.denominator) fail();
+    var lineupOPS = rate.id === 'ops', seasonOPS = stat.id === 'rate:ops';
+    if (lineupOPS || seasonOPS) {
+      if (!Array.isArray(extra) || extra.length !== 3 || extra[0] !== 2) fail();
+      if (lineupOPS) archive(extra[1], [['number', 2, 2], 2, 2], true);
+      else if (extra[1] !== null) fail();
+      if (seasonOPS) archive(extra[2], [{ second: ['number', 2, 2], atBats: ['observation', 5, 5] }, 2, 2], true);
+      else if (extra[2] !== null) fail();
+    } else if (extra !== undefined) fail();
+    function check(calc, multiplier, second) {
+      if (calc.denominator <= 0 || multiplier <= 0) fail();
+      var expected = calc.numerator * multiplier / calc.denominator;
+      if (second) {
+        if (second[0] < 0 || second[1] <= 0) fail();
+        expected += second[0] / second[1];
+        calc.components = [{ numerator: calc.numerator, denominator: calc.denominator }, { numerator: second[0], denominator: second[1] }];
+      }
+      if (calc.value !== expected) fail();
     }
-    check(rate.starter, rate.multiplier);
-    check(rate.alternative, rate.multiplier);
-    ['starter', 'reserve'].forEach(function (side) {
+    check(rate.starter, rate.multiplier, lineupOPS && extra[1][0]);
+    check(rate.alternative, rate.multiplier, lineupOPS && extra[1][1]);
+    ['starter', 'reserve'].forEach(function (side, sideIndex) {
       var data = stat[side];
       if (!!data.rate !== (stat.kind === 'rate')) fail();
-      if (data.rate) check(data.rate, stat.multiplier);
+      if (data.rate) check(data.rate, stat.multiplier, seasonOPS && extra[2][sideIndex][0]);
       data.values.forEach(function (value, i) {
         if (!data.participated[i] && (value !== null || data.opportunities[i] !== null) ||
             value !== null && data.rate && !(data.opportunities[i] > 0)) fail();
       });
       stat[side] = analysisData(data.values, data.opportunities, data.participated, data.rate);
+      if (seasonOPS) {
+        var atBats = extra[2][sideIndex][1];
+        atBats.forEach(function (n, i) {
+          if (n != null && (!Number.isInteger(n) || n < 0 || !data.participated[i]) || data.values[i] != null && !(n > 0)) fail();
+        });
+        stat[side].atBats = atBats;
+      }
       if (!stat[side].n) fail();
     });
     return evidence;
@@ -337,10 +395,10 @@ var BoardCore = (function () {
       }
     });
   }
-  function project(state, league) {
+  function project(state, league, seasonView) {
     var result = {};
     Object.keys(DEFINITIONS).forEach(function (id) {
-      var definition = DEFINITIONS[id], evidence = definition.evidence(state, league);
+      var definition = DEFINITIONS[id], evidence = definition.evidence(state, league, seasonView);
       var stored = state.boardReports && state.boardReports[id], view = { evidence: evidence, draft: null, confirmed: null };
       if (stored && stored.draft) {
         var draft = stored.draft, selection = definition.selection(draft.selection, false);

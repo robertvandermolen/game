@@ -34,6 +34,7 @@ function checkEvidence(poll, id) {
     const view = { tab: "ballot", order, evidenceId: e.id };
     const html = renderPoll({ poll }, view);
     const card = html.match(/<section class="cp-evidence">.*?<\/section>/s)[0];
+    assert.match(card, /data-stat-term data-stat-help data-stat-info/);
     assert.ok(card.includes(e.detail));
     assert.ok(renderPoll({ poll }, { ...view, review: true }).includes(card));
     assert.doesNotMatch(card, /undefined|NaN|Infinity|÷ 0 /);
@@ -100,6 +101,10 @@ for (const sport of sports) test(sport + " standings, comparisons, editing, hist
   assert.match(opening, /Games 6 &amp; 7/);
   assert.match(opening, /data-poll-stat="qow"/);
   assert.match(opening, /data-poll-stat="sos"/);
+  for (const label of ["Team record", "Strength of schedule", "Quality of wins", "Winning percentage"]) {
+    assert.ok(opening.includes('data-stat-name="' + label + '"'));
+  }
+  assert.match(opening, /<th scope="col"><button type="button" class="stat-term"/);
   assert.doesNotMatch(opening, /data-poll-night|undefined/);
   for (const id of poll.teams.map(t => t.id)) {
     checkEvidence(poll, id);
@@ -176,9 +181,30 @@ for (const sport of sports) test(sport + " standings, comparisons, editing, hist
   assert.match(home, /ASPN Coaches Poll/);
   assert.match(renderPressRow(extended), /See Coaches Poll/);
   assert.match(renderSeasonResults(extended, night.games[0].id), /GAME RESULT/);
-  assert.match(renderPlayerSeason(extended, season.players[0].id), /After the opening five/);
+  const playerSeason = renderPlayerSeason(extended, season.players[0].id);
+  assert.match(playerSeason, /Through round 10/);
+  assert.match(playerSeason, /Opening five · Week 3 analysis/);
+  for (const game of night.games.filter(g => [g.homeId, g.awayId].includes("student"))) {
+    assert.ok(playerSeason.includes('data-season-game="' + game.id + '"'));
+  }
   const { games, media, ...restricted } = night;
   assert.doesNotMatch(renderPoll({ poll: restricted }, { tab: "compare" }), /data-season-game/);
+});
+
+test("Week 5 impact preserves diamond formatting, scale, missing observations and actual zero", () => {
+  const f = fixture("baseball"), league = { ...f.league, season: f.state.season };
+  const poll = Poll.project(league, Poll.advance(league, null, "opening"));
+  const impact = poll.impact;
+  const logs = impact.players[0].logs;
+  for (const [key, format, value, expected] of [
+    ...["battingAverage", "onBase", "slugging", "ops", "iso", "fieldingPct"].map(key => [key, "decimal3", .325, ".325"]),
+    ["ops", "decimal3", 1.1, "1.100"], ["era", "decimal2", 3, "3.00"], ["walkPct", "percent1", 7.6, "7.6%"],
+    ["battingAverage", "decimal3", 0, ".000"], ["battingAverage", "decimal3", null, "—"]
+  ]) {
+    Object.assign(impact, { statisticId: "rate:" + key, statisticFormat: format, statisticLabel: key });
+    Object.assign(logs[0], { participated: true, value });
+    assert.ok(renderPoll({ poll }).includes("<td>" + expected + "</td>"));
+  }
 });
 
 test("a carried ballot keeps its original opponent pool and never shows the later breakdown", () => {

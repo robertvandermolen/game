@@ -1,5 +1,64 @@
+import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
+
 // Student-facing stat definitions. Calculations still come from the backend.
 const COMMON = Object.freeze({
+  keyPasses: ["Key passes", "Final passes leading to a shot that did not score. Use with assists to assess chance creation."],
+  clearances: ["Clearances", "Defensive actions that move the ball away from danger. Frequent clearances can also reflect pressure."],
+  tacklesWon: ["Tackles won", "Tackles after which the defending team regained possession or put the ball safely out."],
+  receptionErrors: ["Serve-receive errors", "Serves the passer could not handle, resulting in an ace for the opposition."],
+  soloBlocks: ["Solo blocks", "Points won by a single blocker stopping the attack at the net."],
+  blockAssists: ["Block assists", "Credit for a player participating in a successful block with teammates."],
+  targets: ["Receiving targets", "Passes intended for this receiver, whether caught or incomplete."],
+  passBlockSnaps: ["Pass-blocking snaps", "Plays on which the lineman was protecting the passer."],
+  inside20: ["Punts inside the 20", "Punts that left the opponent starting inside its own 20-yard line."],
+  battingStrikeouts: ["Batting strikeouts", "Plate appearances that ended in a strikeout for the batter."],
+  caughtStealing: ["Caught stealing", "Times the runner was put out while trying to steal a base."],
+  runnersCaught: ["Runners caught stealing", "Opponents thrown out attempting to steal against this catcher."],
+  stealsAllowed: ["Stolen bases allowed", "Successful steals by opponents against this catcher."],
+  errors: ["Fielding errors", "Misplays charged to the fielder on chances that could have been handled with ordinary effort."],
+  putouts: ["Putouts", "Outs completed directly by this fielder, including catches, tags and force plays."],
+  fieldingAssists: ["Fielding assists", "Contributions such as throws or deflections that helped another fielder record an out."],
+  battersFaced: ["Batters faced", "Opposing hitters who completed a plate appearance against this pitcher."],
+  wins: ["Wins", "Games won. Read the count alongside games played."],
+  losses: ["Losses", "Games lost. Read the count alongside games played."],
+  draws: ["Draws", "Matches that finished level. A draw earns one standings point and counts as half a win for winning percentage."],
+  record: ["Team record", "Wins, losses and, in soccer, draws, in that order."],
+  standingPoints: ["Standings points", "Three points for a soccer win and one for a draw. More points improve league position."],
+  for: ["Scoring for", "Total scored by the team. Compare with scoring against across the same games."],
+  against: ["Scoring against", "Total scored by opponents. Lower is generally better for a similar schedule."],
+  winPct: ["Winning percentage", "Wins plus half the draws, divided by games played and multiplied by 100. Higher means a larger share of possible wins."],
+  sos: ["Strength of schedule", "Pool opponents’ wins and half-draws and divide by their pooled games, counting once per meeting and excluding all results against this team. A higher percentage indicates a tougher schedule."],
+  qow: ["Quality of wins", "Use the same pooled winning percentage as strength of schedule, counting opponents once per victory over them. A higher percentage means stronger defeated opponents. Unavailable without qualifying games."],
+  margin: ["Capped margin of victory", "Subtract the opponent’s score from yours in each game and limit both wins and losses to the chosen cap. Average those differences. Higher indicates a stronger scoring margin."],
+  cap: ["Margin cap", "Largest absolute score difference counted per game. A smaller cap reduces the influence of blowouts."],
+  elo: ["Elo rating", "Teams start at 1,500. Add 20 times the difference between result and expectation. A win counts as 1 and a draw as ½. Higher ratings imply stronger past results adjusted for opposition."],
+  expectation: ["Elo expectation", "1 ÷ (1 + 10 raised to the rating gap divided by 400). The gap is opponent minus team rating. A draw counts half."],
+  poll: ["Coaches Poll rank", "The position based on points awarded by all submitted ballots. A smaller rank number is a higher place."],
+  pollPoints: ["Coaches Poll points", "Each coach gives five points to the team ranked first, then four, three, two and one. Add the points from every ballot. Higher totals rank first."],
+  firstPlaceVotes: ["First-place votes", "Number of ballots putting this team first. More first-place votes break a tie in poll points."],
+  ballotRank: ["My ballot rank", "The team’s position on your submitted ballot. No. 1 is your first choice."],
+  rankChange: ["Change in rank", "Previous place minus current place. A positive change means a move up. A dash means there is no earlier rank to compare."],
+  previousElo: ["Previous Elo rating", "The team’s rating before this round. A bye leaves it unchanged."],
+  eloChange: ["Change in Elo rating", "20 × (result − pregame Elo expectation). Positive values mean the team exceeded expectations. A win over a stronger opponent earns more points."],
+  drawChance: ["Draw probability", "Prior league draws plus one, divided by prior matches plus five. The estimate is limited to twice the smaller Elo expectation so neither win chance falls below zero."],
+  custom: ["Your team ranking system", "Teams are ranked by your weighted score, highest first. Equal scores share a place."],
+  factorWeight: ["Factor weight", "The factor’s weight divided by the sum of all weights is its share of the ranking score. A weight of zero leaves it out."],
+  rawFactor: ["Raw value", "This team’s figure before scaling or weighting. A dash means it is unavailable."],
+  scaledFactor: ["Scaled value", "100 × (team value − league minimum) / (league maximum − league minimum). A missing value or a tie across the league gets 50."],
+  factorPoints: ["Weighted points", "Scaled value × factor weight / total weight. More points raise this team’s score."],
+  weightedScore: ["Weighted team score", "The sum of the weighted points across the four factors, out of 100. Higher scores rank first."],
+  accuracy: ["Prediction accuracy", "Correct picks divided by scored picks, shown as a percentage. Games without a winner or a pick are excluded. Higher means more correct picks for the same sample."],
+  upset: ["Upset", "A win by the lower-ranked team according to the selected system’s pregame rankings."],
+  unranked: ["Not ranked", "A team with no rank for this system. The system skips games involving that team."],
+  chance: ["Win probability", "Estimated chance of a win given the game information available at this point. A change from 50% to 55% is five percentage points. The estimate does not guarantee the outcome."],
+  forecast: ["Conditional win probability", "Estimated win probability after this choice, weighted by the chances of its possible outcomes. Compare with the recorded outcome separately."],
+  observations: ["Observations", "Games with a recorded value. Zeros count. A missed game or an undefined rate contributes no observation."],
+  average: ["Average", "Add the available game values and divide by the number observed. Each game has equal weight. A pooled rate weights opportunities instead."],
+  highest: ["Highest", "Largest observed game value in this sample."],
+  lowest: ["Lowest", "Smallest observed game value in this sample."],
+  range: ["Range", "Highest minus lowest observation. Larger ranges mean the extremes were further apart."],
+  sampleSD: ["Sample standard deviation", "Take the square root of the sum of squared distances from the average divided by n − 1. Smaller means less spread. Requires two observations. For percentages, spread is in percentage points."],
+  total: ["Total", "Sum of recorded counts across the selected games. Compare the number of opportunities as well."],
   snaps: ["Snaps played", "Plays in which the player participated. Offensive, defensive and specialist roles have different opportunities."],
   plateAppearances: ["Plate appearances", "Completed batting turns, including at-bats, walks, hit-by-pitches and sacrifice flies."],
   runs: ["Runs scored", "Times a player reached home plate and scored a run."],
@@ -69,6 +128,7 @@ const COMMON = Object.freeze({
   sacFlies: ["Sacrifice flies", "Fly balls credited with allowing a runner to score after the catch."],
   ip: ["Innings pitched", "Pitching workload in innings. A .1 ending means one out and .2 means two outs, not decimal tenths."],
   outs: ["Pitching outs", "Outs recorded by the pitcher; three outs make one complete inning."],
+  unearnedRuns: ["Unearned runs", "Runs charged while pitching that would not have scored without defensive misplays. They are excluded from earned run average."],
   earnedRuns: ["Earned runs allowed", "Runs charged to the pitcher that would have scored without fielding errors or passed balls."],
   strikeouts: ["Pitching strikeouts", "Strikeouts credited to the pitcher against opposing batters."],
   ppg: ["Points per game", "Points scored divided by games played."],
@@ -89,13 +149,33 @@ const COMMON = Object.freeze({
 function family(sportKey) { return String(sportKey || "").replace(/^(mens|womens)-/, ""); }
 function definition(key, sportKey) {
   const sport = family(sportKey);
+  if (key === "standingRank") return ["League standing", "Ranked by " + (sport === "soccer" ? "standings points" : "winning percentage") + ", then scoring difference, then team ID. No. 1 is the highest place."];
+  if (key === "recent") return ["Recent results", "The team’s last three results. W means win, L means loss" + (sport === "soccer" ? " and D means draw." : ".")];
+  if (key === "headToHead") return ["Head-to-head result", "The final score when these teams played each other. W means win, L means loss" + (sport === "soccer" ? " and D means draw." : ".")];
+  if (key === "eloWin") return ["Pregame win probability", sport === "soccer" ? "Elo expectation minus half the estimated draw probability, shown as a percentage." : "Use the gap in pregame Elo ratings. The chance of a win is 1 / (1 + 10 raised to the opponent’s rating minus the team’s rating, divided by 400)."];
+  if (sport !== "soccer") {
+    if (key === "record") return ["Team record", "Wins followed by losses. Compare games played as well as wins."];
+    if (key === "winPct") return ["Winning percentage", "Wins divided by games played, multiplied by 100. A higher percentage means a larger share of games won."];
+    if (key === "sos") return ["Strength of schedule", "Exclude every result against this team. Pool opponents’ remaining wins and games once per meeting. Divide pooled wins by pooled games. A higher percentage indicates a tougher schedule."];
+    if (key === "elo") return ["Elo rating", "Teams start at 1,500. Add 20 times the difference between result and expectation. A win counts as 1 and a loss as 0. Higher ratings imply stronger past results adjusted for opposition."];
+  }
+  if (sport === "soccer") {
+    const field = {
+      passAttempts: ["Pass attempts", "Attempts to send the ball to a teammate."],
+      passCompletions: ["Passes completed", "Passes reaching a teammate. Compare with attempts to understand ball retention."],
+      interceptions: ["Interceptions", "Opponent passes cut out by anticipating the path of the ball."],
+      tackles: ["Tackles", "Challenges that take the ball from an opponent. Compare tackles won to see how often the team kept or cleared the ball."],
+    };
+    if (Object.hasOwn(field, key)) return field[key];
+  }
+  if (key === "receptions" && sport === "volleyball") return ["Serve receptions", "Opponent serves this player received, including reception errors."];
   if (key === "gp" && ["soccer", "volleyball"].includes(sport)) return ["Games played", "Number of matches in which the player appeared last season."];
   if (key === "assists" && sport === "soccer") return ["Assists", "Final passes credited with directly setting up a teammate’s goal."];
   if (key === "assists" && sport === "volleyball") return ["Assists", "Passes or sets that directly lead to a teammate’s kill."];
   if (key === "blocks" && sport === "volleyball") return ["Blocks", "Recorded blocks that stop an opponent’s attack at the net."];
   if (key === "steals" && ["baseball", "softball"].includes(sport)) return ["Stolen bases", "Bases advanced by stealing before the defense can record an out."];
   if (key === "era") return ["Earned run average", "Earned runs allowed per " + (sport === "softball" ? "seven" : "nine") + " innings pitched."];
-  return COMMON[key] || null;
+  return Object.hasOwn(COMMON, key) ? COMMON[key] : null;
 }
 function fullName(key, sportKey) { return definition(key, sportKey)?.[0] || key; }
 function termsText(terms, sportKey) {
@@ -119,6 +199,60 @@ function rateTerms(rate) {
   return [rate.numeratorTerms || normalize(pair[0] || []), rate.denominatorTerms || normalize(pair[1] || [])];
 }
 
+const interpretations = {
+  battingAverage: "How often a batter gets a hit in an official at-bat.",
+  onBase: "How often a batter reaches on a hit, walk or hit by pitch.",
+  slugging: "Bases earned from hits per at-bat, giving extra weight to power.",
+  ops: "Combines reaching base with hitting for power.",
+  iso: "Extra bases per at-bat. Subtract batting average from slugging.",
+  walkRate: "Share of batting turns that result in a walk.",
+  strikeoutRate: "Share of batting turns ending on strikes.",
+  whip: "Baserunners allowed by walks and hits for each inning pitched.",
+  era: "Earned runs allowed over a regulation game of pitching.",
+  pitchingKRate: "Share of opposing batters struck out.",
+  pitchingBBRate: "Share of opposing batters issued a walk.",
+  fieldingPct: "Share of fielding chances handled without a charged error. It does not measure range.",
+  caughtStealingPct: "How often the catcher throws out an attempted steal.",
+  stealPct: "How often a steal attempt succeeds.",
+  astTo: "Scoring chances converted by teammates per lost possession.",
+  efgPct: "Shooting efficiency with extra credit for a made three.",
+  tsPct: "Scoring efficiency including free throws. The 0.44 free-throw weight estimates shooting possessions.",
+  "saves:shotsFaced": "Share of on-target shots stopped by the goalkeeper.",
+  "goals:shots": "Share of shots that produce a goal.",
+  "shotsOnTarget:shots": "Share of attempts forcing a save or a goal.",
+  passPct: "Share of passes reaching teammates.",
+  tacklesWonPct: "Share of tackles that recover possession or put the ball safely out.",
+  "hitting:attacks": "Net kills per attack. More errors than kills produces a negative value.",
+  receptionErrorPct: "Share of serves received that cost a point.",
+  sacksAllowedPct: "Sacks charged to this lineman for every 100 pass-blocking plays.",
+  catchPct: "Share of intended passes caught.",
+  yardsTarget: "Receiving production including incomplete passes.",
+  inside20Pct: "Share of punts pinning opponents inside their 20.",
+};
+const lower = new Set(["losses","turnovers","goalsAllowed","attackErrors","serviceErrors","receptionErrors","interceptionsThrown","sacksAllowed","earnedRuns","hitsAllowed","walksAllowed","battingStrikeouts","caughtStealing","stealsAllowed","errors","pointsAllowed","era"]);
+const positive = new Set(["wins","points","goals","assists","rebounds","steals","blocks","saves","kills","digs","aces","hits","hr","runs","rbi","strikeouts","runnersCaught","passTd","rushTd","receivingTd","sacks","tacklesWon","cleanSheets","interceptions"]);
+const preference = down => down ? "Lower is generally better." : "Higher is generally better.";
+const rateName = rate => rate.label?.split(" · ").at(-1) || rate.statistic;
+export function metricLegend(rate) {
+  if (!rate) return "";
+  const id = rate.id.replace(/^rate:/, "");
+  const meanings = {
+    ops: "OPS = on-base percentage + slugging percentage. Samples are on-base chances and at-bats.",
+    onBase: "OBP = (hits + walks + hit by pitch) / (at-bats + walks + hit by pitch + sacrifice flies).",
+    battingAverage: "AVG = hits / at-bats.",
+    slugging: "SLG = total bases from hits / at-bats.",
+    iso: "ISO = slugging percentage minus batting average.",
+    tsPct: "TS% = points / [2 × (field-goal attempts + 0.44 × free throws attempted)] × 100.",
+    efgPct: "eFG% = (field goals made + 0.5 × threes made) / field-goal attempts × 100.",
+    fieldingPct: "Fielding percentage = (putouts + assists) / (putouts + assists + errors).",
+    whip: "WHIP = (walks allowed + hits allowed) × 3 / pitching outs.",
+    "hitting:attacks": "Hitting percentage = (kills minus attack errors) / attacks.",
+  };
+  const formula = meanings[id] || (rate.kind === "total" ? rate.label + " per observed game." :
+    rate.numeratorLabel + " / " + rate.opportunityLabel + (rate.multiplier === 1 ? "" : " × " + rate.multiplier) + ".");
+  return formula + " " + preference(rate.lowerIsBetter);
+}
+
 export function statHelp(column, sportKey, rates = []) {
   if (!column || typeof column.key !== "string") return null;
   const prefix = /^(total|rate):/.exec(column.key);
@@ -129,18 +263,26 @@ export function statHelp(column, sportKey, rates = []) {
     const [numeratorTerms, denominatorTerms] = rateTerms(rate);
     const numerator = termsText(numeratorTerms, sportKey), denominator = termsText(denominatorTerms, sportKey);
     const total = column.mode === "totals" || !column.mode && prefix?.[1] === "total";
+    if (rateId === "ops") return total ?
+      { name: "On base · total bases", description: "Last-season total: hits, walks and hit by pitch, then total bases from hits. The samples are on-base opportunities and at-bats respectively. Sort by times on base." } :
+      { name: "On-base plus slugging", description: "Combines reaching base with power. (H + BB + HBP) / (AB + BB + HBP + SF) + total bases / AB. Higher is generally better. Both denominators must be positive." };
     if (total) {
-      const name = rate.id === "battingAverage" ? "Hits total" : rate.id === "hitting:attacks" ? "Net kills total" : rate.id === "slugging" ? "Total bases" : rate.statistic + " total";
+      const name = rate.id === "battingAverage" ? "Hits total" : rate.id === "hitting:attacks" ? "Net kills total" : rate.id === "slugging" ? "Total bases" : rateId === "onBase" ? "Times on base" : rateId === "whip" ? "Walks + hits" :
+        rateId === "iso" ? "Extra bases" : rateId === "fieldingPct" ? "Putouts + assists" :
+        rateId === "efgPct" ? "Adjusted makes" : rateId.startsWith("points:") ? "Points total" :
+        fullName(numeratorTerms[0]?.key, sportKey) + " total";
       return { name, description: "Last-season total: " + numerator + ". The figure below shows the recorded " + denominator + "." };
     }
     const multiplier = rate.multiplier === undefined ? 1 : rate.multiplier;
     const scale = multiplier === 1 ? "" : ", multiplied by " + multiplier + (rate.format === "percent1" ? " to show a percentage" : rateId === "strikeouts:innings" ? " (three outs per inning)" : rateId === "era" ? " (" + (family(sportKey) === "softball" ? "seven" : "nine") + " innings)" : "");
     const metricNames = { era: "Earned run average", battingAverage: "Batting average", onBase: "On-base percentage", slugging: "Slugging percentage", "hitting:attacks": "Hitting efficiency" };
-    return { name: metricNames[rateId] || rate.statistic + " per " + rate.denominatorLabel,
-      description: "(" + numerator + ") divided by (" + denominator + ")" + scale + ". Unavailable when opportunities are zero or missing." };
+    const message = interpretations[rateId] || "";
+    return { name: metricNames[rateId] || rateName(rate) || rate.statistic + " per " + rate.denominatorLabel,
+      description: [message, "(" + numerator + ") divided by (" + denominator + ")" + scale + ".",
+        preference(rate.lowerIsBetter ?? lower.has(rateId.split(":")[0])), "Unavailable without recorded opportunities."].filter(Boolean).join(" ") };
   }
   const found = definition(column.key, sportKey);
-  return found ? { name: found[0], description: found[1] } : null;
+  return found ? { name: found[0], description: found[1] + (lower.has(column.key) || positive.has(column.key) ? " " + preference(lower.has(column.key)) + " Compare similar workloads." : "") } : null;
 }
 
 
@@ -152,4 +294,143 @@ export function seasonStatHelp(column, sportKey, rates = []) {
   return { name: help.name, description: help.description
     .replace(/last season/gi, 'in the recorded current-season game or games')
     .replace(/Last-season total:/g, 'Recorded current-season total:') };
+}
+
+// A real button gives the same term a touch target and keyboard focus.
+// Labels are escaped here so a roster, club or report name stays plain text.
+export function statTerm(label, key, sport, rates = [], current = false) {
+  const column = typeof key === "string" ? { key } : key;
+  const help = (current ? seasonStatHelp : statHelp)(column, sport, rates);
+  return helpTerm(label, help);
+}
+
+export function helpTerm(label, help) {
+  if (!help) return esc(label);
+  return '<button type="button" class="stat-term" data-stat-term data-stat-help data-stat-info data-stat-name="' +
+    esc(help.name) + '" data-stat-description="' + esc(help.description) + '" aria-label="About ' +
+    esc(help.name) + '" aria-describedby="stat-tooltip">' + esc(label) + '</button>';
+}
+
+// A locked earlier week can leave only a narrow report or poll extract.
+// Explain the extract using its own archived terms and direction.
+export function evidenceTerm(stat, sport, rates = [], label = stat.label) {
+  const key = stat.id || stat.statisticId || "";
+  const rateKey = key.replace(/^rate:/, "");
+  const rate = rates.find(r => r.id === rateKey);
+  if (rate) return statTerm(label, "rate:" + rateKey, sport, rates, true);
+  const raw = seasonStatHelp({ key }, sport);
+  const description = stat.numeratorLabel ? metricLegend(stat) :
+    [interpretations[rateKey], stat.formula, preference(stat.lowerIsBetter)].filter(Boolean).join(" ");
+  return helpTerm(label, raw || { name: rateName({label: stat.label || label}), description });
+}
+
+export function metricNumber(stat, value, missing = "—", spread = false) {
+  if (!Number.isFinite(value)) return missing;
+  if (stat.format === "percent1") return value.toFixed(spread ? 2 : 1) + (spread ? " pp" : "%");
+  if (stat.format === "decimal3") {
+    const text = value.toFixed(3);
+    return /^(?:rate:)?(?:battingAverage|onBase|slugging|ops|iso|fieldingPct)$/.test(stat.id) ? text.replace(/^0\./, ".") : text;
+  }
+  if (stat.format === "decimal2") return value.toFixed(2);
+  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(value);
+}
+
+// One tooltip per rendered screen. Student management and read-only instructor
+// views use the same focus, hover and touch bindings, including dynamic rows.
+export function bindStatHelp(root, viewport = window) {
+  const host = root.querySelector("#stat-tooltip")?.parentElement || root;
+  let disposed = false;
+  let statHelpAnchor = null, statHelpPinned = false, statHelpCloseTimer;
+  function hideStatHelp(event) {
+    clearTimeout(statHelpCloseTimer);
+    const tooltip = root.querySelector('#stat-tooltip');
+    if (event?.type === 'scroll' && event.target === tooltip) return;
+    if (tooltip) {
+      if (tooltip.hidePopover && tooltip.matches(":popover-open")) tooltip.hidePopover();
+      tooltip.hidden = true;
+      if (tooltip.closest?.("dialog")) host.append(tooltip);
+    }
+    statHelpAnchor = null; statHelpPinned = false;
+  }
+
+  function showStatHelp(trigger, pinned = false) {
+    clearTimeout(statHelpCloseTimer);
+    if (disposed) return;
+    const tooltip = root.querySelector('#stat-tooltip');
+    if (!tooltip) return;
+    if (!pinned && statHelpPinned && statHelpAnchor === trigger) return;
+    statHelpAnchor = trigger; statHelpPinned = pinned;
+    tooltip.innerHTML = '<strong>' + esc(trigger.dataset.statName) + '</strong><span>' + esc(trigger.dataset.statDescription) + '</span>';
+    // A native modal occupies the top layer and makes siblings inert.
+    const modal = trigger.closest?.("dialog[open]");
+    if (modal && !modal.contains(tooltip)) {
+      modal.append(tooltip);
+      modal.addEventListener("close", hideStatHelp, { once: true });
+    }
+    tooltip.hidden = false;
+    if (tooltip.showPopover && !tooltip.matches(":popover-open")) {
+      tooltip.setAttribute("popover", "manual");
+      tooltip.showPopover();
+    }
+    const anchor = trigger.getBoundingClientRect(), box = tooltip.getBoundingClientRect();
+    const viewportWidth = viewport.innerWidth, viewportHeight = viewport.innerHeight;
+    tooltip.style.left = Math.max(12, Math.min(anchor.left + anchor.width / 2 - box.width / 2, viewportWidth - box.width - 12)) + 'px';
+    const top = anchor.top - box.height - 10;
+    tooltip.style.top = Math.max(12, Math.min(top >= 12 ? top : anchor.bottom + 10, viewportHeight - box.height - 12)) + 'px';
+  }
+
+  function leaveStatHelp(event) {
+    if (disposed || statHelpPinned) return;
+    const next = event.relatedTarget, tooltip = root.querySelector('#stat-tooltip');
+    if (next && (tooltip?.contains(next) || statHelpAnchor?.closest('.stat-heading')?.contains(next))) return;
+    clearTimeout(statHelpCloseTimer);
+    statHelpCloseTimer = setTimeout(hideStatHelp, 150);
+  }
+
+  // Dynamic broadcast panels, report previews and ranking rows can replace
+  // their contents without rerendering the controller. Delegate their terms.
+  function dynamicHelp(event) {
+    const term = event.target.closest?.("[data-stat-term]");
+    if (!term || term.dataset.helpBound || disposed) return;
+    if (event.type === "click") {
+      event.preventDefault();
+      if (statHelpPinned && statHelpAnchor === term) hideStatHelp();
+      else showStatHelp(term, true);
+    } else if (event.type === "keydown") {
+      if (event.key === "Escape") { event.preventDefault(); hideStatHelp(); }
+    } else if (event.type === "focusout" || event.type === "mouseout") leaveStatHelp(event);
+    else showStatHelp(term);
+  }
+  const helpEvents = ["click", "mouseover", "mouseout", "focusin", "focusout", "keydown"];
+  helpEvents.forEach(event => root.addEventListener(event, dynamicHelp));
+  function outsideStatHelp(event) {
+    if (statHelpAnchor && !statHelpAnchor.contains(event.target) && !statHelpAnchor.closest('.stat-heading')?.contains(event.target) && !root.querySelector('#stat-tooltip')?.contains(event.target)) hideStatHelp();
+  }
+
+  root.querySelectorAll('[data-stat-help]').forEach(trigger => {
+    trigger.dataset.helpBound = "true";
+    trigger.addEventListener('mouseenter', () => showStatHelp(trigger));
+    trigger.addEventListener('focus', () => showStatHelp(trigger));
+    trigger.addEventListener('mouseleave', leaveStatHelp);
+    trigger.addEventListener('blur', leaveStatHelp);
+    trigger.addEventListener('keydown', event => { if (event.key === 'Escape') { hideStatHelp(); event.preventDefault(); } });
+  });
+  root.querySelectorAll('[data-stat-info]').forEach(button => button.addEventListener('click', () => {
+    if (statHelpPinned && statHelpAnchor === button) hideStatHelp();
+    else showStatHelp(button, true);
+  }));
+  root.querySelector('#stat-tooltip')?.addEventListener('mouseenter', () => clearTimeout(statHelpCloseTimer));
+  root.querySelector('#stat-tooltip')?.addEventListener('mouseleave', leaveStatHelp);
+  viewport.addEventListener('resize', hideStatHelp);
+  viewport.addEventListener('scroll', hideStatHelp, true);
+  viewport.addEventListener('pointerdown', outsideStatHelp);
+
+  return () => {
+    disposed = true;
+    hideStatHelp();
+    helpEvents.forEach(event => root.removeEventListener?.(event, dynamicHelp));
+    viewport.removeEventListener('resize', hideStatHelp);
+    viewport.removeEventListener('scroll', hideStatHelp, true);
+    viewport.removeEventListener('pointerdown', outsideStatHelp);
+  };
 }

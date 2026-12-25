@@ -20,6 +20,8 @@ function near(actual, expected) {
 function reconcile(input, view, game) {
   const [a,b] = view.score;
   const f = input.sportKey.replace(/^(mens|womens)-/, '');
+  assert.equal(view.statsVersion,2);
+  assert.equal(game.details.statsVersion,2);
   assert.equal(view.calls.length, 3);
   assert.equal(view.pending, null);
   assert.equal(view.win, +(a > b));
@@ -78,9 +80,11 @@ function reconcile(input, view, game) {
       });
       assert.equal(d.sets.filter(s => s[spot] > s[1-spot]).length, score);
       assert.equal(d.sets.reduce((n, set) => n+set[spot], 0),
-        t.kills + (t.aces || 0) + (t.blocks || 0) + (opponent.attackErrors || 0) + (opponent.serviceErrors || 0));
+        t.kills + (t.aces || 0) + (d.statsVersion===2?0:t.blocks || 0) + (opponent.attackErrors || 0) + (opponent.serviceErrors || 0));
       assert.equal(t.kills, t.assists);
     } else if (f === 'football') {
+      assert.equal(t.passAttempts,t.targets);
+      assert.equal(t.passBlockSnaps,5*t.passAttempts);
       assert.equal(t.passYards, t.receivingYards);
       assert.equal(t.passCompletions, t.receptions);
       assert.equal(t.passTd, t.receivingTd);
@@ -101,6 +105,11 @@ function reconcile(input, view, game) {
       assert.equal(opponent.hitsAllowed, t.hits);
       assert.equal(opponent.walksAllowed, t.walks);
       assert.equal(t.plateAppearances, t.ab + (t.walks || 0) + (t.sacHits || 0));
+      assert.equal(t.plateAppearances,opponent.battersFaced);
+      assert.equal(t.battingStrikeouts,opponent.strikeouts);
+      assert.equal(t.putouts,t.outs);
+      assert.equal(t.caughtStealing,opponent.runnersCaught);
+      assert.equal(t.steals,opponent.stealsAllowed);
     }
   }
 }
@@ -157,7 +166,7 @@ function run(input, i) {
 
 for (const sport of sports) test(sport + ' · event tape, outcomes, duration, conditional forecasts and final box', () => {
   const input = context(sport);
-  const seeds = sport === 'football' ? [0,1,3,5,6,16,41,62] : [0,1,2,3,4,5,6,8,9,10];
+  const seeds = sport === 'football' ? [0,1,3,5,6,16,41,62,75] : [0,1,2,3,4,5,6,8,9,10];
   const outcomes = new Set();
   const histories = seeds.map(n => run(input,n));
   for (const {view} of histories) {

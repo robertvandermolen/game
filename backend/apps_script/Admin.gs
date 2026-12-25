@@ -219,7 +219,7 @@ var AdminCore = (function () {
         teamCreated: !!org,
         lineupProgress: savedLineup ? (savedLineup.decisions || []).length : 0, lineupConfirmed: !!(savedLineup && savedLineup.confirmed),
         seasonGamesPlayed: gamesPlayed(state.league),
-        playingTimeConfirmed: !!(state.league && state.league.season && state.league.season.decision && state.league.season.decision.confirmed),
+        playingTimeConfirmed: progression.completedWeeks.week3 === true,
         boardReportConfirmed: progression.completedWeeks.week4 === true, boardReportDraft: !!(report && report.draft),
         pollConfirmed: progression.completedWeeks.week5 === true, pollStarted: !!poll,
         pollDraft: !!(poll && !poll.editions.length && poll.ballot && !poll.ballot.confirmed),
@@ -249,7 +249,8 @@ var AdminCore = (function () {
         coach: league.coach ? LeagueCore.projectCoach(league, full) : null,
         signedRecruits: full.roster.filter(function (player) { return league.signedIds.indexOf(player.id) !== -1; }),
         recruitingHistory: full.recruitingHistory || null,
-        lineup: full.lineup || null, season: season, playingTime: season ? season.decision : null,
+        lineup: full.lineup || null, season: season,
+        playingTime: season ? season.originalDecision || season.decision : null,
         historicalInformation: 'Historical events that were never recorded are unavailable.' };
     }
     function projectedRecord(row, meta, features) {

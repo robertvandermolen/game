@@ -8,14 +8,13 @@ unlock plus four completion facts, including the confirmed first Board Report.
 A report revision leaves the existing confirmation intact. Students see the
 earliest available assignment and can return to the poll after submission.
 
-The league's Week 5 unlock freezes a confirmed Week 3 playing-time decision
-even if the student still needs to finish the Board Report. A student catching
-up can save a draft and confirm once. The server checks the effective unlock
-and any recorded poll checkpoint under the shared lock on each new save.
-It projects the result as `season.decision.frozen` for review. Relocking
-Week 5 after the checkpoint keeps the decision final.
+Opening or completing Week 5 leaves Playing Time editable whenever Week 3
+access permits it. Drafts keep the last confirmed plan in effect. Future
+confirmations preserve the assignment evidence, completed games and published
+reports. The shared lock and game revision protect the management choices
+reviewed before a simulation from concurrent changes.
 
-Opening Coaches Poll shows a preview. Only **Play games 6 and 7** triggers
+Opening Coaches Poll shows a preview. Only **Simulate 2 Games** triggers
 `student.league.pollAdvance` for the opening checkpoint. Continue, direct links,
 browser history, login and instructor inspection cannot start those games. The optional night off requires an explicit
 student action after submission. The server rejects arbitrary round numbers.
@@ -42,8 +41,12 @@ Four league games in rounds 8–9 include the student's games 6 and 7. Two
 other games in round 10 leave the student idle. A future managed game can
 stop at a checkpoint before its fixture. The calendar contains no future scores.
 
-Additional segments use the frozen starting lineups, game-specific seeds and
-sport adapters. They retain the applied usage adjustment and statistic. Later
+Games 6 and 7 use the latest confirmed Week 2 lineup and playing-time plan.
+Each new opening segment stores those starters and the confirmed adjustment
+and statistic. If the two players no longer fill their original roles, their
+usage adjustment pauses for those games. The preview and impact report indicate
+whether the plan applies. Older segments without explicit starters retain their
+original opening lineup. Later
 coaching edits cannot change recorded performances. Results, team totals and
 media combine the recorded segments. Week 3 analysis and Board Meeting 1 use
 the original five observations. Relocking Week 3 removes detailed results

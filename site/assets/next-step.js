@@ -18,7 +18,7 @@ function lineup(league) {
 }
 
 function playingTime({ season }) {
-  if (!season) return null;
+  if (!season) return task("playing-time", "open-season", "Review your starting lineup and simulate your first five games.");
   return season.decision
     ? task("playing-time", "confirm-playing-time", "Review and confirm your playing-time decision.")
     : task("playing-time", "compare", "Compare a starter and a reserve to decide their playing time.");
@@ -105,7 +105,7 @@ function legacyProgress({ league, features = {}, weeks }) {
     week1: features.recruiting !== false, week2: features.startingLineup === true,
     week3: features.currentSeason === true
   };
-  const completedWeeks = { week1: league.complete, week2: league.lineup?.confirmed, week3: league.season?.decision?.confirmed };
+  const completedWeeks = { week1: league.complete, week2: league.lineup?.confirmed, week3: league.season?.originalDecision?.confirmed ?? league.season?.decision?.confirmed };
   const currentWeek = Object.keys(completedWeeks).find(key => !completedWeeks[key]) || null;
   return { unlockedWeeks, completedWeeks, currentWeek, availableWeeks: unlockedWeeks };
 }

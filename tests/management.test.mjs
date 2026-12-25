@@ -494,7 +494,7 @@ test('all nine sports use the server rate values for stable numeric sorting, for
       for (const player of sorted) {
         const observation = player.rateValues[rate.id];
         assert.equal(statValue(player, { rateId: rate.id, mode: 'rates' }), observation.display);
-        assert.equal(statValue(player, { rateId: rate.id, mode: 'totals' }), observation.numerator == null ? '—' : String(observation.numerator));
+        assert.equal(statValue(player, { rateId: rate.id, mode: 'totals' }), rate.id === 'ops' ? observation.components.map(c => c.numerator ?? '—').join(' · ') : observation.numerator == null ? '—' : String(observation.numerator));
         assert.equal(typeof observation.formula, 'string');
         if (observation.value == null) { missing = true; continue; }
         assert.equal(missing, false, sport + ' missing rate stays last');
@@ -868,7 +868,7 @@ test('Week 3 controller keeps prior-week relocks independent, routes results and
   } finally { env.controller.dispose(); }
 });
 
-test('weekly status: a saved Week 3 decision survives navigation and unsaved edits until a draft reopens the week', async () => {
+test('weekly status: Week 3 completion survives a later draft and in-session edits', async () => {
   const record = week3ControllerRecord(), season = record.league.season, pair = season.pairs[0];
   season.decision = { starterId: pair.starterId, reserveId: pair.reserveId, statisticId: pair.statisticIds[0], adjustment: 'same', confirmed: false };
   const env = controllerHarness(record, 375), find = selector => env.root.querySelector(selector);
@@ -877,8 +877,12 @@ test('weekly status: a saved Week 3 decision survives navigation and unsaved edi
   env.session.savePlayingTime = async (decision, confirmed) => {
     if (confirmed) await pending.promise;
     season.decision = { ...decision, confirmed };
-    record.progression.completedWeeks.week3 = confirmed;
-    record.progression.currentWeek = confirmed ? null : 'week3';
+    if (confirmed) {
+      season.activeDecision = clone(season.decision);
+      season.originalDecision ??= clone(season.decision);
+      record.progression.completedWeeks.week3 = true;
+      record.progression.currentWeek = null;
+    }
     record.version++;
   };
   try {
@@ -903,10 +907,12 @@ test('weekly status: a saved Week 3 decision survives navigation and unsaved edi
     assert.equal(season.decision.adjustment, 'same');
     click(env, find('[data-save-playing-time="draft"]'));
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(find('[data-week-complete]'), null);
-    assert.ok(find('[data-week-draft="3"]'));
+    assert.match(find('[data-week-complete="3"]').textContent, /Draft saved/);
+    assert.equal(find('[data-week-draft="3"]'), null);
+    assert.equal(season.activeDecision.adjustment, 'same');
+    assert.equal(season.decision.adjustment, 'more');
     env.navigate('#/home');
-    assert.ok(find('[data-assignment-week="3"]'));
+    assert.equal(find('[data-assignment-week="3"]'), null);
   } finally { env.controller.dispose(); }
 });
 

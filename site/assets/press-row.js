@@ -1,5 +1,5 @@
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark, renderMediaGraphic } from "./broadcast.js?v=20261223-aspn-final";
+import { aspnMark, renderMediaGraphic } from "./broadcast.js?v=20261225-analytics";
 
 export const PRESS_FILTERS = Object.freeze([
   { id: "for-you", label: "For You" },

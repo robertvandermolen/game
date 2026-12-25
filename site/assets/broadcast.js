@@ -1,3 +1,4 @@
+import { statTerm } from './stat-help.js?v=20261225-analytics';
 import { escapeText as esc } from './athletic-type.js?v=20261221-week2';
 
 const color = value => /^#[a-f\d]{6}$/i.test(value || '') ? value : '#173c62';
@@ -18,9 +19,21 @@ function storyTeams(season, story) {
   const ids = story.graphic?.teamIds?.length ? story.graphic.teamIds : story.teamIds?.length ? story.teamIds : [story.teamId];
   return [...new Set(ids)].map(id => teamFor(season, id)).filter(Boolean).slice(0, 2);
 }
+// Published graphics store human-readable metric names. Only annotate
+// known recorded statistics, preserving historical wording and units.
+function playerMetric(graphic, player, sportKey) {
+  const key = {
+    points:'points', saves:'saves', goals:'goals', assists:'assists', digs:'digs', kills:'kills',
+    'passing yards':'passYards', 'rushing yards':'rushYards', 'receiving yards':'receivingYards',
+    tackles:'tackles', 'sacks allowed':'sacksAllowed', 'field goals made':'fgMade',
+    'punting yards':'puntYards', 'pitching strikeouts':'strikeouts', hits:'hits'
+  }[graphic.label];
+  return typeof key === "string" ? statTerm(graphic.label, key, sportKey, [], true)
+    : esc(graphic.label || player?.position || 'Recorded performance');
+}
 function teamCard(team, records, score = null) {
   const record = records.find(row => row.teamId === team.id);
-  return '<div class="broadcast-team">' + logo(team) + '<strong>' + esc(team.name) + '</strong>' + (score !== null ? '<b class="broadcast-score">' + number(score) + '</b>' : record ? '<span class="broadcast-record">' + esc(recordLabel(record)) + '</span>' : '') + '</div>';
+  return '<div class="broadcast-team">' + logo(team) + '<strong>' + esc(team.name) + '</strong>' + (score !== null ? '<b class="broadcast-score">' + number(score) + '</b>' : record ? '<span class="broadcast-record">' + statTerm(recordLabel(record), 'record', '', [], true) + '</span>' : '') + '</div>';
 }
 
 /** Shared factual graphic for Sports Central and occasional Press Row embeds. */
@@ -33,7 +46,7 @@ export function renderMediaGraphic(league, story, { compact = false } = {}) {
   const className = 'media-graphic media-graphic--' + type + (compact ? ' media-graphic--compact' : '');
   if (type === 'player') {
     const own = teams.find(team => team.id === 'student') || teams[0];
-    return '<div class="' + className + '" data-broadcast-primary="' + color(own?.primaryColor) + '"><div class="broadcast-player-image">' + (player ? '<canvas class="player-portrait broadcast-portrait" width="300" height="375" data-player-id="' + esc(player.id) + '" role="img" aria-label="' + esc('Fictional player ' + player.name) + '"></canvas>' : logo(own, 'broadcast-player-fallback')) + '</div><div class="broadcast-player-stat"><span>' + esc(player?.name || story.playerName || own?.name || 'Player spotlight') + '</span>' + (graphic.value != null ? '<strong>' + esc(String(graphic.value)) + '</strong>' : '') + '<small>' + esc(graphic.label || player?.position || 'Recorded performance') + '</small>' + (own ? '<span class="broadcast-player-team">' + esc(own.name) + '</span>' : '') + '</div></div>';
+    return '<div class="' + className + '" data-broadcast-primary="' + color(own?.primaryColor) + '"><div class="broadcast-player-image">' + (player ? '<canvas class="player-portrait broadcast-portrait" width="300" height="375" data-player-id="' + esc(player.id) + '" role="img" aria-label="' + esc('Fictional player ' + player.name) + '"></canvas>' : logo(own, 'broadcast-player-fallback')) + '</div><div class="broadcast-player-stat"><span>' + esc(player?.name || story.playerName || own?.name || 'Player spotlight') + '</span>' + (graphic.value != null ? '<strong>' + esc(String(graphic.value)) + '</strong>' : '') + '<small>' + playerMetric(graphic, player, league.sportKey) + '</small>' + (own ? '<span class="broadcast-player-team">' + esc(own.name) + '</span>' : '') + '</div></div>';
   }
   if ((type === 'score' && game) || type === 'matchup') {
     const matchup = game && type === 'score' ? [teamFor(season, game.awayId), teamFor(season, game.homeId)].filter(Boolean) : teams;
@@ -62,7 +75,7 @@ export function renderSportsCentral(league) {
   if (!stories.length) return '';
   const ticker = (media.ticker || []).slice(0, 14);
   return '<section class="sports-central" aria-label="ASPN Sports Central"><header class="sports-central-header"><div class="sports-central-brand">' + aspnMark() + '<div><p>All Sports Programming Network</p><h2>Sports Central</h2></div></div><div class="sports-central-edition"><span>' + esc(media.editionLabel || 'Your league, in focus') + '</span><button type="button" data-route="press-row">Press Row <span aria-hidden="true">↗</span></button></div></header>' +
-    '<div class="broadcast-carousel" data-broadcast-carousel role="region" aria-roledescription="carousel" aria-label="Featured league coverage"><div class="broadcast-viewport"><div class="broadcast-track" data-broadcast-track>' + stories.map((story, index) => '<article class="broadcast-slide" data-broadcast-slide data-broadcast-primary="' + color(storyTeams(league.season, story)[0]?.primaryColor) + '" role="group" aria-roledescription="slide" aria-label="' + (index + 1) + ' of ' + stories.length + '"' + (index ? ' aria-hidden="true" inert' : '') + '><button type="button" class="broadcast-story" data-broadcast-story="' + esc(story.id) + '"' + (index ? ' tabindex="-1"' : '') + '><div class="broadcast-copy"><div class="broadcast-kicker"><span>Sports Central</span><span>' + (story.involvesStudent ? 'Your team' : 'Around the league') + '</span></div><h3>' + esc(story.headline) + '</h3><p>' + esc(story.summary || story.preview || '') + '</p><span class="broadcast-coverage-link">Read the coverage <span aria-hidden="true">↗</span></span></div>' + renderMediaGraphic(league, story) + '</button></article>').join('') + '</div></div>' +
+    '<div class="broadcast-carousel" data-broadcast-carousel role="region" aria-roledescription="carousel" aria-label="Featured league coverage"><div class="broadcast-viewport"><div class="broadcast-track" data-broadcast-track>' + stories.map((story, index) => '<article class="broadcast-slide" data-broadcast-slide data-broadcast-primary="' + color(storyTeams(league.season, story)[0]?.primaryColor) + '" role="group" aria-roledescription="slide" aria-label="' + (index + 1) + ' of ' + stories.length + '"' + (index ? ' aria-hidden="true" inert' : '') + '><div class="broadcast-story" data-broadcast-story="' + esc(story.id) + '"><div class="broadcast-copy"><div class="broadcast-kicker"><span>Sports Central</span><span>' + (story.involvesStudent ? 'Your team' : 'Around the league') + '</span></div><h3>' + esc(story.headline) + '</h3><p>' + esc(story.summary || story.preview || '') + '</p><button type="button" class="broadcast-coverage-link" aria-label="Read the coverage · ' + esc(story.headline) + '">Read the coverage <span aria-hidden="true">↗</span></button></div>' + renderMediaGraphic(league, story) + '</div></article>').join('') + '</div></div>' +
     '<div class="broadcast-controls"><span class="broadcast-position" data-broadcast-position>01 <span>/ ' + String(stories.length).padStart(2, '0') + '</span></span><div class="broadcast-dots" role="group" aria-label="Choose featured story">' + stories.map((story, index) => '<button type="button" data-broadcast-index="' + index + '" aria-label="Story ' + (index + 1) + ': ' + esc(story.headline) + '" aria-pressed="' + (index === 0) + '"><span></span></button>').join('') + '</div><div class="broadcast-playback"><button type="button" data-broadcast-previous aria-label="Previous featured story">←</button><button type="button" class="broadcast-motion" data-broadcast-pause aria-pressed="false" aria-label="Pause automatic stories">Pause</button><button type="button" data-broadcast-next aria-label="Next featured story">→</button></div><span class="broadcast-sr-only" data-broadcast-status role="status" aria-live="polite"></span></div></div>' +
     (ticker.length ? '<div class="sports-ticker" data-sports-ticker role="region" aria-label="League scores and developments"><div class="sports-ticker-brand">' + aspnMark({ compact: true }) + '<span>Scoreboard</span></div><div class="sports-ticker-viewport" data-ticker-viewport tabindex="0" aria-label="Scroll league ticker when paused"><div class="sports-ticker-track" data-ticker-track><div class="sports-ticker-group" data-ticker-group>' + ticker.map(item => tickerItem(item, league.season)).join('') + '</div><div class="sports-ticker-group sports-ticker-copy" data-ticker-copy aria-hidden="true">' + ticker.map(item => tickerItem(item, league.season)).join('') + '</div></div></div><button type="button" class="ticker-pause" data-ticker-pause aria-label="Pause sports ticker" aria-pressed="false">Pause ticker</button></div>' : '') + '</section>';
 }
@@ -121,7 +134,7 @@ export function bindSportsCentral(root, { onStory, onGame } = {}) {
   listen(tickerPause, 'click', () => { state.tickerPaused = !state.tickerPaused; sync(); });
   listen(ticker, 'mouseenter', () => { state.tickerHover = true; sync(); }); listen(ticker, 'mouseleave', () => { state.tickerHover = false; sync(); });
   listen(ticker, 'focusin', () => { state.tickerFocus = true; sync(); }); listen(ticker, 'focusout', event => { if (!ticker.contains(event.relatedTarget)) { state.tickerFocus = false; sync(); } });
-  listen(root, 'click', event => { if (Date.now() < swipeUntil) { event.preventDefault?.(); return; } const story = event.target.closest?.('[data-broadcast-story]'), game = event.target.closest?.('[data-broadcast-game]'); if (story && root.contains(story)) onStory?.(story.dataset.broadcastStory); else if (game && root.contains(game)) onGame?.(game.dataset.broadcastGame); });
+  listen(root, 'click', event => { if (Date.now() < swipeUntil) { event.preventDefault?.(); return; } if (event.target.closest?.('[data-stat-help]')) return; const story = event.target.closest?.('[data-broadcast-story]'), game = event.target.closest?.('[data-broadcast-game]'); if (story && root.contains(story)) onStory?.(story.dataset.broadcastStory); else if (game && root.contains(game)) onGame?.(game.dataset.broadcastGame); });
   listen(document, 'visibilitychange', () => { state.hidden = document.hidden; sync(); }); listen(view, 'resize', sizeTicker);
   const motionChange = () => { state.reduced = motion.matches; sync(); };
   if (motion?.addEventListener) listen(motion, 'change', motionChange); else if (motion?.addListener) { motion.addListener(motionChange); disposers.push(() => motion.removeListener(motionChange)); }

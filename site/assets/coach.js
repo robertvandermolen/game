@@ -1,12 +1,17 @@
+import { statTerm } from "./stat-help.js?v=20261225-analytics";
+import { simulationCard } from "./simulation.js?v=20261225-analytics";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261223-aspn-final";
+import { aspnMark } from "./broadcast.js?v=20261225-analytics";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
-import { bindBroadcast, broadcast, box, probabilityChart, likelihood, player, percent, breakdown } from "./coach-broadcast.js?v=20261225-coach7b";
+import { bindBroadcast, broadcast, box, probabilityChart, likelihood, player, percent, breakdown } from "./coach-broadcast.js?v=20261225-analytics";
 
 const logo = t => `<span class="c7-mark" data-logo-id="${esc(t.logoId)}" data-logo-primary="${esc(t.primaryColor)}" data-logo-secondary="${esc(t.secondaryColor)}"></span>`;
 const button = (step, label, blocked) => `<button type="button" data-coach-save="${step}"${blocked ? " disabled" : ""}>${label}</button>`;
-const line = (label, value) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`;
+const line = (label, value) => `<div><dt>${statTerm(label, ({
+  Record:"record", Elo:"elo", "Win chance before the call":"chance", "Expected after your choice":"forecast",
+  "After the actual play":"chance", "Draw chance · before / forecast / after":"forecast"
+})[label] || (label.startsWith("Coaches Poll ") ? "poll" : ""))}</dt><dd>${esc(value)}</dd></div>`;
 
 function header(c, title) {
   return `<div class="c7-intro"><div><b class="c7-kicker">Week 7 · Do You Play It Safe?</b>
@@ -17,12 +22,12 @@ function planCopy(c, ids) {
   if (!c.plan) return "";
   const {starterId, reserveId, direction} = c.plan;
   const kept = ids.includes(starterId) && !ids.includes(reserveId);
-  const name = player(c, 0, reserveId).name;
-  return kept ? `Week 3 plan active · ${name} keeps ${{more:"an increased", same:"the same", less:"a reduced"}[direction]} share of playing time.`
-    : "A change in roles pauses your Week 3 playing-time plan for this game.";
+  const starter = player(c, 0, starterId).name, reserve = player(c, 0, reserveId).name;
+  return kept ? `Confirmed plan active · ${starter} starts. You’ve set ${{more:"more", same:"the same", less:"less"}[direction]} playing time for ${reserve}.`
+    : `A change in roles pauses your confirmed plan. It applies when ${starter} starts and ${reserve} is a reserve.`;
 }
 
-function pregame(c, view, { blocked, readOnly }) {
+function pregame(c, view, { blocked, readOnly, preview, review }) {
   const ids = view.starters || c.starterIds;
   return `${header(c,"Pregame scouting")}
     <section class="c7-scout">
@@ -34,7 +39,7 @@ function pregame(c, view, { blocked, readOnly }) {
           ${line("Elo", Math.round(t.elo) + " · No. " + t.eloRank)}${line(c.rankingName, "No. " + t.customRank)}
           ${line("Relative strength",t.strength)}${line("Relative weakness",t.weakness)}</dl>
         </article>`).join("")}
-      <div class="c7-outlook">${aspnMark()}<div><b>Pregame estimate</b>
+      <div class="c7-outlook">${aspnMark()}<div><b>${statTerm("Pregame estimate", "chance")}</b>
         <strong>${likelihood(c, c.win, c.draw)}</strong></div>
         <p>Based on Elo ratings before this round${c.draw ? " and the league’s draw rate" : ""}. This small sample leaves room for surprises.</p></div>
     </section>
@@ -46,9 +51,14 @@ function pregame(c, view, { blocked, readOnly }) {
             const p = player(c,0,id);
             return `<option value="${esc(id)}"${ids[i] === id ? " selected" : ids.includes(id) ? " disabled" : ""}>#${esc(p.number)} ${esc(p.name)}</option>`;
           }).join("")}</select></label>`).join("")}
-      </div><p data-c7-plan>${esc(planCopy(c,ids))}</p>
-      <div class="c7-end"><span data-c7-note>${view.starters ? "Unsaved lineup changes." : "Allow 10–15 minutes. The broadcast pauses for each call. Your starters lock when the game starts."}</span>
-      ${readOnly ? "" : button("draft","Save lineup",blocked) + button("start","Start Game →",blocked)}</div>
+      </div>
+      ${simulationCard("coach", {
+        kicker: "Week 7 · Interactive broadcast", preview, review, blocked, readOnly,
+        planText: planCopy(c, ids),
+        note: `<p>Allow 10–15 minutes. Starting the game commits the lineup and plan for this game.</p>
+          <p data-c7-note>${view.starters ? "Unsaved lineup changes." : "Using your saved lineup."}</p>`,
+        action: button("draft", "Save lineup", blocked) + button("start", "Start Game →", blocked)
+      })}
     </section>`;
 }
 
@@ -125,6 +135,10 @@ export function bindCoach(root, c, view, rerender, options = {}) {
   }));
   if (blocked || readOnly) return;
   const lineup = el.querySelectorAll("[data-c7-slot]");
+  el.querySelector("[data-review-starters]")?.addEventListener("click", () => {
+    (Array.from(lineup).find(select => !select.disabled) || lineup[0])?.focus();
+    el.querySelector(".c7-lineup")?.scrollIntoView?.({ block: "start" });
+  });
   lineup.forEach(select => select.addEventListener("change", () => {
     view.starters = Array.from(lineup,s => s.value);
     for (const s of lineup) for (const o of s.options) o.disabled = !o.selected && view.starters.includes(o.value);

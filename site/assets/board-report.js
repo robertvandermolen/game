@@ -1,11 +1,12 @@
+import { evidenceTerm, metricLegend } from "./stat-help.js?v=20261225-analytics";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { workingButton } from "./working.js?v=20261223-progress";
-import { targetFrequency } from "./season.js?v=20261224-completion";
+import { targetFrequency } from "./season.js?v=20261225-analytics";
 import { meeting1, reportSelection, selectedEvidence, validTarget } from "./board-data.js?v=20261223-board";
 
-const loadPDF = () => import("./board-pdf.js?v=20261223-slides");
-const loadSlides = () => import("./board-slides.js?v=20261224-portraits");
+const loadPDF = () => import("./board-pdf.js?v=20261225-analytics");
+const loadSlides = () => import("./board-slides.js?v=20261225-analytics");
 const paths = {
   report: "M5 3h10l4 4v14H5z M14 3v5h5 M9 17v-3m3 3V9m3 8v-5",
   download: "M12 3v12m-5-5 5 5 5-5 M4 15v5h16v-5",
@@ -126,8 +127,7 @@ function lineup({ evidence, selection }, { lineup, rate }) {
     ["Alternative", lineup.alternative, rate?.alternative.display, rate?.alternative.formula]]);
   const selector = select("rateId", "Choose one rate from last season", "Choose a comparison",
     lineup.rates.map(item => [item.id, label(item, item.id === lineup.originalRateId && "Week 2 selection")]), selection.rateId);
-  return field + selector + players + (rate ? '<p class="br-note">' + esc(rate.numeratorLabel) + ' ÷ ' +
-    esc(rate.opportunityLabel.toLowerCase()) + (rate.multiplier !== 1 ? ' × ' + number(rate.multiplier) : '') + '</p>' : '');
+  return field + selector + players + (rate ? '<p class="br-note">' + evidenceTerm(rate, evidence.sportKey) + ' · ' + esc(metricLegend(rate)) + '</p>' : '');
 }
 
 function targetSummary(stat, value, error) {
@@ -150,7 +150,7 @@ function playingTime({ evidence, selection }, { statistic }, view) {
     decision.statistics.map(item => [item.id, label(item, (item.kind === "rate" ? "Rate" : "Total") +
       (item.id === decision.originalStatisticId ? " · Week 3 selection" : ""))]), selection.statisticId);
   const intro = '<p class="br-decision"><strong>Week 3 decision</strong>' + esc(choice[decision.adjustment]) +
-    ' playing time for ' + esc(decision.reserve.name) + ' in future games.</p>' + selector + pair(players);
+    ' playing time for ' + esc(decision.reserve.name) + ' in future games.</p>' + selector + (statistic ? '<p class="br-note">' + evidenceTerm(statistic, evidence.sportKey) + ' · ' + esc(metricLegend(statistic)) + '</p>' : '') + pair(players);
   if (!statistic) return intro;
   const cards = radioCards("playingTime", selection, [
     ["games", "Each performance with its opportunities."],

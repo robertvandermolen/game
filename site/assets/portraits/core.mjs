@@ -85,7 +85,7 @@ async function renderPortrait(canvas,{sport,portraitId,team,number}){
   canvas.setAttribute('role','img');
   canvas.setAttribute('aria-label',kit.name+' jersey '+number);
   const rec=portraitId===null?null:catalog[sport][portraitId];
-  const file=folder=>read(new URL('./'+folder+'/'+rec.asset+'.png',baseURL));
+  const file=folder=>read(new URL('./'+folder+'/'+rec.asset+'.png'+(/^sb(?:03|10|13)$/.test(rec.asset)?'?v=20261225-shoulders':''),baseURL));
   let images;
   try{
     images=await Promise.all(rec?[file('photos'),file('masks'),loadFont()]:[loadFont()]);

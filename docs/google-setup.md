@@ -190,7 +190,8 @@ lost updates.
 ## Updating and revoking access
 
 The existing deployment combines all modules in `Code.gs`. The order is
-`League`, `Week2`, `News`, `Season`, `Board`, `Poll`, `WeekReset`, `Core`,
+`League`, `Week2`, `News`, `Season`, `Board`, `Poll`, `site/assets/rankings.js`,
+`GameDay`, `CoachEngine`, `Coach`, `WeekReset`, `Core`,
 `Admin`, `Auth`, `InstructorAdapter`, then `Code`. The repository
 keeps them separate for testing and maintenance. Replace the whole combined file
 with the current source-only private bundle; preserve the current manifest,

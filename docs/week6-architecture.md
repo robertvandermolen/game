@@ -19,6 +19,11 @@ The last saved draft survives logout. Reads never start a round.
 
 GameDayCore records which Week 5 checkpoint preceded the first change.
 An explicit prepare action plays the round 10 bye if it is still pending.
+The first managed lineup starts with the starters from Games 6 and 7.
+Each simulation records the Game Day starters and the latest confirmed
+playing-time plan. It applies the adjustment when both roles match. The
+preview lists the league fixtures and separates the student's own game
+from the concurrent matchup. A later edit cannot rewrite a posted round.
 The first simulation requires one team ranked lower by either system and
 a valid lineup. It plays round 11 and automatically republishes the poll
 with the previous student ballot. The ranking lab uses the saved round 10

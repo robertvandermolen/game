@@ -500,3 +500,90 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
   .roster-workspace .management-panel { padding: 20px; }
 }
 @media (hover: none) { .roster-workspace .stat-info { opacity: .8; } }
+
+/* Pregame review. The fixture list follows the actual schedule, including byes. */
+.sim-opening { max-width: 1240px; }
+.sim-preview {
+  display: grid;
+  gap: clamp(16px, 2vw, 30px);
+  grid-template-columns: minmax(0, 1.3fr) minmax(280px, 1fr);
+  margin-block: 20px;
+  border: 1px solid #456886;
+  border-top: 5px solid var(--club-light, #a4dbff);
+  border-radius: 12px;
+  padding: clamp(20px, 2.5vw, 38px);
+  background: linear-gradient(120deg, var(--club-shade, #133257), #102844);
+  color: #f8fbff;
+  font: 400 clamp(16px, 1.25vw, 19px)/1.5 Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+.sim-copy:only-child, .sim-copy:not(:has(+ .sim-fixtures)), .sim-controls { grid-column: 1 / -1; }
+.sim-preview .sim-copy h2 { margin: 0; color: #fff; font: 700 clamp(30px, 2.9vw, 44px)/1.15 SM400Condensed, "Arial Narrow", sans-serif; }
+.sim-preview .sim-copy p, .sim-preview .sim-controls p { margin: .84em 0 0; color: #deebf8; }
+.sim-preview .sim-controls p { margin: 0; flex: 1 1 280px; }
+.sim-preview .sim-copy p.sim-eyebrow { font-size: .78em; color: #a4dcff; text-transform: uppercase; font-weight: 750; letter-spacing: .12em; margin: 0 0 .6em; }
+.sim-preview .sim-copy p.sim-alert { color: #ffda94; font-weight: bold; }
+.sim-preview .sim-copy button {
+  color: #addefd;
+  font: inherit;
+  font-weight: 700;
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  min-height: 0;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.sim-preview .sim-copy button:hover:not(:disabled) { color: white; background: none; }
+.sim-preview :is(button,summary):focus-visible, .sim-return button:focus-visible { outline: 3px solid #ffda94; outline-offset: 3px; }
+.sim-fixtures { align-self: start; background: #06192dbc; border: 1px solid #3e607e; padding: 1em; border-radius: 9px; font-size: .92em; }
+.sim-preview .sim-fixtures h4 { font: 700 1em/1.2 Arial, sans-serif; margin: 0 0 .6em; color: #a4dcff; }
+.sim-preview .sim-fixtures ol { list-style: none; padding: 0; margin: 0; }
+.sim-fixtures li { padding-block: .48em; display: flex; align-items: baseline; gap: .75em; }
+.sim-fixtures li + li, .sim-fixtures details { border-top: 1px solid #3e607e; }
+.sim-fixtures li span { color: #b4cce3; flex: 0 0 auto; font-size: .85em; }
+.sim-fixtures details { padding-top: .7em; margin-top: .5em; }
+.sim-starters { margin-top: 1em; }
+.sim-starters ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); list-style: none; padding: 0; margin: .5em 0 0; }
+.sim-starters li { padding: .3em; font-size: .9em; }
+.sim-starters b { color: #b4cce3; margin-right: .5em; }
+.sim-starters summary, .sim-fixtures summary { font-weight: 700; color: #a4dcff; cursor: pointer; }
+.sim-controls, .sim-actions, .sim-return { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.sim-controls { border-top: 1px solid #54718b; padding-top: 1.15em; font-size: .92em; }
+.sim-actions { margin-inline-start: auto; }
+.sim-actions button { min-height: 48px; }
+.sim-return { position: sticky; top: 0; z-index: 3; padding: .55em 3.4%; background: #0e2947; border-block: 1px solid #456886; font-size: .9em; }
+.sim-return button { border: 1px solid #6291b0; background: #193a58; border-radius: 7px; color: white; min-height: 44px; padding: 6px 16px; font-weight: 700; }
+.sim-return ~ main :is(.week-status, .lineup-actions, .season-coaching) { scroll-margin-top: 6em; }
+@media (max-width: 800px) {
+  .sim-preview { grid-template-columns: minmax(0, 1fr); }
+  .sim-actions, .sim-actions button { width: 100%; }
+  .sim-return span { display: none; }
+}
+
+/* Statistics remain legible in dense tables, dark panels and light reports. */
+:is(.management-shell, .admin-layout) button.stat-term {
+  display: inline; color: inherit; background: none; border: 0; border-radius: 2px;
+  min-height: 0; min-width: 0; margin: 0; padding: 2px 0;
+  font: inherit; letter-spacing: inherit; text-transform: inherit; line-height: inherit;
+  text-decoration: underline dotted; text-underline-offset: .23em; text-decoration-thickness: 1px;
+  cursor: help; white-space: inherit; text-align: inherit; box-shadow: none;
+}
+:is(.management-shell, .admin-layout) button.stat-term:focus-visible, :is(.management-shell, .admin-layout) button.stat-term:hover {
+  outline: 2px solid currentColor; outline-offset: 2px;
+}
+:is(.management-shell, #admin-app) .stat-tooltip {
+  inset: auto; margin: 0; max-height: calc(100dvh - 24px); overflow: auto;
+  z-index: 2147483647; white-space: normal; text-align: left; text-transform: none;
+  letter-spacing: normal; font: 400 14px/1.45 system-ui, sans-serif;
+}
+@media (pointer: coarse) {
+  :is(.management-shell, .admin-layout) button.stat-term { min-height: 26px; min-width: 24px; }
+}
+.role-rates { margin-top: 14px; table-layout: auto; }
+.role-rates small { margin-top: 5px; font-variant-numeric: tabular-nums; color: #b8cbdd; white-space: normal; overflow-wrap: anywhere; }
+.role-rates .rate-chosen { background-color: #12395a; }
+.role-rates .rate-chosen th { box-shadow: inset 3px 0 #8bd3ff; }
+.role-more { margin: 8px 0 18px; font-size: .9rem; }
+.role-more summary { padding-block: 9px; color: #badfff; cursor: pointer; }
+.rate-term { flex-basis: 100%; align-self: end; font-size: .83rem; }

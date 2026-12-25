@@ -81,3 +81,20 @@ internal links using the Python standard library. Verification includes
 all nine sport variants, report regeneration,
 retries and interrupted transactions. Instructor procedures and release
 records stay in ignored private documentation.
+
+## Statistic samples and exports
+
+The report only offers comparisons for the same position with usable observations
+on both sides. Each edition preserves the exact selected numbers and formula.
+Single-fraction reports retain the original array layout. An OPS comparison adds
+a bounded version 2 supplement with the second fraction and, for game logs,
+the official at-bats alongside on-base opportunities. A reprint validates the
+two fractions before displaying them. The on-base fraction includes walks and
+hit batters even in a game without an official at-bat. A single-game OPS is
+undefined in that case. The pooled result uses both complete samples.
+
+The report layout and editable slides include a static interpretation of the
+selected statistic. They distinguish averages of observed games from overall
+pooled rates. See [MLB on OPS](https://www.mlb.com/glossary/standard-stats/on-base-plus-slugging),
+[MLB on isolated power](https://www.mlb.com/glossary/advanced-stats/isolated-power)
+and the [NBA statistics glossary](https://www.nba.com/stats/help/glossary).

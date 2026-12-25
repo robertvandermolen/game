@@ -492,7 +492,9 @@ var CoachEngine = (function () {
     var e=table(c,s,a,active,s.ot?'OT '+s.ot:ord(quarter),s.ot?'TRY '+(s.turn+1):clock(left),4.4);
     var seconds=s.tryPoint||s.ot?0:Math.min(left,Math.floor(18+r()*15));
     e.clockEnd=s.ot?e.clock:clock(left-seconds);
-    e.playerId=qb;e.passerId=qb;e.defenderId=opp[15+Math.floor(r()*7)];
+    e.playerId=qb;e.passerId=qb;
+    // The original selection omitted all four defensive linemen.
+    e.defenderId=c.statsVersion === 2 ? opp[11+Math.floor(r()*11)] : opp[15+Math.floor(r()*7)];
     e.down=s.down; e.toGo=s.toGo; e.yard=s.yard;
     e.targets={run:rb,slant:wr,corner:te,fieldGoal:kicker,extra:kicker,two:wr,punt:team[23]};
     var fourth=s.down===4, callsAt=[200,1125,2340], wait=[650,1650,2990];
@@ -891,7 +893,68 @@ var CoachEngine = (function () {
       situation:move.situation,metric:move.metric,contextLabel:move.contextLabel,contextValue:move.contextValue},forecast(c,s));
   }
   var adapters={basketball:basketball,soccer:soccer,volleyball:volleyball,football:football,baseball:diamond,softball:diamond};
+  // Add observations only to a committed play. Never add a delta to a
+  // forecast branch or to an event from a tape already in progress.
+  function observations(c,s,e) {
+    var a = e.side, b = 1-a, field = e.active[b], defender = e.defenderId;
+    function pick(ids, r) { return ids[Math.floor(r()*ids.length)]; }
+    if (c.f === 'soccer') {
+      var r = rng(c.input.seed+'|possession|'+s.n);
+      // The minute leading up to the recorded attack includes both teams'
+      // buildup. Credit the final pass and the resulting shot only once.
+      [0,1].forEach(function (side) {
+        var team = e.active[side], opp = e.active[1-side];
+        var n = 2 + Math.floor(6*r());
+        for (var i=0; i<n; i++) {
+          var player=pick(team.slice(1), r), marker=pick(opp.slice(1,8), r);
+          var complete=r() < c.rate(side,player,'passCompletions','passAttempts',0.77,50);
+          add(e,side,player,{passAttempts:1,passCompletions:+complete});
+          if (!complete && r()<0.19) add(e,1-side,marker,{interceptions:1});
+          if (complete && r()<0.085) add(e,1-side,marker,{tackles:1,
+            tacklesWon:+(r()<c.rate(1-side,marker,'tacklesWon','tackles',0.6,12))});
+        }
+      });
+      var shot = e.result !== 'clear';
+      add(e,a,e.passerId,{passAttempts:1,passCompletions:+shot,keyPasses:+(shot && e.result!=='goal')});
+      if (!shot) add(e,b,pick(field.slice(1,5),r),{clearances:1});
+    } else if (c.f === 'volleyball') {
+      if (e.result !== 'fault') {
+        var receiving = 1-s.side;
+        var receiver = e.active[receiving][[5,1,2,5,3][s.n%5]];
+        add(e,receiving,receiver,{receptions:1,receptionErrors:+(e.result==='ace')});
+      }
+      if (e.result === 'block') add(e,a,e.playerId,{attackErrors:1});
+    } else if (c.f === 'football') {
+      if (e.play === 'slant' || e.play === 'corner') {
+        add(e,a,e.playerId,{targets:1});
+        e.active[a].slice(6,11).forEach(function (id) { add(e,a,id,{passBlockSnaps:1}); });
+      }
+      if (e.play === 'punt' && e.gain < e.yard && e.yard - e.gain < 20) add(e,a,e.playerId,{inside20:1});
+    } else if (c.f === 'baseball' || c.f === 'softball') {
+      var catcher = field[1];
+      if (e.play === 'steal') {
+        if (e.success) add(e,b,catcher,{stealsAllowed:1});
+        else {
+          add(e,a,e.playerId,{caughtStealing:1});
+          add(e,b,catcher,{runnersCaught:1,fieldingAssists:1});
+          add(e,b,field[3],{putouts:1});
+        }
+        return;
+      }
+      add(e,b,defender,{battersFaced:1});
+      if (e.result === 'strikeout') {
+        add(e,a,e.batterId,{battingStrikeouts:1});
+        add(e,b,catcher,{putouts:1});
+      } else if (e.play === 'send' && !e.success) {
+        add(e,b,field[6],{fieldingAssists:1}); add(e,b,catcher,{putouts:1});
+      } else if (e.play === 'bunt' || e.result === 'out') {
+        add(e,b,field[5],{fieldingAssists:1});
+        add(e,b,field[e.play === 'bunt' && !e.success ? 3 : 2],{putouts:1});
+      }
+    }
+  }
   function advance(c,g,selection) {
+    c.statsVersion = g.statsVersion;
     while (!g.cursor.finished) {
       var s=g.cursor, index=g.calls.length;
       if (s.n>=1000) fail('The game exceeds the available recording capacity.');
@@ -915,6 +978,7 @@ var CoachEngine = (function () {
         g.calls.push(Object.assign(g.pending,{selection:option.id,outcome:e.outcome,afterWin:e.win,afterDraw:e.draw}));
         g.pending=null; selection=null;
       }
+      if (g.statsVersion === 2) observations(c,s,e);
       record(c,g,e);
       g.cursor=result.state;
     }
@@ -924,7 +988,7 @@ var CoachEngine = (function () {
   }
   function start(input) {
     var c=context(input);
-    return advance(c,{version:1,sportKey:input.sportKey,home:c.home,finished:false,calls:[],pending:null,
+    return advance(c,{version:1,statsVersion:2,sportKey:input.sportKey,home:c.home,finished:false,calls:[],pending:null,
       cursor:initial(c),formations:[],stats:[],tape:[]});
   }
   function choose(input,saved,optionId) {
@@ -934,7 +998,7 @@ var CoachEngine = (function () {
   }
   function validate(input,g) {
     var c=context(input), invalid='The saved coaching record is incomplete.';
-    if (!g || g.version!==1 || g.sportKey!==input.sportKey || g.home!==c.home || !Array.isArray(g.calls) ||
+    if (!g || g.version!==1 || (g.statsVersion!==undefined && g.statsVersion!==2) || g.sportKey!==input.sportKey || g.home!==c.home || !Array.isArray(g.calls) ||
         g.calls.length>3 || !g.cursor || !Array.isArray(g.tape) || !g.tape.length || g.tape.length>1000 ||
         g.tape.length!==g.cursor.n || !Array.isArray(g.formations) || !Array.isArray(g.stats) ||
         typeof g.finished!=='boolean' || g.finished!==g.cursor.finished || g.finished!==!g.pending ||
@@ -969,7 +1033,7 @@ var CoachEngine = (function () {
     var c=context(input);
     validate(input,g);
     var events=g.tape.map(function(row){return decode(c,g,row);}), last=events[events.length-1];
-    return copy({events:events,calls:g.calls,pending:g.pending,score:g.cursor.score,finished:g.finished,
+    return copy({statsVersion:g.statsVersion || 1,events:events,calls:g.calls,pending:g.pending,score:g.cursor.score,finished:g.finished,
       win:last.win,draw:last.draw,segmentStart:g.calls.length?g.calls[g.calls.length-1].eventIndex:0});
   }
   function result(input,g) {
@@ -983,6 +1047,7 @@ var CoachEngine = (function () {
     if (c.f==='football') details={quarters:4,overtimes:s.ot,twoPoints:orient(s.twoPoints),scoring:'Touchdowns, extra points, two-point conversions and field goals'};
     if (c.f==='softball'||c.f==='baseball') details={regulationInnings:s.reg,innings:s.inning,
       lineScore:{home:s.lines[h].slice(),away:s.lines[other].slice()},designatedHitter:c.f==='baseball',sacHits:orient(s.sacHits)};
+    if (g.statsVersion === 2) details.statsVersion = 2;
     var boxes=input.players.map(function(roster){return roster.map(function(player){return {player:player,stats:{gp:0}};});});
     g.tape.forEach(function(row){
       var e=decode(c,g,row);

@@ -113,6 +113,8 @@ for (const sport of sports) test(sport + ' preserves the opening archive, suppor
   assert.equal(view.schedule.length, 60);
   assert.equal(view.schedule.filter(g => g.status === 'scheduled' && [g.homeId, g.awayId].includes('student')).length, 17);
   assert.deepEqual(view.schedule.slice(0, 14), original.schedule.slice(0, 14));
+  assert.deepEqual(view.schedule.slice(14, 20).map(g => g.id), original.schedule.slice(14).map(g => g.id),
+    'The opening calendar already includes the correct bye and opponents');
   assert.ok(!view.media.stories.some(s => s.category.startsWith('poll')));
   assert.ok(view.schedule.filter(g => g.status === 'scheduled').every(g => !Object.hasOwn(g, 'homeScore') && !Object.hasOwn(g, 'awayScore')));
   assert.ok(new Set(view.standings.map(r => r.sos.value)).size > 1);
@@ -221,9 +223,10 @@ for (const sport of ['baseball', 'softball']) test(sport + ' batting-order chang
       reserveId: pair.reserveId, statisticId, adjustment, confirm: true, recordedAt: at }) };
     const view = Poll.project(league, Poll.advance(league, null, 'opening'));
     assert.equal(view.impact.unitLabel, 'Plate appearances');
-    assert.equal(view.impact.statisticLabel, league.season.decision.snapshot.statistic.label);
+    const latest = Season.project(league.season, league).activeDecision;
+    assert.equal(view.impact.statisticLabel, latest.snapshot.statistic.label);
     const logs = view.impact.players[1].logs;
-    assert.deepEqual(logs.slice(0, 5).map(log => log.value), league.season.decision.snapshot.reserve.analysis.values);
+    assert.deepEqual(logs.slice(0, 5).map(log => log.value), latest.snapshot.reserve.analysis.values);
     assert.ok(logs.slice(5).every(log => adjustment === 'more' ? log.usage > 0 : log.value === null && log.usage === null));
   }
 });

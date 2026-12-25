@@ -1,3 +1,4 @@
+import { metricLegend } from "./stat-help.js?v=20261225-analytics";
 // Fixed point-space pages shared by preview, print and PDF.
 import {meeting1, selectedEvidence} from "./board-data.js?v=20261223-board";
 const ink="#122335", muted="#465563", rule="#BEC9D1", light="#F0F3F5";
@@ -7,7 +8,8 @@ const precision=s=>s.format==="integer"?0:s.format==="decimal3"?3:s.format==="pe
 function num(s,value,average=false) {
   if (!finite(value)) return "N/A";
   const places=average&&s.format==="integer"?2:precision(s);
-  return value.toFixed(places)+(s.format==="percent1"?"%":"");
+  const text = value.toFixed(places);
+  return (s.format === "decimal3" && /^(?:rate:)?(?:battingAverage|onBase|slugging|ops|iso|fieldingPct)$/.test(s.id) ? text.replace(/^0\./, ".") : text)+(s.format==="percent1"?"%":"");
 }
 function accent(color) {
   // Keep chart marks dark on white paper even for a white or yellow jersey.
@@ -155,8 +157,8 @@ function lineup(p,report,{lineup:d,rate}) {
     p.text(label,L+8,y,10.5,78,false,muted);
     p.text(player.name,130,y,11.5,143,true);
     if (c) {
-      p.text(whole(c.numerator),404,y,12,96,true,ink,"right");
-      p.text(whole(c.denominator),R-8,y,12,130,true,ink,"right");
+      p.text(c.components ? c.components.map(part=>whole(part.numerator)).join(" · ") : whole(c.numerator),404,y,12,96,true,ink,"right");
+      p.text(c.components ? c.components.map(part=>whole(part.denominator)).join(" · ") : whole(c.denominator),R-8,y,12,130,true,ink,"right");
     }
     p.line(L,y+12,R,y+12);
   });
@@ -168,9 +170,11 @@ function lineup(p,report,{lineup:d,rate}) {
     p.text(label,L,687+i*18,10,100,true,muted);
     p.text(c.formula,132,687+i*18,10.5,438,false,muted);
   });
+  p.text(metricLegend(rate),L,724,9,W,true,muted);
 }
 
 function opportunities(label) {
+  if (label.includes("·") || label.includes("×")) return label;
   if (label==="carry") return "Carries";
   if (label==="match") return "Matches";
   if (label==="shot faced") return "Shots faced";
@@ -188,7 +192,7 @@ function observations(p,stat,rows) {
     rows.forEach(([role,a],i)=>{
       const played=a.participated[g];
       p.text(played?num(stat,a.values[g]):"DNP",columns[i*2],y,12,92,true,ink,"right");
-      p.text(played?whole(a.opportunities[g]):"–",columns[i*2+1],y,11,104,false,muted,"right");
+      p.text(played ? whole(a.opportunities[g]) + (a.atBats ? " · " + whole(a.atBats[g]) : "") : "–",columns[i*2+1],y,11,104,false,muted,"right");
     });
     p.line(L,y+10,R,y+10);
   }
@@ -276,9 +280,10 @@ function decision(p,{evidence:e,selection:s},{statistic:stat}) {
   if (!s.playingTime) return p.pending(456,"Performance comparison");
   if (s.playingTime==="games") observations(p,stat,rows);
   else distribution(p,stat,rows,s.playingTime,s.target);
-  const unit=stat.kind==="rate"?stat.numeratorLabel+" / "+stat.opportunityLabel+(stat.multiplier===1?"":" × "+stat.multiplier):"Game totals";
+  const unit = metricLegend(stat);
   p.line(L,690,R,690);
-  p.text(unit+(stat.kind==="rate"?"    ·    Overall rate uses pooled opportunities.":"    ·    Only observed performances count."),L,711,10,W,true,muted);
+  p.text(unit,L,706,9.5,W,true,muted);
+  p.text(stat.kind==="rate"?"Overall rate uses pooled opportunities. The average gives each observed game equal weight.":"Only observed performances count.",L,722,9.5,W,false,muted);
 }
 
 const layouts={meeting1:{definition:meeting1,resolve:selectedEvidence,sections:{recruiting,lineup,decision}}};

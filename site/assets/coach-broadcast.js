@@ -1,7 +1,8 @@
 // The only playback state is an in-memory cursor over confirmed, immutable events.
+import { statTerm, seasonStatHelp, helpTerm } from "./stat-help.js?v=20261225-analytics";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261223-aspn-final";
+import { aspnMark } from "./broadcast.js?v=20261225-analytics";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 import { createField } from "./coach-motion.js?v=20261225-coach7";
 
@@ -23,7 +24,7 @@ export function breakdown(c, call, review = false) {
       <p>${esc(o.description)} ${esc(call.metric)} · ${esc(percent(o.chance,2))}</p>
       <dl>${o.branches.map(b => `<div><dt>${esc(percent(b.chance,2))} · ${esc(b.label)}</dt>
         <dd>${esc(likelihood(c,b.win,b.draw))}</dd></div>`).join("")}</dl>
-      ${review ? `<p>Expected win chance · ${o.branches.map(b => "("+esc(percent(b.chance,2))+" × "+esc(percent(b.win,2))+")").join(" + ")} ≈ <b>${esc(percent(o.win,2))}</b></p>` : ""}
+      ${review ? `<p>${statTerm("Expected win chance","forecast")} · ${o.branches.map(b => "("+esc(percent(b.chance,2))+" × "+esc(percent(b.win,2))+")").join(" + ")} ≈ <b>${esc(percent(o.win,2))}</b></p>` : ""}
     </article>`).join("")}
     <p>Play estimates use prior player performance and the matchup. Limited opportunities give the sport baseline more weight. Win estimates use the game situation and pregame strength. Displayed values are rounded.</p></div>`;
 }
@@ -39,58 +40,119 @@ export function totals(c, end) {
   return rows;
 }
 
-function trio(sport, p, s, play) {
+function trio(sport, p, s, play, extended) {
   const ratio = (a,b) => (s[a] || 0) + " / " + (s[b] || 0);
-  switch (sport) {
-    case "basketball": return [["Points",s.points],["Field goals",ratio("fgm","fga")],["Threes",ratio("threePm","threePa")]];
-    case "soccer": return p.position === "GK" ? [["Saves",s.saves],["Allowed",s.goalsAllowed],["Minutes",s.minutes]]
-      : [["Shots",s.shots],["On target",s.shotsOnTarget],["Goals",s.goals]];
-    case "volleyball": return ["S","L"].includes(p.position) ? [["Digs",s.digs],["Assists",s.assists],["Aces",s.aces]]
-      : [["Kills",s.kills],["Errors",s.attackErrors],["Attempts",s.attacks]];
-    case "football":
-      if (p.position === "QB") return [["Passing",ratio("passCompletions","passAttempts")],["Yards",s.passYards],["Touchdowns",s.passTd]];
-      if (p.position === "K") return [["Field goals",ratio("fgMade","fgAttempts")],["Extra points",s.extraPoints],["Snaps",s.snaps]];
-      if (p.position === "P") return [["Punts",s.punts],["Yards",s.puntYards],["Snaps",s.snaps]];
-      if (p.position === "RB") return [["Carries",s.rushAttempts],["Yards",s.rushYards],["Touchdowns",s.rushTd]];
-      if (["WR","TE"].includes(p.position)) return [["Catches",s.receptions],["Yards",s.receivingYards],["Touchdowns",s.receivingTd]];
-      return [["Snaps",s.snaps],["Tackles",s.tackles],["Sacks",s.sacks]];
-    default: return p.position === "P" ? [["Outs",s.outs],["Strikeouts",s.strikeouts],["Runs allowed",s.earnedRuns]]
-      : [["At bats",s.ab],["Hits",s.hits],play === "steal" ? ["Steals",s.steals] : ["Runs",s.runs]];
-  }
+  const spot = p.position;
+  const items = {
+    basketball: spot === "PG" ? "points assists turnovers" : ["PF","C"].includes(spot) ? "points rebounds fgm" : "points fgm threePm",
+    soccer: spot === "GK" ? "saves goalsAllowed minutes" :
+      extended && spot === "DEF" ? "tacklesWon interceptions clearances" :
+      extended && spot === "MID" ? "passCompletions keyPasses assists" : "shots shotsOnTarget goals",
+    volleyball: spot === "S" ? "assists digs aces" : spot === "L" ?
+      (extended ? "digs receptions receptionErrors" : "digs sets aces") :
+      spot === "MB" ? "blocks kills attacks" : "kills attackErrors attacks",
+    football: {
+      QB:"passCompletions passYards passTd", K:"fgMade extraPoints snaps", P:"punts puntYards snaps",
+      RB:"rushAttempts rushYards rushTd", WR:"receptions receivingYards receivingTd", TE:"receptions receivingYards receivingTd",
+      OL:extended ? "snaps passBlockSnaps" : "snaps", DB:"snaps tackles", DL:"snaps tackles", LB:"snaps tackles",
+    }[spot],
+    diamond: spot === "P" ? "outs strikeouts earnedRuns" : play === "steal" ? "ab hits steals" : "ab hits runs"
+  };
+  const attempts = {fgm:"fga",threePm:"threePa",passCompletions:"passAttempts",fgMade:"fgAttempts"};
+  const labels = {
+    fgm:"Field goals", threePm:"Threes", passCompletions:"Passing", fgMade:"Field goals",
+    goalsAllowed:"Allowed", earnedRuns:"Earned runs", ab:"At bats", shotsOnTarget:"On target",
+    passTd:"Pass TD", rushTd:"Rush TD", receivingTd:"Rec TD", passBlockSnaps:"Pass blocks",
+    attackErrors:"Errors", receptionErrors:"Receive errors", receptions:sport === "volleyball" ? "Received" : "Catches",
+    passYards:"Pass yds", rushYards:"Rush yds", receivingYards:"Rec yds", puntYards:"Punt yds", rushAttempts:"Carries",
+    extraPoints:"PAT made", steals:sport === "basketball" ? "Steals" : "Steals"
+  };
+  return (items[sport] || items.diamond).split(" ").map(key => [
+    labels[key] || human(key), attempts[key] ? ratio(key, attempts[key]) : s[key], key, attempts[key]
+  ]);
 }
 
 function statLine(c, side, id, rows, detailed, play) {
   const p = player(c,side,id);
   if (!p) return "";
-  const metrics = trio(sportFamily(c.sportKey),p,rows[side].get(id),play);
+  const metrics = trio(sportFamily(c.sportKey),p,rows[side].get(id),play,c.game.statsVersion === 2);
   const heading = detailed ? p.name + " · " + p.positionLabel : c.teams[side].nickname;
-  return `<div class="c7-small">${esc(heading)} &nbsp; / &nbsp; #${esc(p.number)}</div><div class="c7-values">${metrics.map(([key,n]) =>
-    `<div><strong>${esc(n || 0)}</strong><span>${key}</span></div>`).join("")}</div>`;
+  const metric = ([label,n,key,attempt]) => {
+    const help = seasonStatHelp({key}, c.sportKey);
+    if (help && attempt) help.description += " Shown as successes / attempts so far.";
+    return `<div><strong>${esc(n ?? 0)}</strong><span>${helpTerm(label,help)}</span></div>`;
+  };
+  return `<div class="c7-small">${esc(heading)} &nbsp; / &nbsp; #${esc(p.number)}</div><div class="c7-values">${metrics.map(metric).join("")}</div>`;
 }
 
 const columnKeys = {
-  basketball:"points fgm fga threePm threePa rebounds assists steals blocks turnovers",
-  soccer:"goals shots shotsOnTarget assists saves goalsAllowed",
-  volleyball:"kills attacks attackErrors assists aces serviceErrors digs blocks",
-  football:"passCompletions passAttempts passYards passTd rushYards rushTd receptions receivingYards receivingTd tackles fgMade extraPoints punts",
-  baseball:"ab hits runs rbi hr walks steals sacHits outs strikeouts earnedRuns"
+  basketball:"minutes points fgm fga threePm threePa rebounds assists steals turnovers",
+  soccer:"minutes goals shots shotsOnTarget assists saves goalsAllowed",
+  volleyball:"sets kills attacks attackErrors assists aces serviceErrors digs blocks",
+  football:"snaps passCompletions passAttempts passYards passTd rushAttempts rushYards rushTd receptions receivingYards receivingTd tackles fgAttempts fgMade extraPointAttempts extraPoints punts puntYards",
+  baseball:"plateAppearances ab hits runs rbi hr doubles triples walks steals sacHits outs strikeouts earnedRuns hitsAllowed walksAllowed"
 };
+const newColumns = {
+  soccer:"passCompletions passAttempts keyPasses tackles tacklesWon clearances interceptions",
+  volleyball:"receptions receptionErrors",
+  football:"targets passBlockSnaps inside20",
+  baseball:"battingStrikeouts caughtStealing battersFaced putouts fieldingAssists runnersCaught stealsAllowed"
+};
+function liveRole(f, key, position, extended) {
+  if (extended && f === "football" && (position === "QB" && key.startsWith("rush") ||
+      position === "RB" && ["targets","receptions","receivingYards","receivingTd"].includes(key))) return false;
+  if (f === "soccer" && key !== "minutes") {
+    if (["saves","goalsAllowed","shotsFaced","cleanSheets"].includes(key)) return position === "GK";
+    if (["tackles","tacklesWon","interceptions"].includes(key)) return ["MID","DEF"].includes(position);
+    return key === "clearances" ? position === "DEF" : position !== "GK";
+  }
+  if (f === "volleyball") {
+    if (["kills","attacks","attackErrors","blocks"].includes(key)) return ["OH","MB","OPP"].includes(position);
+    if (["receptions","receptionErrors"].includes(key)) return ["L","OH","OPP"].includes(position);
+    if (key === "assists") return position === "S";
+  }
+  if (f === "football" && key !== "snaps") {
+    if (["targets","receptions","receivingYards","receivingTd"].includes(key)) return ["RB","WR","TE"].includes(position);
+    if (key.startsWith("rush")) return ["QB","RB"].includes(position);
+    if (key === "sacksAllowed" || key === "passBlockSnaps") return position === "OL";
+    if (key.startsWith("pass") || key === "interceptionsThrown") return position === "QB";
+    if (key.startsWith("fg") || key.startsWith("extra")) return position === "K";
+    if (key.startsWith("punt") || key === "inside20") return position === "P";
+    return ["DL","LB","DB"].includes(position);
+  }
+  if (["baseball","softball"].includes(f)) {
+    if (["outs","strikeouts","earnedRuns","unearnedRuns","hitsAllowed","walksAllowed","battersFaced"].includes(key)) return position === "P";
+    if (["stealsAllowed","runnersCaught"].includes(key)) return position === "C";
+    if (["putouts","fieldingAssists","errors"].includes(key)) return position !== "P";
+    return f === "softball" || position !== "P";
+  }
+  return true;
+}
 const human = key => ({ab:"At bats",sacHits:"Sacrifices",hr:"Home runs",rbi:"RBI",fgm:"FG made",fga:"FG attempts",threePm:"3PT made",threePa:"3PT attempts",
   fgMade:"Field goals"}[key] || key.replace(/[A-Z]/g,x => " " + x.toLowerCase()));
 export function box(c, end) {
   const rows = totals(c,end);
-  const keys = (columnKeys[sportFamily(c.sportKey)] || columnKeys.baseball).split(" ");
-  const cells = s => keys.map(k => `<td>${s[k] || 0}</td>`).join("");
+  const f = sportFamily(c.sportKey), family = f === "softball" ? "baseball" : f;
+  const keys = columnKeys[family].split(" ");
+  if (c.game.statsVersion === 2 && newColumns[family]) keys.push(...newColumns[family].split(" "));
+  const appearances = [new Set(),new Set()];
+  for (const e of c.game.events.slice(0,end)) {
+    if (family === "baseball") e.active.forEach((ids,i) => ids.forEach(id => appearances[i].add(id)));
+    for (const [, , delta] of e.deltas) for (const k of Object.keys(delta)) {
+      if (k !== "gp" && !keys.includes(k) && seasonStatHelp({key:k}, f)) keys.push(k);
+    }
+  }
+  const cells = (s,p) => keys.map(k => `<td>${p && !liveRole(f,k,p.position,c.game.statsVersion === 2) && !s[k] ? "—" : s[k] ?? 0}</td>`).join("");
   return c.teams.map((t,i) => {
     const total = {};
     const body = c.players[i].map(p => {
       const s = rows[i].get(p.id);
-      if (!Object.keys(s).length) return "";
+      if (!Object.keys(s).length && !appearances[i].has(p.id)) return "";
       keys.forEach(k => total[k] = (total[k] || 0) + (s[k] || 0));
-      return `<tr><th scope="row">#${esc(p.number)} ${esc(p.name)} · ${esc(p.position)}</th>${cells(s)}</tr>`;
+      return `<tr><th scope="row">#${esc(p.number)} ${esc(p.name)} · ${esc(p.position)}</th>${cells(s,p)}</tr>`;
     }).join("");
     return `<div class="c7-overflow" tabindex="0"><table><caption>${esc(t.name)}</caption>
-      <thead><tr><th>Player</th>${keys.map(k => `<th>${human(k)}</th>`).join("")}</tr></thead>
+      <thead><tr><th>Player</th>${keys.map(k => `<th scope="col">${statTerm(human(k), k, c.sportKey, [], true)}</th>`).join("")}</tr></thead>
       <tbody>${body}</tbody><tfoot><tr><th scope="row">Team</th>${cells(total)}</tr></tfoot></table></div>`;
   }).join("");
 }
@@ -100,7 +162,7 @@ export function probabilityChart(c, end) {
   const series = [c, ...c.game.events.slice(0,end)], last = series.at(-1);
   const x = i => 42 + 533 * i / Math.max(1,end), y = p => 15 + 102 * (1-p);
   const path = k => series.map((e,i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(e[k]).toFixed(2)).join("");
-  return `<figure class="c7-graph"><figcaption><b>${esc(c.teams[0].nickname)} · Win probability</b>
+  return `<figure class="c7-graph"><figcaption><b>${esc(c.teams[0].nickname)} · ${statTerm("Win probability","chance")}</b>
     <span>${esc(percent(last.win))} win${soccer(c) ? " · " + esc(percent(last.draw)) + " draw" : ""}</span></figcaption>
     <svg viewBox="0 0 600 130" role="img" aria-label="Win probability from ${esc(percent(c.win))} to ${esc(percent(last.win))} after ${end} plays">
       ${[0,0.5,1].map(n => `<text x="0" y="${y(n)+4}">${100*n}%</text><path d="M42 ${y(n)}H575" stroke="#38526b"/>`).join("")}
@@ -279,7 +341,7 @@ export function bindBroadcast(root,c,view,rerender,{blocked,readOnly,save}) {
       button.style.width = 2 * p.r / 8.64 + "%";
       if (button.dataset.credit === String(credited)) return;
       button.dataset.credit = credited;
-      const stats = trio(sportFamily(c.sportKey),player(c,p.side,p.id),rows[p.side].get(p.id));
+      const stats = trio(sportFamily(c.sportKey),player(c,p.side,p.id),rows[p.side].get(p.id),null,c.game.statsVersion === 2);
       button.title = button.getAttribute("aria-label") + " · " + stats.map(([name,n]) => name + " " + (n || 0)).join(" · ");
     });
   }

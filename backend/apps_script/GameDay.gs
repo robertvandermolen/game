@@ -38,7 +38,7 @@ var GameDayCore = (function () {
     });
   }
   function start(world, poll) {
-    return { version: 1, startCheckpoint: poll.checkpoint, starterIds: world.season.starters[0].slice(),
+    return { version: 1, startCheckpoint: poll.checkpoint, starterIds: (poll.segments[0].starterIds || world.season.starters[0]).slice(),
       upsetId: null, formula: null, locked: null, history: [], reviewed: false };
   }
   function stage(day, poll) {

@@ -1,4 +1,4 @@
-import { renderPortrait } from "./portraits/index.mjs?v=20261224-portraits";
+import { renderPortrait } from "./portraits/index.mjs?v=20261225-analytics";
 
 // Keep onboarding's saved selection keys explicit; additional approved variants
 // can be enabled by sport configuration without renaming persisted portrait IDs.

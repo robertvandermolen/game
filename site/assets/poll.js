@@ -1,11 +1,14 @@
+import { openingCard, byeCard } from "./simulation.js?v=20261225-analytics";
+import { evidenceTerm, metricNumber, statTerm } from "./stat-help.js?v=20261225-analytics";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261223-aspn-final";
+import { aspnMark } from "./broadcast.js?v=20261225-analytics";
 
 // Archive, evidence and statistics are all server-derived. Only navigation
 // and edits to an unpublished ballot live in this view.
 const tabs = { standings: "League standings", compare: "Compare teams", ballot: "My ballot", official: "Coaches Poll" };
 const labels = { winPct: "Winning percentage", sos: "Strength of schedule", qow: "Quality of wins" };
+const term = (p, text, key) => statTerm(text, key, p.sportKey);
 const team = (p, id) => p.teams.find(t => t.id === id);
 const standing = (p, id) => p.standings.find(s => s.teamId === id);
 const name = (p, id) => esc(team(p, id).name);
@@ -87,7 +90,7 @@ function calculation(p, view) {
   const table = pooled ? opponentRows(p, key, stat) : finals(p, id).map(g =>
     `<li>${esc(g.date)} · ${name(p, opponent(g, id))}<b>${gameLink(p, g, score(g, id))}</b></li>`).join("");
   return `<section class="cp-formula" tabindex="-1" aria-label="${labels[key]} calculation">
-    <div class="cp-line"><div><p class="cp-tag">${name(p, id)}</p><h4>${labels[key]}</h4></div><button type="button" data-poll-close>Close</button></div>
+    <div class="cp-line"><div><p class="cp-tag">${name(p, id)}</p><h4>${term(p, labels[key], key)}</h4></div><button type="button" data-poll-close>Close</button></div>
     ${formula(p, key, id)}${table ? `<ul>${table}</ul>` : ""}
     <strong>${stat.played ? `${winTerms(stat)} ÷ ${count(stat.played, contests(p))} = ${percent(pooled ? stat.value : stat.winPct)}` : `No qualifying ${contests(p)}. This percentage is unavailable.`}</strong>
   </section>`;
@@ -98,19 +101,21 @@ function form(p, id) {
 }
 function standings(p, view) {
   const showPoints = soccer(p);
-  const recordLabel = showPoints ? "W–L–D" : "W–L";
+  const recordLabel = term(p, showPoints ? "W–L–D" : "W–L", "record");
+  const points = term(p, "Pts", "standingPoints"), recent = term(p, "Last 3", "recent");
+  const stats = Object.keys(labels).map(key => [key, term(p, key === "winPct" ? "Win %" : key.toUpperCase(), key)]);
   return `<section class="cp-panel">
     <div class="cp-line"><div><p class="cp-tag">Actual results · Round ${p.throughRound}</p><h3>League standings</h3></div>
     <div class="cp-actions">${p.impact ? '<button type="button" data-poll-impact>My playing-time decision ↓</button>' : ""}
       ${tabButton("compare", "Compare teams →")}</div></div>
     <p>${esc(p.standingsRule)} Select a team to see its schedule or a percentage to check the math.</p>
     <div class="cp-grid cp-standings${showPoints ? " cp-soccer" : ""}">
-      <div class="cp-row cp-hd" aria-hidden="true"><span>Rank / Team</span><span>${recordLabel}</span>${showPoints ? "<span>Pts</span>" : ""}<span>Win %</span><span>SOS</span><span>QOW</span><span>Last 3</span></div>
+      <div class="cp-row cp-hd"><span>${term(p, "Rank / Team", "standingRank")}</span><span>${recordLabel}</span>${showPoints ? `<span>${points}</span>` : ""}${stats.map(([, label]) => `<span>${label}</span>`).join("")}<span>${recent}</span></div>
       ${p.standings.map(s => `<div class="cp-row">
         <div class="cp-club"><b>${s.rank}</b>${teamButton(p, s.teamId)}</div>
-        <span><small>${recordLabel}</small>${record(p, s)}</span>${showPoints ? `<span><small>Pts</small>${s.points}</span>` : ""}
-        ${["winPct","sos","qow"].map((key, i) => `<span><small>${["Win %", "SOS", "QOW"][i]}</small>${metric(p, view, s.teamId, key)}</span>`).join("")}
-        <span class="cp-streak"><small>Last 3</small>${form(p, s.teamId)}</span>
+        <span><small>${recordLabel}</small>${record(p, s)}</span>${showPoints ? `<span><small>${points}</small>${s.points}</span>` : ""}
+        ${stats.map(([key, label]) => `<span><small>${label}</small>${metric(p, view, s.teamId, key)}</span>`).join("")}
+        <span class="cp-streak"><small>${recent}</small>${form(p, s.teamId)}</span>
       </div>`).join("")}
     </div>
     <p class="cp-hint">SOS = strength of schedule · QOW = quality of wins · Last 3 shows the newest result on the right. A dash means there are no qualifying ${contests(p)}.</p>
@@ -121,16 +126,18 @@ function standings(p, view) {
 function impact(p) {
   const info = p.impact;
   if (!info) return "";
+  const usageKey = { Minutes: "minutes", "Sets played": "sets", Snaps: "snaps", "Pitching outs": "outs", "Plate appearances": "plateAppearances" }[info.unitLabel];
+  const statistic = { id: info.statisticId, format: info.statisticFormat };
   const adjustment = { more: "more playing time for the reserve", less: "less playing time for the reserve", same: "the same distribution" }[info.adjustment];
   const rows = info.players.map(player => `<section><h4>${esc(player.name)}</h4>
     <p>${esc(player.position)} · ${esc(player.role)}</p>
-    <table><thead><tr><th scope="col">Game</th><th scope="col">${esc(info.unitLabel)}</th><th scope="col">${esc(info.statisticLabel)}</th></tr></thead>
+    <table><thead><tr><th scope="col">Game</th><th scope="col">${statTerm(info.unitLabel, usageKey, p.sportKey, [], true)}</th><th scope="col">${evidenceTerm(info, p.sportKey, [], info.statisticLabel)}</th></tr></thead>
     <tbody>${player.logs.map((log, i) => {
       const g = p.schedule.find(g => g.id === log.gameId);
-      return `<tr${i >= 5 && i < 7 ? ' class="cp-new"' : ""}><th scope="row">${gameLink(p, g, String(i + 1))}</th>${log.participated ? `<td>${num(log.usage)}</td><td>${info.statisticFormat === "percent1" && Number.isFinite(log.value) ? log.value.toFixed(1) + "%" : num(log.value)}</td>` : '<td colspan="2">Did not play</td>'}</tr>`;
+      return `<tr${i >= 5 && i < 7 ? ' class="cp-new"' : ""}><th scope="row">${gameLink(p, g, String(i + 1))}</th>${log.participated ? `<td>${num(log.usage)}</td><td>${metricNumber(statistic, log.value)}</td>` : '<td colspan="2">Did not play</td>'}</tr>`;
     }).join("")}</tbody></table></section>`).join("");
   return `<details class="cp-panel cp-impact"><summary>Your playing-time decision · Games 6 &amp; 7</summary>
-    <p>Your Week 3 choice called for ${adjustment}. Compare the opening five with the two games in blue. A dash marks an unavailable statistic.${p.completedGames > 7 ? " Roles show the opening lineup. Game Day changes apply to individual games." : ""}</p>
+    <p>Your confirmed plan for games 6 and 7 called for ${adjustment}.${info.applies === false ? " A lineup change paused that plan for both games." : ""} Roles refer to your opening lineup. Compare the first five games with the two in blue. A dash marks an unavailable statistic.</p>
     <div class="cp-pair">${rows}</div></details>`;
 }
 function scheduleRow(p, id, g) {
@@ -140,7 +147,7 @@ function scheduleRow(p, id, g) {
 }
 function scheduleCard(p, id) {
   const games = finals(p, id);
-  return `<section><h4>${name(p, id)}</h4><p>Recent results</p>
+  return `<section><h4>${name(p, id)}</h4><p>${term(p, "Recent results", "recent")}</p>
     <ul>${games.slice(-3).reverse().map(g => scheduleRow(p, id, g)).join("")}</ul>
     <details><summary>Full schedule · ${schedule(p, id).length} ${contests(p)}</summary>
     <p>Opponent records are current through round ${p.throughRound}.</p>
@@ -157,15 +164,15 @@ function compare(p, view) {
     <div class="cp-pair cp-pickers">${ids.map((id, i) => `<label>${logo(p, id)}<span class="sr-only">Team ${i + 1}</span><span class="cp-mobile-name" aria-hidden="true">${name(p,id)} ▾</span>
       <select data-poll-pick="${i}" data-focus-key="pick-${i}">${alphabetical(p).map(t => `<option value="${esc(t.id)}"${t.id === id ? " selected" : ""}>${labelForOption(t)}</option>`).join("")}</select></label>`).join("")}</div>
     <div class="cp-match">
-      ${row("League standing", id => "#" + standing(p, id).rank)}
-      ${row(soccer(p) ? "Record (W–L–D)" : "Record (W–L)", id => record(p, standing(p, id)))}
-      ${soccer(p) ? row("Standings points", id => standing(p, id).points) : ""}
-      ${Object.entries(labels).map(([key, text]) => row(text, id => metric(p, view, id, key))).join("")}
-      ${row("Last 3", id => form(p, id))}
+      ${row(term(p, "League standing", "standingRank"), id => "#" + standing(p, id).rank)}
+      ${row(term(p, soccer(p) ? "Record (W–L–D)" : "Record (W–L)", "record"), id => record(p, standing(p, id)))}
+      ${soccer(p) ? row(term(p, "Standings points", "standingPoints"), id => standing(p, id).points) : ""}
+      ${Object.entries(labels).map(([key, text]) => row(term(p, text, key), id => metric(p, view, id, key))).join("")}
+      ${row(term(p, "Last 3", "recent"), id => form(p, id))}
     </div>
     <p class="cp-hint">Choose a percentage to see the calculation and exclusions. The newest result is on the right.</p>
     ${calculation(p, view)}
-    <h4>Head-to-head results · ${scoreUnit(p)}</h4><div class="cp-match">${h2h.map(g => row(esc(g.date), id => gameLink(p, g, score(g, id)))).join("") || "<p>These teams haven’t played yet.</p>"}</div>
+    <h4>${term(p, "Head-to-head results", "headToHead")} · ${scoreUnit(p)}</h4><div class="cp-match">${h2h.map(g => row(esc(g.date), id => gameLink(p, g, score(g, id)))).join("") || "<p>These teams haven’t played yet.</p>"}</div>
     <div class="cp-pair cp-schedules">${ids.map(id => scheduleCard(p, id)).join("")}</div>
   </section>`;
 }
@@ -203,12 +210,12 @@ function evidenceKey(e) {
 }
 function evidenceLabel(p, e) {
   const key = evidenceKey(e);
-  return esc(e.label) + (key === "recent" ? " " + contests(p) : "");
+  return e.label + (key === "recent" ? " " + contests(p) : "");
 }
 function evidenceOption(p, e) {
   // Keep the select short. The full recorded calculation wraps below it.
   const summary = e.detail.replace(/^(.*? · )?[^·]+ = (\d+\.\d+%)$/, "$1$2");
-  return `${evidenceLabel(p, e)} · ${esc(summary)}`;
+  return `${esc(evidenceLabel(p, e))} · ${esc(summary)}`;
 }
 export function renderPollEvidence(p, choice, edition) {
   const e = choice?.evidence;
@@ -222,20 +229,21 @@ export function renderPollEvidence(p, choice, edition) {
     ["opening", "forecast"].includes(item.checkpoint));
   const asOf = vote && vote.round < p.throughRound ? ` · Through round ${esc(vote.round)}` : "";
   const order = !soccer(p) ? "W–L" : /^\d+–\d+ · /.test(e.detail) ? "W–L (0 draws)" : "W–L–D";
-  const context = isRecord ? " · " + order : pooled ? "" : " · Final score in " + scoreUnit(p);
+  const context = isRecord ? " · " + term(p, order, "record") : pooled ? "" : " · " + term(p, "Final score in " + scoreUnit(p), "headToHead");
   const math = isRecord || pooled ? formula(p, key, e.teamId) : `<p>The first score belongs to ${name(p, e.teamId)}.</p>`;
   // The projection contains opponent rows only for the current round.
   const breakdown = pooled && (!choice.confirmed || vote?.round === p.throughRound) ?
     `<details class="cp-breakdown"><summary>See how each opponent counts</summary>
       <ul>${opponentRows(p, key, standing(p, e.teamId)[key])}</ul></details>` : "";
-  return `<section class="cp-evidence"><b>${evidenceLabel(p, e)}${context}${asOf}</b>
+  const title = isRecord || pooled ? term(p, evidenceLabel(p, e), key) : esc(evidenceLabel(p, e));
+  return `<section class="cp-evidence"><b>${title}${context}${asOf}</b>
     <p><strong>${esc(e.detail)}</strong></p>${math}${breakdown}</section>`;
 }
 function firstPick(p, id) {
   const s = standing(p, id);
   return `<div class="cp-first"><div>${logo(p, id)}<b>${name(p, id)}</b></div>
-    <dl>${[[soccer(p) ? "W–L–D" : "W–L", record(p, s)], ["Win %", percent(s.winPct)], ["SOS", percent(s.sos.value)], ["QOW", percent(s.qow.value)]].map(([text, value]) =>
-      `<div><dt>${text}</dt><dd>${value}</dd></div>`).join("")}</dl></div>`;
+    <dl>${[["record", soccer(p) ? "W–L–D" : "W–L", record(p, s)], ["winPct", "Win %", percent(s.winPct)], ["sos", "SOS", percent(s.sos.value)], ["qow", "QOW", percent(s.qow.value)]].map(([key, text, value]) =>
+      `<div><dt>${term(p, text, key)}</dt><dd>${value}</dd></div>`).join("")}</dl></div>`;
 }
 function ballotCard(p, choice, edition) {
   return `<div class="cp-ballot-card">${rankingList(p, choice.order, false)}
@@ -267,7 +275,7 @@ function ballot(p, view) {
   return `<section class="cp-panel">
     <div class="cp-line"><div><p class="cp-tag">Step 1 of 3</p><h3>Rank all ${p.teams.length} teams</h3></div>
       <span class="cp-progress" role="status">${order.length} of ${p.teams.length} ranked · ${view.dirty ? "Unsaved" : p.ballot ? "Draft saved" : "New ballot"}</span></div>
-    <p>Choose teams in order, starting with No. 1. Drag a team into position or use the arrows. Changing No. 1 clears your evidence.</p>
+    <p>Choose teams in order, starting with No. 1. Drag a team into position or use the arrows. Changing No. 1 clears your evidence. ${term(p, "Records", "record")} show ${soccer(p) ? "W–L–D" : "W–L"}.</p>
     <div class="cp-pair cp-workspace">
       <section><h4>${all ? "Your No. 1" : "Available teams"}</h4>
         <div class="cp-pool">${available.map(t => `<button type="button" draggable="${!blocked}" data-drag="${esc(t.id)}" data-poll-add="${esc(t.id)}" data-focus-key="add-${esc(t.id)}" aria-label="Add ${name(p, t.id)} at No. ${order.length + 1}"${disabled(blocked)}>
@@ -296,6 +304,8 @@ function official(p, view) {
     ${tabButton("ballot", "My ballot →", true)}</section>`;
   const { ballot: choice, rankings } = edition;
   const total = p.teams.length;
+  const columns = [["record", "Record"], ["pollPoints", "Points"], ["firstPlaceVotes", "1st place votes"], ["rankChange", "Change"], ["ballotRank", "My ballot"]];
+  const field = (i, value, different = false) => `<span${different ? ' class="cp-diff"' : ""}><small>${term(p, i === 2 ? "1st votes" : columns[i][1], columns[i][0])}</small>${value}</span>`;
   const points = Array.from({length: total}, (_, i) => total - i).join(", ");
   return `<section class="cp-panel cp-official" tabindex="-1">
     <div class="cp-line">
@@ -306,17 +316,14 @@ function official(p, view) {
     </div>
     <p>Every coach awards ${points} points from first to last. Each ballot counts equally.</p>
     <div class="cp-grid cp-rankings">
-      <div class="cp-row cp-hd" aria-hidden="true"><span>Poll / Team</span><span>Record</span><span>Points</span><span>1st place votes</span><span>Change</span><span>My ballot</span></div>
+      <div class="cp-row cp-hd"><span>${term(p, "Poll / Team", "poll")}</span>${columns.map(([key, text]) => `<span>${term(p, text, key)}</span>`).join("")}</div>
       ${rankings.map(r => {
         const myRank = choice.order.indexOf(r.teamId) + 1;
         const other = myRank !== r.rank ? choice.order[r.rank - 1] : "";
         return `<div class="cp-row">
           <div class="cp-club"><b>${r.rank}</b>${teamButton(p, r.teamId, other)}</div>
-          <span><small>Record</small>${record(p, r)}</span>
-          <span><small>Points</small><b>${r.points}</b></span>
-          <span><small>1st votes</small>${r.firstPlaceVotes}</span>
-          <span><small>Change</small>${change(r.movement)}</span>
-          <span${other ? ' class="cp-diff"' : ""}><small>My ballot</small>#${myRank}</span>
+          ${field(0, record(p, r))}${field(1, `<b>${r.points}</b>`)}${field(2, r.firstPlaceVotes)}
+          ${field(3, change(r.movement))}${field(4, "#" + myRank, !!other)}
         </div>`;
       }).join("")}
     </div>
@@ -327,12 +334,7 @@ function official(p, view) {
 }
 function nightOff(p, view, edition) {
   if (p.checkpoint === "opening") {
-    const upcoming = p.schedule.filter(g => g.round === p.throughRound + 1);
-    return `<section class="cp-panel cp-night" tabindex="-1"><div class="cp-line"><div><p class="cp-tag">Day 2 · Optional</p><h3>The night off</h3></div>
-      ${view.readOnly ? "" : `<button type="button" class="cp-primary" data-poll-night${disabled(view.blocked)}>Play the night’s games →</button>`}</div>
-      <p>Your team sits out. The league plays these games and the coaches vote again. Your ballot stays the same. What could change?</p>
-      <ul>${upcoming.map(g => `<li>${name(p, g.awayId)} at ${name(p, g.homeId)}</li>`).join("")}</ul>
-    </section>`;
+    return byeCard(p, view, `<button type="button" class="cp-primary" data-poll-night${disabled(view.blocked)}>Simulate league games →</button>`, true);
   }
   if (edition.checkpoint !== "nightOff" || p.throughRound > 10) return "";
   const previous = p.editions.find(e => e.number === edition.number - 1);
@@ -346,8 +348,8 @@ function nightOff(p, view, edition) {
     <p>${name(p, "student")} sat out. Your ballot stayed the same. Compare the two polls, then follow the results below.</p>
     <table>
       <thead><tr><th>My team</th><th>Before · Poll ${previous.number}</th><th>After · Poll ${edition.number}</th></tr></thead>
-      <tbody>${[["Record", r => record(p, r)], ["Strength of schedule", r => percent(r.sos)], ["Quality of wins", r => percent(r.qow)], ["Poll rank", r => "#" + r.rank], ["Poll points", r => r.points]].map(([title, value]) =>
-        `<tr><th scope="row">${title}</th>${rows.map(r => `<td>${value(r)}</td>`).join("")}</tr>`).join("")}
+      <tbody>${[["record", "Record", r => record(p, r)], ["sos", "Strength of schedule", r => percent(r.sos)], ["qow", "Quality of wins", r => percent(r.qow)], ["poll", "Poll rank", r => "#" + r.rank], ["pollPoints", "Poll points", r => r.points]].map(([key, title, value]) =>
+        `<tr><th scope="row">${term(p, title, key)}</th>${rows.map(r => `<td>${value(r)}</td>`).join("")}</tr>`).join("")}
       </tbody>
     </table>
     <h4>Other teams’ results</h4><p>The multipliers show how often each opponent’s adjusted record counts toward your SOS and QOW.</p>
@@ -367,15 +369,11 @@ function reveal(p) {
         <div><h4>${name(p, r.teamId)}</h4><p>${record(p, r)} · ${r.points} poll points</p></div></div>`).join("")}</div>
   </section>`;
 }
-export function renderPoll(league, view = {}, { completedWeeks, readOnly = false, blocked = false, busy = false } = {}) {
+export function renderPoll(league, view = {}, { completedWeeks, review, readOnly = false, blocked = false, busy = false } = {}) {
   const p = league.poll;
   view.readOnly = readOnly;
-  view.blocked = blocked;
-  if (!p) return `<main class="management-main coaches-poll"><section class="cp-panel"><h2>ASPN Coaches Poll</h2>
-    ${readOnly ? "<p>Games 6 and 7 have yet to be played. Student preview cannot advance the league.</p>" :
-      `<p>Games 6 and 7 use your Week 3 playing-time decision.</p>
-        <button type="button" class="cp-primary" data-poll-open${disabled(blocked)}>${busy ? "Playing games…" : "Play games 6 and 7"}</button>`}
-    </section></main>`;
+  view.blocked = blocked || busy;
+  if (!p) return openingCard(league, "opening", { review, readOnly, blocked: view.blocked });
   view.ids = alphabetical(p).map(t => t.id);
   view.week = ["forecast", "coach"].includes(p.checkpoint) ? 6 : 5;
   view.waitForReview = league.gameDay?.stage === "results";

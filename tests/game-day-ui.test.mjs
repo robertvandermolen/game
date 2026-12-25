@@ -91,6 +91,9 @@ for (const sport of sports) test(sport + " Game Day from the optional bye to sav
   assert.match(initial, /data-day-save="simulate"[^>]* disabled/);
   assert.match(initial, /Your matchup/);
   assert.match(initial, /Around the league/);
+  assert.match(initial, /data-stat-name="Pregame win probability"/);
+  assert.match(initial, /data-stat-name="Elo rating"/);
+  assert.equal(initial.includes('data-stat-name="Draw probability"'), sport.endsWith("soccer"));
   assert.doesNotMatch(initial, /data-day-weight|data-day-name/);
   assert.equal((initial.match(/data-day-starter/g) || []).length, first.starterIds.length);
   const picks = first.day.predictions.flatMap(g => [g.homeId, g.awayId].filter(id =>
@@ -114,6 +117,9 @@ for (const sport of sports) test(sport + " Game Day from the optional bye to sav
   const lab = {}, editor = show("lab", lab);
   assert.equal((editor.match(/type="range"/g) || []).length, 5);
   assert.match(editor, /Retrospective test · Round 11/);
+  for (const label of ["Factor weight", "Scaled value", "Weighted points", "Prediction accuracy", "Strength of schedule", "Capped margin of victory"]) {
+    assert.ok(editor.includes('data-stat-name="' + label + '"'));
+  }
   assert.match(editor, /information through round 10/);
   assert.match(editor, /data-day-save="lock"[^>]* disabled/);
   assert.match(editor, new RegExp(ranking.limits(sport).unit));
@@ -134,7 +140,8 @@ for (const sport of sports) test(sport + " Game Day from the optional bye to sav
   assert.equal(widgets.get('[data-day-save="lock"]').disabled, false);
   const firstRound = lab.day.history[0], finals = firstRound.score.games;
   const trial = ranking.score(ranking.predict(firstRound.before, finals, lab.formula), finals);
-  assert.ok(widgets.get("[data-day-live]").innerHTML.includes(`Yours ${trial.totals.custom.correct}/${trial.totals.custom.attempts}`));
+  assert.ok(widgets.get("[data-day-live]").innerHTML.includes(trial.totals.custom.attempts ?
+    `Yours ${trial.totals.custom.correct}/${trial.totals.custom.attempts}` : "Yours —"));
   const replay = widgets.get("[data-day-replay]").innerHTML;
   assert.ok(replay.includes(trial.totals.custom.attempts ?
     `${trial.totals.custom.correct} / ${trial.totals.custom.attempts} correct` : "No scored picks"));
@@ -175,6 +182,7 @@ for (const sport of sports) test(sport + " Game Day from the optional bye to sav
     const history = show("complete", { tab: "history", round }, status);
     assert.match(history, /Season accuracy/);
     assert.match(history, /Elo rankings/);
+    assert.match(history, /data-stat-name="Change in Elo rating"/);
     assert.match(history, /Previous/);
     assert.match(history, /My rank|Round 11 · Pregame/);
     if (round) assert.match(history, /Pregame expectations and Elo changes/);

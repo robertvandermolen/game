@@ -216,7 +216,7 @@ for (const [i,sport] of sports.entries()) test(sport+' · scouting, decisions, s
   for (const t of c.teams) for (const text of [t.name,t.form,t.strength,t.weakness,'No. '+t.pollRank,'No. '+t.customRank]) {
     assert.ok(scouting.includes(esc(text)));
   }
-  assert.match(scouting,/Week 3 plan active/);
+  assert.match(scouting,/Confirmed plan active/);
   for (const mode of [{blocked:true},{readOnly:true}]) {
     const locked = inputs(c,{},mode);
     locked.start.click();

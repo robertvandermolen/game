@@ -79,7 +79,7 @@ for (const sport of sports) test(sport + " resumes the next saved step through a
   }
   save("lineup", { decisions: choices, confirm: true });
   caughtUp(2);
-  assert.equal(nextStep(read()).task, null, "no game logs until the opening five are saved");
+  check(3, "playing-time", "open-season");
   save("seasonAdvance");
   const { season } = check(3, "playing-time", "compare", [3, 6]);
   const pair = season.pairs[0];

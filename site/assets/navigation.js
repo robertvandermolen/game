@@ -69,7 +69,8 @@ export function renderNavigation(route, allowed, league, busy) {
   const games = allowed("schedule") && !!league?.season;
   const inTeam = myTeam.some(([page]) => route.page === page);
   const inGames = ["schedule", "results", "game-day", "coach"].includes(route.page);
-  const tools = inTeam ? myTeam : inGames ? [
+  const tools = inTeam ? (league?.season ? myTeam : myTeam.filter(([page]) => page !== "season-analysis")
+    .map(item => item[0] === "playing-time" ? ["playing-time", "Start Season"] : item)) : inGames ? [
     ...(coaching ? [["coach", league.coach.review ? "Coaching Review" : "Coach Game"]] : []),
     ["game-day", ({ prepare: "Night Off", first: "Matchups", lab: "Ranking Lab", second: "Matchups" })[day?.stage] || "Predictions"],
     ["game-day", "Lineup", "lineup"], ["schedule", "Schedule"], ["results", "Results"],
@@ -101,7 +102,7 @@ export function renderNavigation(route, allowed, league, busy) {
 
 export function renderFrontOffice(allowed, league, task) {
   const groups = office.map(([name, tools]) => {
-    const tiles = tools.filter(([page, , , , section]) => allowed(page, section))
+    const tiles = tools.filter(([page, , , , section]) => allowed(page, section) && (page !== "press-row" || league?.season))
       .map(([page, label, copy, symbol, section]) => {
         const next = task?.page === page && (!section || section === "custom" && league.gameDay.stage === "lab");
         if (section === "custom" && league.gameDay.stage !== "lab") copy = "Review your locked formula and team rankings.";

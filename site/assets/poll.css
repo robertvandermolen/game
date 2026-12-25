@@ -64,7 +64,7 @@
 .cp-soccer .cp-row { grid-template-columns: minmax(0, 2.6fr) 1fr .65fr repeat(3, 1fr) 1.3fr; }
 .cp-row.cp-hd { color: #c3d3e4; background: #091e35; border: 0; border-radius: 6px; text-transform: uppercase; font-weight: 750; letter-spacing: .045em; font-size: .77em; padding: 12px 0; }
 .cp-hd span:first-child { text-align: left; padding-left: 12px; }
-.cp-row > span > small { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
+.cp-row > span > small { display: none; }
 .cp-club { display: flex; align-items: center; gap: 6px; }
 .cp-club > b { flex: 0 0 1.5em; font: 700 1.65em SM400Condensed, sans-serif; }
 .coaches-poll .cp-team { display: flex; min-width: 0; gap: 12px; align-items: center; text-align: left; color: white; }
@@ -184,11 +184,12 @@
   .cp-row .cp-club { grid-column: 1 / -1; grid-row: 1; }
   .cp-standings .cp-club { padding-right: 84px; }
   .cp-standings .cp-streak { grid-column: -3 / -1; grid-row: 1; text-align: right; pointer-events: none; }
+  .cp-standings .cp-streak .stat-term { pointer-events: auto; }
   .cp-grid .cp-hd { display: none; }
   .cp-row > span > small { display: block; font-size: .78em; color: var(--cp-sub); font-weight: 400; width: auto; height: auto; clip-path: none; position: static; margin-bottom: 4px; }
   .cp-grid .cp-metric { min-height: 36px; padding: 4px 0; }
   .cp-standings .cp-row > span:not(.cp-streak) { align-self: start; }
-  .cp-standings .cp-row > span:not(.cp-streak, :has(button)) small { margin-bottom: 11px; }
+  .cp-standings .cp-row > span:not(.cp-streak, :has(.cp-metric)) small { margin-bottom: 11px; }
   .cp-mast { gap: 10px; }
   .cp-mast > span:last-child { flex: 1 0 100%; }
   .cp-tabs { grid-template-columns: repeat(2, minmax(0,1fr)); }

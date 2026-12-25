@@ -9,7 +9,12 @@ playable copies and the source, assets, live credentials and backups preserved.
 **Student navigation** groups the existing tools under Team Home, My Team,
 Game Day and Front Office. Game Day appears with the first available schedule
 or managed round. Continue follows the earliest unfinished week and its saved
-step. The Week 5 opening games require a separate play action in Coaches Poll.
+step. The Week 3 opening five and the next two games in Week 5 each require
+an explicit simulation action. Pregame screens list actual fixtures and link to
+applicable controls. Each later bye or managed round has its own action.
+Playing Time remains editable while Week 3 is available. Its first confirmation
+completes Week 3. A draft keeps the most recent confirmation active. New plans
+affect only games that have not started.
 
 When extending the course, register the server access, completion and reset
 rules first. Then add the next required step to `next-step.js`, map its tool
@@ -45,7 +50,7 @@ in the browser. No games advance. See [report architecture](docs/week4-architect
 
 **Week 3 — “Boom or Bust?”** Sequential instructor unlocks
 include five permanent opening-season games, league standings, procedural sports
-news, game logs, variability comparisons and one saved playing-time decision.
+news, game logs, variability comparisons and ongoing playing-time decisions.
 Week 3 starts locked and requires full recruiting and a confirmed Week 2 lineup.
 Permanent recruiting history, position-aware rates and lineup tools are retained. Team creation, team home
 and basic roster access remain available regardless of weekly locks. The
@@ -56,7 +61,10 @@ inspection. Private instructor documentation is maintained under ignored
 
 Existing leagues keep their teams, rosters, statistics, portraits, budgets,
 recruiting decisions and access codes. Generator versions preserve historical
-data; only newly created leagues use the revised opportunity distribution.
+data. New leagues include additional recorded opportunities. Roster, profile and
+assignment comparisons use role-specific raw totals and eligibility. The
+shared glossary explains statistics on hover, focus or tap. Reports preserve
+the actual samples, including the separate components of OPS.
 Backend projections withhold derived statistics until Week 2 and all current-season
 information until Week 3 prerequisites and unlocks are met, and prevent locked mutations. Default tables use totals; rates retain their underlying opportunities
 and calculations. No grades, personal student information or automatic player

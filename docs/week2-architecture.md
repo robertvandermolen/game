@@ -13,7 +13,7 @@ settings share the existing feature revision and durable receipt mechanism.
 League overrides require the account and game revisions. Existing recruiting
 permissions map to Week 1 without rewriting saved games. Week 2 defaults locked;
 Week 3 is now implemented (see [season architecture](week3-architecture.md));
-Week 4 adds [Board Meeting 1](week4-architecture.md). Reserved weeks 5–16 cannot be unlocked before implementation. Legacy feature
+Week 4 adds [Board Meeting 1](week4-architecture.md). Weeks 5–7 cover polling, ranking and coaching. Reserved weeks 8–16 remain locked. Legacy feature
 configuration is retained for compatibility.
 
 Login, sport selection, team creation/customization, team home and basic roster
@@ -59,9 +59,11 @@ review saved progress; View as Student applies the same restrictions as the game
 ## Domain and persistence
 
 `League.gs` retains compact deterministic league storage and stable portrait
-assignments. Saved generator-v1 leagues retain their original statistics.
-Generator-v2 applies only to new leagues and varies playing opportunities
-without introducing a player rating or a recommended answer.
+assignments. Generator versions 1 and 2 retain their original statistics and
+reports. Version 3 adds independently seeded position-specific opportunities to
+new leagues. A missing statistic in a historical record remains unavailable.
+Validation checks the exact earlier catalog when older saved evidence contains
+a retired ID, label, position or display format.
 
 `Week2.gs` contains pure rate definitions, calculation, position eligibility,
 lineup configurations, validation and automatic completion. It has no service
@@ -98,10 +100,63 @@ No grades, written justifications, student identities, LLM integrations or paid
 services are introduced. Instructor documentation and release records are
 maintained only in ignored `.local/docs/`.
 
+## Position-specific evidence
+
+The same eligible roles and raw terms drive the roster, Starting Lineup,
+Performances, Playing Time and new Board Report evidence. A supporting rate
+requires both players to have the inputs and a positive denominator. Playing
+Time also requires two or more defined observations for each player. Per-game
+averages and sample standard deviations describe variability. Pooled rates
+sum the original counts for every appearance with recorded inputs, including
+valid zeros. For example, a walk with no at-bat contributes to pooled OBP
+even though the game has no standalone OPS.
+
+| Sport | Evidence and formula references |
+| --- | --- |
+| Men's and women's basketball | The [NBA glossary](https://www.nba.com/stats/help/glossary) defines AST/TO, eFG% and TS%. Effective field goal percentage adds half a make for each three. True shooting estimates shooting attempts with FGA + 0.44 × FTA. The game also separates offensive and defensive rebounds. |
+| Men's and women's soccer | [Opta event definitions](https://www.statsperform.com/opta-event-definitions/) distinguish assists, key passes, interceptions and tackles won. A key pass sets up a shot that does not score. Field players can compare passing and shooting, defenders and midfielders can compare recoveries, and keepers use saves and goals allowed. Per-90 comparisons scale by actual minutes. |
+| Men's and women's volleyball | The [NCAA volleyball statistics rules](https://s3.amazonaws.com/fs.ncaa.org/Docs/stats/Stats_Manuals/Volleyball.pdf) define hitting efficiency, setting and reception errors. A terminal block charges the attacking player an error and scores one point. Liberos and setters do not receive attack or block comparisons. Reception error percentage divides individual errors by serves received. |
+| Football | The [NCAA football statistics manual](https://s3.amazonaws.com/fs.ncaa.org/Docs/stats/Stats_Manuals/Football.pdf) covers rushing, passing and kicking. [Pro Football Reference](https://www.pro-football-reference.com/pfr-blog/2023/09/13-best-wide-receivers-in-the-nfl/) explains catch percentage. Receivers also have yards per target. Offensive line sacks allowed use pass-blocking snaps. Defensive tackles and sacks use defensive snaps. The game reports those workload comparisons per 100 snaps. |
+| Baseball and softball | The [NCAA scorebook](https://s3.amazonaws.com/fs.ncaa.org/Docs/stats/Stats_Manuals/BaseballSoftballScorebook.pdf) and [softball scoring rules](https://ncaaorg.s3.amazonaws.com/championships/sports/softball/rules/PRWSB_RulesBook.pdf) distinguish the nine- and seven-inning ERA bases. Baseball uses a DH. Softball pitchers can also hit. The game tracks outs as integers and displays innings with the final digit counting remaining outs. |
+
+[OBP](https://www.mlb.com/glossary/standard-stats/on-base-percentage) uses
+(H + BB + HBP) / (AB + BB + HBP + SF). AVG divides hits by at-bats and SLG
+divides total bases by at-bats. [OPS](https://www.mlb.com/glossary/standard-stats/on-base-plus-slugging)
+adds unrounded OBP and SLG and keeps both sets of counts.
+[ISO](https://www.mlb.com/glossary/advanced-stats/isolated-power) divides
+extra bases from hits by at-bats. [Batter K% and BB%](https://library.fangraphs.com/offense/rate-stats/)
+use plate appearances, including sacrifice bunts. Pitcher [K%](https://www.mlb.com/glossary/advanced-stats/strikeout-rate)
+and [BB%](https://www.mlb.com/glossary/advanced-stats/walk-rate) use recorded
+batters faced. [WHIP](https://www.mlb.com/glossary/standard-stats/walks-and-hits-per-inning-pitched)
+divides walks plus hits allowed by outs / 3. Runners and catchers have
+separate steal-attempt totals. Fielding percentage divides putouts plus
+assists by total chances.
+
+## Simulation and storage
+
+Each game carries its own statistics format. Version 2 vectors pack two
+small counts into a single code unit. Older arrays and packed vectors retain
+their original order. Opening simulations retain the previous engines for
+older leagues, including after an explicit weekly reset. The enhanced engine
+records opportunities at simulation time. Automatic soccer, volleyball and
+football games allocate additional opportunities from participation and team
+event counts. The diamond simulation records each plate appearance, models
+routine fielding errors with the bases empty and counts missed outs when
+crediting earned runs. The coached engine records its extra observations as
+deltas on committed events. No replay or read adds statistics to an old tape.
+
+The coached game has a narrower play model than the automatic adapter.
+Version 2 excludes unmodeled events from its box scores. Football omits sacks,
+interceptions, quarterback rushes and running-back targets. Basketball omits
+blocks, free throws and offensive rebounds. Diamond games omit fielding errors,
+unearned runs, hit-by-pitches and sacrifice flies. A pooled rate skips a game
+when a required input was never recorded. The other games remain available
+for that rate.
+
 ## Maintenance
 
-The private deployment bundle includes League, Week2, News, Season, Board, WeekReset, Core, Admin, Auth,
-InstructorAdapter and Code in that order. Preserve the existing manifest and
+Use the existing private deployment bundle order for every backend module.
+Preserve the existing manifest and
 Google project configuration. Publish only `site/` through the existing Pages
 workflow. Deploy the compatible backend before the frontend. Keep existing
 credentials, hashes, records and verified private backups intact.

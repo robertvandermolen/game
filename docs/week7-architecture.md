@@ -15,8 +15,12 @@ next scheduled matchup, currently in round 13. Scouting uses only prior
 results, including form, points or runs scored and allowed, sport-specific
 team totals, Elo, the published poll and the student's locked ranking system.
 The student starts with the last managed lineup. Changes must use distinct
-players eligible for the original slots. The Week 3 plan applies when its
-starter and reserve retain their respective roles.
+players eligible for the original slots. The latest confirmed playing-time
+plan applies when its starter and reserve retain their respective roles.
+The start action records that plan with the lineup. Later edits affect only
+unstarted games. Every call, resumed broadcast, posted box score and replay
+uses the plan captured at the start. Older games without an explicit plan
+use their original Week 3 confirmation.
 
 ## Saved transitions
 
@@ -28,7 +32,7 @@ Neither page entry nor a projection advances the contest.
 | Stage | Step | Committed change |
 | --- | --- | --- |
 | `pregame` | `draft` | Save the game lineup and pregame forecast without playing. |
-| `pregame` | `start` | Freeze the starters and record events through the first unresolved call. |
+| `pregame` | `start` | Record the starters, playing-time plan and events through the first unresolved call. |
 | `call` | `choose` | Check the call index and option ID, resolve that play once, then record events to the next call or final. |
 | `finish` | `finish` | Post the recorded result, other scheduled games and the new poll and ranking history. |
 | `review` | `review` | Save two distinct call indices, one to defend and one to reconsider. |

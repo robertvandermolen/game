@@ -260,13 +260,6 @@ var SportsStorage = (function () {
     return resolveWeekAccess(weeksForFeatures(configuredFlags), completion);
   }
 
-  // Allow a first confirmation even when several weeks opened in advance.
-  // Once Games 6 and 7 are recorded, a later relock cannot reopen the choice.
-  function playingTimeFrozen(state, progression) {
-    return progression.completedWeeks.week3 &&
-      (progression.unlockedWeeks.week5 || !!state.league.poll);
-  }
-
   function studentFeatures(configuredFlags, progression) {
     var flags = { traditionalScouting: true };
     // A feature has no student access until an implemented week explicitly
@@ -304,7 +297,6 @@ var SportsStorage = (function () {
       // is pure: only the explicit student advancement mutation starts games.
       if (flags.currentSeason === true) {
         league.season = state.league.season ? LeagueCore.seasonRules().project(state.league.season, league) : null;
-        if (league.season && league.season.decision) league.season.decision.frozen = playingTimeFrozen(state, progression);
       }
       // Project only bounded historical evidence, independently of earlier
       // weeks' interactive screens. Never attach stored reports directly.
@@ -318,6 +310,12 @@ var SportsStorage = (function () {
         if (!flags.currentSeason) { delete league.poll.media; delete league.poll.games; }
       }
       if (flags.coach) league.coach = LeagueCore.projectCoach(state.league, league);
+      // Only the next available action gets a preview. Deriving its fixture
+      // list reads the schedule, never the simulator or future results.
+      if (flags.currentSeason || flags.coachesPoll || flags.gameDay || flags.coach) {
+        var preview = LeagueCore.seasonRules().preview(league, state.league, flags);
+        if (preview) league.simulation = preview;
+      }
       if (typeof Week2Core === 'undefined') throw new Error('Week 2 projection rules are unavailable.');
       league = Week2Core.gateLeague(league, flags.statisticalRates === true);
       if (flags.recruiting !== true || (league.complete === true && flags.startingLineup === true)) {
@@ -593,9 +591,6 @@ var SportsStorage = (function () {
       if (request.action !== 'student.league.initialize' && (!current.features[required] || (required === 'recruiting' && recruitingClosed))) {
         fail('FEATURE_LOCKED', 'This activity is currently locked by your instructor.', false);
       }
-      if (isPlayingTime && playingTimeFrozen(state, current.progression)) {
-        fail('FEATURE_LOCKED', 'Week 3 is complete. Your playing-time decision is final for Week 5. Reload saved progress to review it.', false);
-      }
       // Already initialized is a read-only idempotent success, including a second device.
       if (request.action === 'student.league.initialize' && state.league) return { record: current, replayed: true };
       // The committed season is the durable advancement marker, even after an
@@ -731,7 +726,7 @@ var SportsStorage = (function () {
         'student.league.sign': ['accessCode', 'expectedVersion', 'playerId'],
         'student.league.interview': ['accessCode', 'expectedVersion', 'playerId', 'questionId'],
         'student.league.lineup': ['accessCode', 'expectedVersion', 'decisions', 'confirmed'],
-        'student.league.seasonAdvance': ['accessCode', 'expectedVersion'],
+        'student.league.seasonAdvance': ['accessCode', 'expectedVersion', 'confirmed'],
         'student.league.playingTime': ['accessCode', 'expectedVersion', 'decision', 'confirmed'],
         'student.league.boardReport': ['accessCode', 'expectedVersion', 'meeting', 'selection', 'confirmed'],
         'student.league.pollAdvance': ['accessCode', 'expectedVersion', 'checkpoint'],
@@ -749,6 +744,10 @@ var SportsStorage = (function () {
       if (!Object.prototype.hasOwnProperty.call(fields, request.action)) {
         fail('VALIDATION', 'The requested action is not supported.', false);
       }
+      // Reject the previous client's automatic page-load request, including
+      // during rollout or in an older tab that hasn't yet reloaded.
+      if (request.action === 'student.league.seasonAdvance' && request.confirmed !== true)
+        fail('VALIDATION', 'Reload the game, review your starting lineup and choose Simulate First 5 Games.', false);
       requireFields(request, ['apiVersion', 'action', 'requestId'].concat(fields[request.action]));
       if (request.action === 'health') {
         return locked(function () {

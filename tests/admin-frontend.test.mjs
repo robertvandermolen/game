@@ -608,3 +608,23 @@ test('Week 4 report inspection renders both saved pages and switches between dra
   assert.deepEqual(calls, []);
   assert.deepEqual(before, detail);
 });
+
+test("Playing Time inspection distinguishes assignment evidence, the active plan and a newer draft", async () => {
+  const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
+  const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
+  const context = vm.createContext({ SPORT_IDS, document: { getElementById: () => ({}) },
+    createAssetLoader: () => () => {}, esc: escapeText, localDate, renderSeasonAnalysis: () => "" });
+  vm.runInContext(source.slice(0, bootstrap) + '\nglobalThis.inspect=season=>seasonInspection({},season,true);', context);
+  const mock = (adjustment, confirmed = true) => ({
+    starterId: "a", reserveId: "b", statisticId: "rate:avg", adjustment, confirmed, updatedAt: "2026-12-23T18:00:00Z",
+    snapshot: { statistic: { label: "AVG", kind: "rate" }, comparison: { starter: { n: 5, total: 123456,
+      rate: { display: ".333", formula: "6 / 18" } } } }
+  });
+  const season = { originalDecision: mock("more"), activeDecision: mock("less"), decision: mock("same", false) };
+  const before = structuredClone(season);
+  const result = context.inspect(season);
+  assert.match(result, /Original confirmation.*more playing time.*Current confirmed plan.*less playing time.*Latest draft.*Maintain the current distribution/s);
+  assert.match(result, /Pooled rate.*\.333.*6 \/ 18/s);
+  assert.doesNotMatch(result, /123456|data-save-playing-time|data-season-start/);
+  assert.deepEqual(season, before);
+});

@@ -22,7 +22,7 @@ const all = [1, 2, 3, 4, 5, 6];
 function project(org, league, open = all) {
   const organization = { ...org, organizationId: "10000000-0000-4000-8000-000000000001", creationStatus: "created", createdAt: at };
   const row = { gameId: "league-001", state: { sport: org.sport, organization, league, version: 8, updatedAt: at, receipts: [] } };
-  const weeks = Object.fromEntries(all.map(n => ["week" + n, open.includes(n)]));
+  const weeks = Object.fromEntries([...all, 7].map(n => ["week" + n, open.includes(n)]));
   const { features } = Storage.normalizeFeatures({ weeks });
   return validateRecord(structuredClone(Storage.publicRecord(row, features)));
 }
@@ -32,7 +32,7 @@ function project(org, league, open = all) {
 function browse(record, run, hash = "#/home") {
   const writes = [];
   const actions = ["sign", "shortlist", "recordInterview", "saveLineup", "ensureSeason", "savePlayingTime",
-    "saveBoardReport", "advancePoll", "saveBallot", "saveGameDay"];
+    "saveBoardReport", "advancePoll", "saveBallot", "saveGameDay", "saveCoach"];
   const methods = Object.fromEntries(actions.map(name => [name, async () => writes.push(name)]));
   const env = controllerHarness(record, 1280, { hash, methods });
   const find = selector => env.root.querySelector(selector);
@@ -74,25 +74,58 @@ function earlyLeague(org) {
 }
 
 for (const sport of sports) test(sport + " resumes saved work across all six weeks without playing or saving", () => {
-  const { org, state, evidence } = fixture(sport);
+  const { org, state, evidence } = fixture(sport, { generatorVersion: 3 });
   const apply = (league, action) => LeagueCore.apply(league, org, { recordedAt: at, ...action });
   resume(project(org, earlyLeague(org)), 1, "recruiting", "[data-sign]");
   const lineup = apply(state, { type: "lineup", decisions: decisions(state).slice(0, 1), confirm: false });
   resume(project(org, lineup), 2, "lineup", '[data-decision-index="1"]');
+  const ready = structuredClone(state);
+  delete ready.season;
+  const opener = project(org, ready);
+  assert.equal(opener.league.simulation.stage, "season");
+  assert.ok(opener.league.simulation.fixtures.every(g => !("homeScore" in g) && !("awayScore" in g)));
+  browse(opener, ({ find, press }) => {
+    press("[data-continue]");
+    assert.match(find("[data-simulation]").textContent, /Your team · 5 games.*Elsewhere in the league · 9 games/s);
+    assert.equal(find("[data-season-start]").textContent.trim(), "Simulate First 5 Games");
+    assert.equal(find('[data-review-before-sim][data-route="playing-time"]'), null);
+    press('[data-review-before-sim][data-route="lineup"]');
+    assert.ok(find("[data-save-lineup]"));
+    press("[data-return-before-sim]");
+    assert.ok(find("[data-season-start]"));
+  });
   const { starterId, reserveId, statisticId, adjustment } = state.season.decision;
-  const plan = apply(state, { type: "playingTime", decision: { starterId, reserveId, statisticId, adjustment }, confirm: false });
+  const unconfirmed = structuredClone(state);
+  unconfirmed.season.decision = null;
+  const plan = apply(unconfirmed, { type: "playingTime", decision: { starterId, reserveId, statisticId, adjustment }, confirm: false });
   resume(project(org, plan), 3, "playing-time", '[data-save-playing-time="confirm"]');
   const report = { type: "boardReport", meetingId: "meeting1", selection: selection(evidence), confirm: true };
   const draft = apply(state, { ...report, confirm: false, selection: { ...report.selection, statisticId: null, playingTime: null } });
   resume(project(org, draft), 4, "board-report", '[data-report-section="2"][aria-pressed="true"]');
   const board = apply(draft, report);
-  resume(project(org, board), 5, "coaches-poll", "[data-poll-open]");
+  const nextTwo = project(org, board);
+  resume(nextTwo, 5, "coaches-poll", "[data-poll-open]");
+  browse(nextTwo, ({ find, press }) => {
+    assert.equal(find("[data-poll-open]").textContent.trim(), "Simulate 2 Games");
+    for (const page of ["lineup", "playing-time"]) {
+      assert.match(find("[data-simulation]").textContent, /Your team · 2 games.*Elsewhere in the league · 2 games/s);
+      press('[data-review-before-sim][data-route="' + page + '"]');
+      assert.ok(find("[data-save-" + page + "]"));
+      press("[data-return-before-sim]");
+      assert.ok(find("[data-poll-open]"));
+    }
+  }, "#/coaches-poll");
   const opening = apply(board, { type: "pollAdvance", checkpoint: "opening" });
   const order = opening.poll.teamIds;
   const ranked = apply(opening, { type: "ballot", order: order.slice(0, 2), evidenceId: null, confirm: false });
   resume(project(org, ranked), 5, "coaches-poll", "[data-poll-add]");
   const voted = apply(ranked, { type: "ballot", order, evidenceId: order[0] + ":record", confirm: true });
-  resume(project(org, voted), 6, "game-day", '[data-day-save="prepare"]');
+  const bye = project(org, voted);
+  resume(bye, 6, "game-day", '[data-day-save="prepare"]');
+  for (const page of ["game-day", "coaches-poll"]) browse(bye, ({ find }) => {
+    assert.match(find("[data-simulation]").textContent, /Your team · 0 games · Bye.*Elsewhere in the league · 2 games/s);
+    assert.equal(find("[data-review-before-sim]"), null);
+  }, "#/" + page);
 });
 
 test("waiting, closed scouting, independently relocked and out-of-order weeks hide inaccessible tools", () => {
@@ -186,6 +219,18 @@ test("Week 6 rankings open at the authorized stage, followed by the new ballot, 
     navigate("#/game-day?section=custom");
     assert.equal(find("[data-day-weight]"), null);
   });
+  browse(first, ({ find, press }) => {
+    assert.match(find("[data-simulation]").textContent, /Your team · 1 game.*Elsewhere in the league · 1 game/s);
+    press("[data-review-starters]");
+    assert.ok(find(".gd-lineup").open);
+    const pick = find("[data-day-pick]").dataset.dayPick;
+    press("[data-day-pick]");
+    press('[data-review-before-sim][data-route="playing-time"]');
+    assert.ok(find('[data-week-complete="3"]'));
+    press("[data-return-before-sim]");
+    assert.equal(find('[data-day-pick="' + pick + '"]').attributes["aria-pressed"], "true");
+    assert.ok(!find('[data-day-save="simulate"]').disabled);
+  }, "#/game-day");
   const { predictions: [game], starterIds } = first.league.gameDay;
   const upsetId = game.picks.poll === game.homeId ? game.awayId : game.homeId;
   day("first", "simulate", { starterIds, upsetId });
@@ -217,6 +262,15 @@ test("Week 6 rankings open at the authorized stage, followed by the new ballot, 
     assert.equal(find("[data-continue]"), null);
     assert.match(find(".assignment-status").textContent, /Week 6/i);
   });
+  browse(project(org, saved, [...all, 7]), ({ find, press }) => {
+    assert.match(find("[data-simulation]").textContent, /Your team · 1 game.*Elsewhere in the league · 1 game/s);
+    assert.ok(find('[data-coach-save="start"]'));
+    press("[data-review-starters]");
+    press('[data-review-before-sim][data-route="playing-time"]');
+    assert.ok(find('[data-save-playing-time="confirm"]'));
+    press("[data-return-before-sim]");
+    assert.ok(find('[data-coach-save="start"]'));
+  }, "#/coach");
   apply({ type: "lineup", decisions: decisions(saved), confirm: false });
   const reopened = project(org, saved);
   resume(reopened, 2, "lineup", '[data-save-lineup="confirm"]');
@@ -234,4 +288,42 @@ test("Week 6 rankings open at the authorized stage, followed by the new ballot, 
   assert.deepEqual(restored.league.gameDay, complete.league.gameDay);
   assert.deepEqual(restored.league.poll, complete.league.poll);
   assert.deepEqual(restored.league.season, complete.league.season);
+});
+
+
+test("an eligible student's direct entry, refresh and review are inert until a single explicit season start", async () => {
+  const { org, state, evidence } = fixture("football");
+  const ready = structuredClone(state);
+  delete ready.season;
+  const projected = project(org, ready);
+  const wait = Promise.withResolvers();
+  let calls = 0;
+  const env = controllerHarness(projected, 375, { hash: "#/playing-time",
+    methods: { ensureSeason: async () => { calls++; await wait.promise; } } });
+  const find = key => env.root.querySelector(key);
+  try {
+    assert.ok(find("[data-season-start]"));
+    await env.controller.testing.reload();
+    env.navigate("#/home");
+    click(env, find("[data-continue]"));
+    assert.equal(calls, 0);
+    const play = find("[data-season-start]");
+    click(env, play);
+    assert.match(find(".working-notice").textContent, /Simulating your first five/);
+    assert.ok(find("[data-season-start]").disabled);
+    click(env, play);
+    assert.equal(calls, 1);
+    wait.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+  } finally { env.controller.dispose(); }
+  browse(project(org, ready, [3]), ({ find }) => {
+    assert.ok(find("[data-season-start]"));
+    assert.equal(find("[data-review-before-sim]"), null);
+  }, "#/playing-time");
+  const report = LeagueCore.apply(state, org, { type: "boardReport", meetingId: "meeting1",
+    selection: selection(evidence), confirm: true, recordedAt: at });
+  browse(project(org, report, [5]), ({ find }) => {
+    assert.ok(find("[data-poll-open]"));
+    assert.equal(find("[data-review-before-sim]"), null);
+  }, "#/coaches-poll");
 });

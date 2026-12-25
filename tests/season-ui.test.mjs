@@ -86,20 +86,27 @@ for (const sport of sports) test(sport + ': public season contracts render home,
   assert.equal(confirmed.decision.usageAdjustment.effectiveAfterGame, 5);
   assert.ok(confirmed.decision.snapshot.starter.logs.length === 5);
   const editable = renderSeasonAnalysis({ ...league, season: confirmed }, { ...confirmed.decision }, { assignment: true });
-  assert.match(editable, /WEEK 3 COMPLETE.*until Week 5 opens/s);
+  assert.match(editable, /WEEK 3 COMPLETE.*stays editable/s);
   assert.match(editable, /data-save-playing-time="draft"/);
   assert.ok(editable.indexOf("WEEK 3 COMPLETE") < editable.indexOf("season-comparison-controls"));
   const catchUp = renderSeasonAnalysis(league, { ...view }, { assignment: true, week5Open: true });
-  assert.match(catchUp, /Once you confirm, your decision is final/);
+  assert.doesNotMatch(catchUp, /decision is final/);
   assert.doesNotMatch(catchUp, /WEEK 3 COMPLETE/);
   assert.match(catchUp, /data-save-playing-time="confirm"/);
-  const frozen = renderSeasonAnalysis({ ...league, season: { ...confirmed, decision: { ...confirmed.decision, frozen: true } } },
-    { ...view, adjustment: 'less' }, { assignment: true });
-  assert.match(frozen, /WEEK 3 COMPLETE.*final for Week 5/s);
-  assert.doesNotMatch(frozen, /data-save-playing-time|unsaved changes|Read-only student preview/);
-  assert.equal((frozen.match(/<select data-season-field="[^"]+"[^>]* disabled/g) || []).length, 3);
-  assert.match(frozen, /<fieldset disabled>.*value="more" data-season-adjustment checked/s);
-  assert.match(frozen, /data-season-target/);
+  const draft = Season.applyDecision(decision, league, { starterId: pair.starterId, reserveId: pair.reserveId, statisticId: pair.statisticIds[0], adjustment: 'less', confirm: false, recordedAt: '2026-12-25T18:00:00Z' });
+  const revised = validateSeason(Season.project(draft, league));
+  assert.equal(revised.decision.confirmed, false);
+  assert.equal(revised.activeDecision.adjustment, 'more');
+  assert.equal(revised.originalDecision.adjustment, 'more');
+  for (const checkpoint of ["opening", "nightOff", "forecast", "coach"]) {
+    const markup = renderSeasonAnalysis({ ...league, poll: { checkpoint }, season: revised },
+      { ...revised.decision }, { assignment: true, completedWeeks: { week3: true } });
+    assert.match(markup, /WEEK 3 COMPLETE.*Draft saved.*Confirmed plan/s);
+    assert.match(markup, /data-save-playing-time="confirm"/);
+    assert.match(markup, /<fieldset>.*value="less" data-season-adjustment checked/s);
+    assert.doesNotMatch(markup, /reopens Week 3|final for Week 5|<select data-season-field="[^"]+"[^>]* disabled/);
+    assert.match(markup, /data-season-target/);
+  }
   const rateId = pair.statisticIds.find(id => id.startsWith('rate:'));
   if (rateId) {
     const rates = renderSeasonAnalysis(league, { ...view, statisticId: rateId });
@@ -137,6 +144,7 @@ test('season advancement and coaching saves retain exact requests after response
     send: async request => {
       requests.push(request);
       if (request.action === 'student.league.seasonAdvance') {
+        assert.equal(request.confirmed, true);
         loaded = { ...base, version: 18, league: publicLeague };
         if (loseResponse) { loseResponse = false; throw new ApiError('TRANSPORT', 'Fictional lost response', { uncertain: true }); }
       }

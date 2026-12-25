@@ -22,6 +22,11 @@ var PollCore = (function () {
   ];
   function roundOf(rule) { return rule.coached ? season().nextStudentFixture(rule.afterRound).round : rule.round; }
   function checkpointIndex(key) { return CHECKPOINTS.findIndex(function (rule) { return rule.key === key; }); }
+  function nextRound(saved) {
+    var rule = CHECKPOINTS[saved ? checkpointIndex(saved.checkpoint) + 1 : 0];
+    if (!rule) fail('No further simulation is scheduled.');
+    return roundOf(rule);
+  }
   function complete(saved) {
     var first = saved && saved.editions && saved.editions[0];
     return !!(first && first.checkpoint === 'opening' && first.ballot && first.ballot.confirmed === true);
@@ -283,7 +288,10 @@ var PollCore = (function () {
     var count = 0, active = null;
     saved.segments.forEach(function (part, i) {
       var rule = CHECKPOINTS[i], round = roundOf(rule);
-      if (part.throughRound !== round || !!rule.managed !== Array.isArray(part.starterIds) ||
+      // New openings persist the lineup reviewed for Games 6–7. Earlier
+      // openings have no starterIds and retain the season's original slots.
+      var hasLineup = !!rule.managed || rule.key === 'opening' && part.engineVersion === 2;
+      if (part.throughRound !== round || hasLineup !== Array.isArray(part.starterIds) ||
           !!rule.coached !== !!part.coachedGameId) fail();
       var games, table;
       if (history) {
@@ -336,7 +344,7 @@ var PollCore = (function () {
       ballot: copy(saved.ballot), editions: editions, impact: season().usageHistory(view, saved.segments[0]),
       media: history && history.length ? news().gameDayEdition(view, history, saved.editions) : news().pollEdition(view, saved.editions) };
   }
-  return { through: through, advance: advance, save: save, project: project, complete: complete, validate: validate,
+  return { through: through, nextRound: nextRound, advance: advance, save: save, project: project, complete: complete, validate: validate,
     standings: standings, tally: tally, philosophies: philosophies };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = PollCore;

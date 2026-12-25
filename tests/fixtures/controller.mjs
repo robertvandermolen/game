@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { createRequire } from "node:module";
+import { renderCoach, bindCoach } from "../../site/assets/coach.js";
 import { renderGameDay, bindGameDay } from "../../site/assets/game-day.js";
 import { nextStep } from "../../site/assets/next-step.js";
 import { renderNavigation, renderFrontOffice, sectionAllowed } from "../../site/assets/navigation.js";
@@ -12,7 +13,7 @@ import { workingButton, workingNotice } from "../../site/assets/working.js";
 import { renderWeekStatus } from "../../site/assets/week-status.js";
 import { bindBoardReport, renderBoardReport } from "../../site/assets/board-report.js";
 import { renderPressRow } from "../../site/assets/press-row.js";
-import { statHelp } from "../../site/assets/stat-help.js";
+import { bindStatHelp, statHelp, statTerm } from "../../site/assets/stat-help.js";
 import { athleticText, escapeText } from "../../site/assets/athletic-type.js";
 const Week2Core = createRequire(import.meta.url)("../../backend/apps_script/Week2.gs");
 
@@ -137,9 +138,9 @@ function controllerHarness(initialRecord = controllerRecord(), width = 1280, { h
     retry: async () => { session.hasPendingSave = false; record.version++; },
     ...methods,
   };
-  const context = vm.createContext({ renderGameDay, bindGameDay, sportLabel, sportFamily, nextStep,
+  const context = vm.createContext({ renderCoach, bindCoach, renderGameDay, bindGameDay, sportLabel, sportFamily, nextStep,
     renderNavigation, renderFrontOffice, sectionAllowed, renderSchedule,
-    document, location, URLSearchParams, Intl, console, statHelp, renderWeekStatus, renderPoll, bindPoll, currentLeague, workingButton, workingNotice, renderBoardReport, bindBoardReport, renderPressRow, bindSportsCentral: (_root, options) => { mediaBindings.last = options; return () => mediaBindings.disposals++; }, bindPressRow: () => () => {}, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents, setTimeout, clearTimeout, esc: escapeText, athleticText,
+    document, location, URLSearchParams, Intl, console, bindStatHelp, statTerm, statHelp, renderWeekStatus, renderPoll, bindPoll, currentLeague, workingButton, workingNotice, renderBoardReport, bindBoardReport, renderPressRow, bindSportsCentral: (_root, options) => { mediaBindings.last = options; return () => mediaBindings.disposals++; }, bindPressRow: () => () => {}, renderSeasonHome, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents, setTimeout, clearTimeout, esc: escapeText, athleticText,
     window: { innerWidth: width, innerHeight: 844, scrollTo() {}, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) },
     history: { replaceState(_state, _title, url) { location.hash = url.startsWith("#") ? url : ""; } },
     createPortraitObserver: () => () => {}, renderLogo: async () => "",

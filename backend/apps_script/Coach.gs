@@ -38,13 +38,16 @@ var CoachCore = (function () {
       index(review.reconsider) && review.defend !== review.reconsider);
   }
   function complete(saved) {
-    return !!(saved && saved.version === 1 && saved.history && saved.history.length &&
+    return !!(saved && [1, 2].indexOf(saved.version) >= 0 && saved.history && saved.history.length &&
       validReview(saved.game, saved.review));
   }
-  function lineupPlan(world, starterIds) {
-    var a = world.season.decision.usageAdjustment;
-    return { starterId: a.starterId, reserveId: a.reserveId, direction: a.direction,
-      applies: starterIds.indexOf(a.starterId) >= 0 && starterIds.indexOf(a.reserveId) < 0 };
+  function gamePlan(world, saved, played) {
+    if (!saved || !saved.game) return season().activePlan(world, played);
+    // Games started by the old client used the then-immutable Week 3
+    // submission. Keep that plan even if a later management edit is saved.
+    if (saved.version === 1) return season().planSnapshot(world.season.decision);
+    season().validatePlan(world, saved.plan, played);
+    return saved.plan;
   }
   // The original league generator gave recruits recruiting numbers. Once
   // signed, their numbers continue the roster, including on validation reads.
@@ -116,13 +119,14 @@ var CoachCore = (function () {
     var prediction = forecast.predictions.find(function (p) { return p.id === fixture.id; });
     if (!prediction) fail('The next matchup needs a pregame forecast.');
     var home = fixture.home === 0 ? 0 : 1, index = fixture.home || fixture.away;
-    var opponent = world.opponents[index - 1], plan = lineupPlan(world, starterIds);
+    var opponent = world.opponents[index - 1], frozen = gamePlan(world, state.coach, view.completedGames);
+    var plan = season().lineupPlan(starterIds, frozen.usageAdjustment);
     var input = { sportKey: world.sportKey, seed: world.season.seed + '|coach|1|' + fixture.id,
       teams: clubs(world, opponent), players: [players(world.roster, true), players(opponent.roster, true)],
       starters: [starterIds.slice(), world.season.starters[index].slice()], home: home,
-      usageAdjustment: plan.applies ? copy(world.season.decision.usageAdjustment) : null,
+      usageAdjustment: plan.applies ? copy(frozen.usageAdjustment) : null,
       win: home === 0 ? prediction.homeWin : prediction.awayWin, draw: prediction.draw };
-    return { view: view, plan: plan, input: input, fixture: fixture, forecast: forecast };
+    return { view: view, plan: plan, frozen: frozen, input: input, fixture: fixture, forecast: forecast };
   }
   function project(world, state) {
     var saved = state.coach || null, ids = saved ? saved.starterIds : state.gameDay.starterIds;
@@ -160,9 +164,10 @@ var CoachCore = (function () {
       fields(action, base.concat('starterIds'));
       if (!season().validStarters(world, action.starterIds)) fail('Choose one distinct eligible player for each position.');
       var start = context(world, state, action.starterIds);
-      state.coach = { version: 1, gameId: start.fixture.id, starterIds: action.starterIds.slice(),
+      state.coach = { version: 2, gameId: start.fixture.id, starterIds: action.starterIds.slice(),
         forecast: start.forecast, game: action.step === 'start' ? engine().start(start.input) : null,
         history: [], review: null };
+      if (state.coach.game) state.coach.plan = start.frozen;
     } else if (current === 'call' && action.step === 'choose') {
       fields(action, base.concat(['index', 'optionId']));
       if (action.index !== saved.game.calls.length || typeof action.optionId !== 'string' ||
@@ -175,7 +180,7 @@ var CoachCore = (function () {
       fields(action, base);
       var final = context(world, state, saved.starterIds);
       state.poll = polls().advance(world, state.poll, 'coach', saved.starterIds,
-        { id: final.fixture.id, result: engine().result(final.input, saved.game) });
+        { id: final.fixture.id, result: engine().result(final.input, saved.game), plan: final.frozen });
       saved.history = history(world, state.poll, state.gameDay.formula, saved);
     } else if (current === 'review' && action.step === 'review') {
       fields(action, base.concat(['defend', 'reconsider']));
@@ -188,9 +193,14 @@ var CoachCore = (function () {
   }
   function validate(world, state) {
     var saved = state.coach;
-    if (!saved || saved.version !== 1 || !state.gameDay || !state.poll ||
+    if (!saved || [1, 2].indexOf(saved.version) < 0 || !state.gameDay || !state.poll ||
         !season().validStarters(world, saved.starterIds) || !Array.isArray(saved.history)) fail();
-    fields(saved, ['version', 'gameId', 'starterIds', 'forecast', 'game', 'history', 'review']);
+    var allowed = ['version', 'gameId', 'starterIds', 'forecast', 'game', 'history', 'review'];
+    if (saved.version === 2 && saved.game) {
+      fields(saved.plan, ['statisticId', 'usageAdjustment']);
+      allowed.push('plan');
+    }
+    fields(saved, allowed);
     var c = context(world, state, saved.starterIds);
     if (saved.gameId !== c.fixture.id || !day().same(saved.forecast, c.forecast)) fail();
     if (saved.game !== null) engine().validate(c.input, saved.game);
@@ -200,7 +210,8 @@ var CoachCore = (function () {
       var part = state.poll.segments[state.poll.segments.length - 1];
       var vector = season().coachedVector(world, c.fixture, engine().result(c.input, saved.game));
       var stored = part.games.find(function (g) { return g[1] === 0 || g[2] === 0; });
-      if (!day().same(stored, vector) || !day().same(part.starterIds, saved.starterIds)) fail();
+      if (!day().same(stored, vector) || !day().same(part.starterIds, saved.starterIds) ||
+          !day().same(c.frozen, season().planSnapshot(part))) fail();
       if (saved.review !== null) {
         fields(saved.review, ['defend', 'reconsider']);
         if (!validReview(saved.game, saved.review)) fail();

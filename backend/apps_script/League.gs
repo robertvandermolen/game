@@ -290,6 +290,80 @@ var LeagueCore = (function () {
     return s;
   }
 
+  // New totals have their own stream. Existing generations keep the exact
+  // original player and report draws and never receive projected new totals.
+  function additionalStats(s, sport, position, random) {
+    function draw(low, high) { return integer(random, low, high); }
+    function share(n, low, high) { return Math.round(n * draw(low, high) / 100); }
+    if (sport === 'soccer' && position !== 'GK') {
+      var matches = s.minutes / 90;
+      s.passAttempts = Math.max(s.assists, Math.round(matches * (position === 'FWD' ? draw(13,36) : draw(28,74))));
+      s.passCompletions = Math.max(s.assists, share(s.passAttempts, 61, 93));
+      s.keyPasses = Math.min(s.passCompletions-s.assists, Math.round(matches * draw(2, position === 'MID' ? 31 : 17) / 10));
+      if (position !== 'FWD') {
+        s.tackles = Math.round(matches * draw(14,44) / 10);
+        s.tacklesWon = share(s.tackles, 43, 85);
+        s.interceptions = Math.round(matches * draw(7,31) / 10);
+        if (position === 'DEF') s.clearances = Math.round(matches * draw(14,68) / 10);
+      }
+    } else if (sport === 'volleyball') {
+      if (['L','OH','OPP'].indexOf(position) >= 0) {
+        s.receptions = s.sets * (position === 'L' ? draw(4,9) : draw(1,5));
+        s.receptionErrors = share(s.receptions, 2, 13);
+      }
+      if (position === 'L' || position === 'S') {
+        // Setters occasionally attack. A libero's rare legal attack occurs
+        // below net height and is not used for lineup comparisons.
+        s.attacks = Math.max(1, share(s.sets, 3, position === 'S' ? 85 : 12));
+        s.kills = share(s.attacks, 0, position === 'S' ? 35 : 15);
+        s.attackErrors = share(s.attacks, 2, 20);
+        s.hitPct = round((s.kills - s.attackErrors) / s.attacks, 3);
+      }
+    } else if (sport === 'football') {
+      s.snaps = s.gp * draw(28,72);
+      if (position === 'QB') s.snaps = Math.max(s.snaps, s.passAttempts + s.rushAttempts);
+      if (['RB','WR','TE'].indexOf(position) >= 0) {
+        s.targets = Math.ceil(s.receptions * 100 / draw(51,86));
+        s.snaps = Math.max(s.snaps,s.targets + s.rushAttempts);
+      }
+      if (position === 'OL') s.passBlockSnaps = share(s.snaps, 38, 65);
+      if (position === 'K') {
+        s.extraPointAttempts = s.gp * draw(2,5);
+        s.extraPoints = s.extraPointAttempts - draw(0,3);
+        s.snaps = s.fgAttempts + s.extraPointAttempts;
+      }
+      if (position === 'P') {
+        s.inside20 = share(s.punts, 16, 51);
+        s.snaps = s.punts;
+      }
+    } else if (sport === 'baseball' || sport === 'softball') {
+      if (s.ab) {
+        s.sacHits = draw(0, sport === 'softball' ? 8 : 5);
+        s.plateAppearances = s.ab + s.walks + s.hbp + s.sacFlies + s.sacHits;
+        s.battingStrikeouts = Math.min(s.ab - s.hits, share(s.plateAppearances, 8, 33));
+        var attempts = share(s.hits - s.hr + s.walks + s.hbp, 4, 33);
+        s.steals = share(attempts, 52, 91);
+        s.caughtStealing = attempts - s.steals;
+      }
+      if (position === 'P') {
+        s.hitsAllowed = share(s.outs, 20, 43);
+        s.walksAllowed = share(s.outs, 6, 21);
+        // BF is generated directly, with other reaches and outs on the bases.
+        // It cannot be reconstructed from innings, hits and walks alone.
+        s.battersFaced = s.outs + s.hitsAllowed + s.walksAllowed + draw(0,12) - draw(0,8);
+      } else {
+        s.putouts = s.gp * draw(position === 'C' ? 4 : 1, position === 'C' ? 10 : 3);
+        s.fieldingAssists = position === 'OF' ? draw(0,9) : share(s.gp, 35, position === 'C' ? 105 : 260);
+        s.errors = share(s.putouts + s.fieldingAssists, 0, position === 'IF' ? 7 : 4);
+        if (position === 'C') {
+          var tries = share(s.gp, 30, 93);
+          s.runnersCaught = share(tries, 13, 54);
+          s.stealsAllowed = tries - s.runnersCaught;
+        }
+      }
+    }
+  }
+
   var OBSERVATIONS = {
     PG: ['Called the second action early after the first screen was denied.', 'Two cross-court passes were late against a trapping defense.'],
     SG: ['Relocated to the weak-side corner when the ball entered the post.', 'Needed a second reminder to find the cutter after a switch.'],
@@ -384,6 +458,11 @@ var LeagueCore = (function () {
     OF: ['taking a direct route to the gap and setting up the relay', 'The route into the gap kept the relay available. A shallow fly drew a late first step; review the starting depth and communication rules before choosing an outfield assignment from the batting line.', 'I would practice the first step on shallow flies from the starting depth you want us to use.', 'How deep would you position me, and who makes the call on a shallow fly between fielders?']
   };
   function roleStatLine(config, role, s) {
+    if (role === 'DEF' && s.tackles) return s.tacklesWon + ' tackles won from ' + s.tackles + ' tackles, with ' + s.interceptions + ' interceptions.';
+    if (role === 'MID' && s.passAttempts) return s.passCompletions + ' completed passes from ' + s.passAttempts + ' attempts, with ' + s.keyPasses + ' key passes and ' + s.assists + ' assists.';
+    if (role === 'L' && s.receptions) return s.digs + ' digs and ' + s.receptionErrors + ' reception errors on ' + s.receptions + ' serves received.';
+    if (role === 'CATCHER' && s.runnersCaught !== undefined) return s.runnersCaught + ' runners caught stealing and ' + s.stealsAllowed + ' steals allowed, with ' + s.hits + ' hits in ' + s.ab + ' at-bats.';
+    if (role === 'OL' && s.passBlockSnaps) return s.sacksAllowed + ' sacks allowed on ' + s.passBlockSnaps + ' pass-blocking snaps.';
     switch (role) {
       case 'PG': return s.assists + ' assists and ' + s.turnovers + ' turnovers in ' + s.gp + ' games.';
       case 'SG': return s.threePm + ' makes from ' + s.threePa + ' three-point attempts, with ' + s.assists + ' assists.';
@@ -445,8 +524,9 @@ var LeagueCore = (function () {
     var age = integer(random, 21, 33);
     var player = Object.assign({ id: id, name: firsts[offset % firsts.length] + ' ' + lasts[(offset * 17 + Math.floor(offset / firsts.length)) % lasts.length], position: position, positionLabel: positionLabel(config, position), number: number, age: age }, bodyFor(random, config, position), {
       experience: Math.max(0, age - integer(random, 20, 23)), salary: salary, contractYears: integer(random, 1, 3), team: team,
-      stats: statsFor(random, config, position, state.generatorVersion), portraitId: Object.prototype.hasOwnProperty.call(state.portraitAssignments, id) ? state.portraitAssignments[id] : null
+      stats: statsFor(random, config, position, Math.min(state.generatorVersion, 2)), portraitId: Object.prototype.hasOwnProperty.call(state.portraitAssignments, id) ? state.portraitAssignments[id] : null
     });
+    if (state.generatorVersion === 3) additionalStats(player.stats, config.family, position, rng(state.seed + '|opportunities|' + id));
     player.report = reportFor(random, config, player);
     return player;
   }
@@ -574,7 +654,7 @@ var LeagueCore = (function () {
     return result;
   }
   function validate(state, organization) {
-    if (!object(state) || state.schemaVersion !== 1 || (state.generatorVersion !== 1 && state.generatorVersion !== 2) ||
+    if (!object(state) || state.schemaVersion !== 1 || ([1,2,3].indexOf(state.generatorVersion) === -1) ||
         typeof state.seed !== 'string' || state.seed.length < 16 || state.seed.length > 200 ||
         typeof state.leagueId !== 'string' || state.leagueId.length < 8 || state.leagueId.length > 100 ||
         !Object.prototype.hasOwnProperty.call(CONFIGS, state.sportKey) ||
@@ -620,7 +700,7 @@ var LeagueCore = (function () {
   }
   function create(options) {
     if (!object(options)) fail('VALIDATION', 'League setup is incomplete.');
-    var state = { schemaVersion: 1, generatorVersion: 2, seed: options.seed, leagueId: options.leagueId, sportKey: sportKeyFor(options.sport), signedIds: [], shortlistIds: [], portraitAssignments: {}, recruitingEvents: [], recruitingHistoryComplete: true };
+    var state = { schemaVersion: 1, generatorVersion: 3, seed: options.seed, leagueId: options.leagueId, sportKey: sportKeyFor(options.sport), signedIds: [], shortlistIds: [], portraitAssignments: {}, recruitingEvents: [], recruitingHistoryComplete: true };
     checkOrganization(options.organization, state.sportKey);
     if (typeof state.seed !== 'string' || state.seed.length < 16 || state.seed.length > 200 || typeof state.leagueId !== 'string' || state.leagueId.length < 8 || state.leagueId.length > 100) fail('VALIDATION', 'A private league seed and league ID are required.');
     var generated = generate(state, options.organization);
@@ -660,7 +740,7 @@ var LeagueCore = (function () {
       totalSpots: config.totalSpots, budget: current.budget, startingBudget: config.startingBudget,
       payroll: roster.reduce(function (sum, p) { return sum + p.salary; }, 0), shortlistIds: state.shortlistIds.slice(),
       complete: roster.length === config.totalSpots, opponents: generated.opponents, history: generated.history,
-      config: { currency: config.currency, currencyLabel: config.currencyLabel, rosterColumns: copy(config.rosterColumns), statColumns: copy(config.statColumns), positions: copy(config.positions) }
+      config: { statsVersion: state.generatorVersion === 3 ? 2 : 1, currency: config.currency, currencyLabel: config.currencyLabel, rosterColumns: copy(config.rosterColumns), statColumns: copy(config.statColumns), positions: copy(config.positions) }
     };
   }
   function apply(state, organization, action) {
@@ -715,7 +795,8 @@ var LeagueCore = (function () {
       } else {
         if (!state.season) fail('VALIDATION', 'The opening five games must be recorded first.');
         if (!object(action.decision)) fail('VALIDATION', 'Choose a valid playing-time decision.');
-        seasonNext.season = seasonRules().applyDecision(state.season, seasonLeague, Object.assign({}, action.decision, { confirm: action.confirm, recordedAt: action.recordedAt }));
+        seasonNext.season = seasonRules().applyDecision(state.season, seasonLeague,
+          Object.assign({}, action.decision, { confirm: action.confirm, recordedAt: action.recordedAt }), false, state);
       }
       return validate(seasonNext, organization);
     }
@@ -764,6 +845,7 @@ var LeagueCore = (function () {
     if (!object(state) || !CONFIGS[state.sportKey] || !Array.isArray(state.signedIds)) fail('VALIDATION', 'The saved league is invalid.');
     return { week1: state.signedIds.length === configFor(state).needs.length,
       week2: !!(state.week2 && state.week2.confirmed === true),
+      // The first confirmed submission survives later plan revisions and drafts.
       week3: !!(state.season && state.season.decision && state.season.decision.confirmed === true),
       week4: !!(state.boardReports && state.boardReports.meeting1 && state.boardReports.meeting1.confirmed),
       week5: !!state.poll && pollRules().complete(state.poll),

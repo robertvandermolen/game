@@ -56,10 +56,10 @@ test('original ASPN identity, one visible feature and six bounded variants use s
 test('graphics use historical records, escaped facts and team fallback for unavailable portraits', () => {
   const data = league(); const story = data.season.media.stories[3];
   const html = renderMediaGraphic(data, story, { compact: true });
-  assert.match(html, /2–1/); assert.doesNotMatch(html, /4–1/); assert.match(html, /media-graphic--compact/);
+  assert.match(html, /data-stat-name="Team record"/); assert.match(html, /2–1/); assert.doesNotMatch(html, /4–1/); assert.match(html, /media-graphic--compact/);
   const player = data.season.media.stories[1]; data.roster = []; player.playerName = '<fictional>'; player.headline = '<unsafe>'; player.summary = '& nothing invented';
   const fallback = renderMediaGraphic(data, player);
-  assert.doesNotMatch(fallback, /<canvas/); assert.match(fallback, /broadcast-player-fallback/); assert.match(fallback, /&lt;fictional&gt;/);
+  assert.match(fallback, /data-stat-name="Points scored"/); assert.doesNotMatch(fallback, /<canvas/); assert.match(fallback, /broadcast-player-fallback/); assert.match(fallback, /&lt;fictional&gt;/);
   const feature = renderSportsCentral(data); assert.match(feature, /&lt;unsafe&gt;/); assert.match(feature, /&amp; nothing invented/);
 });
 test('eight-second rotation, manual navigation and dots retain one focusable slide without auto announcements', () => {
@@ -92,6 +92,8 @@ test('ticker groups match, fill the viewport, preserve rendered logos on resize 
 test('touch swipes advance horizontally, preserve vertical scrolling and route only explicit facts', () => {
   const c = controller(); const story = { dataset: { broadcastStory: 'story-2' } }; c.root.children = [story];
   c.root.fire('click', { target: { closest: selector => selector === '[data-broadcast-story]' ? story : null } }); assert.deepEqual(c.selected, ['story-2']);
+  c.root.fire('click', { target: { closest: selector => selector === '[data-stat-help]' ? {} : story } });
+  assert.deepEqual(c.selected, ['story-2']);
   const game = { dataset: { broadcastGame: 'game-1' } }; c.root.children.push(game); c.root.fire('click', { target: { closest: selector => selector === '[data-broadcast-game]' ? game : null } }); assert.deepEqual(c.games, ['game-1']);
   c.carousel.fire('pointerdown', { pointerType: 'touch', clientX: 170, clientY: 20 }); c.carousel.fire('pointerup', { clientX: 80, clientY: 25 }); assert.equal(c.track.style.values['--broadcast-index'], '1');
   c.carousel.fire('pointerdown', { pointerType: 'touch', clientX: 170, clientY: 20 }); c.carousel.fire('pointerup', { clientX: 160, clientY: 180 }); assert.equal(c.track.style.values['--broadcast-index'], '1');

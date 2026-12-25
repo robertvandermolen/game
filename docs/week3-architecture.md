@@ -2,8 +2,8 @@
 
 The existing GitHub Pages `/game/` site, restricted Sheet and owner-executed
 Apps Script deployment remain the only game. API version 1, save schema 3 and
-league generator versions 1 and 2 are preserved. Existing leagues acquire no
-season data until an eligible student advances; deployment never rewrites them.
+league generator versions 1 and 2 are preserved alongside version 3. Existing
+leagues acquire no season data until an eligible student explicitly advances.
 
 ## Access and completion
 
@@ -11,7 +11,10 @@ season data until an eligible student advances; deployment never rewrites them.
 and `playingTime` under Week 3. All three default false. Configured class access
 and anonymous league overrides remain independent. Student access requires the
 Week 3 unlock, full recruiting and saved Week 2 lineup confirmation. Earlier
-locks do not erase earlier completion facts. Week 4 adds [Board Meeting 1](week4-architecture.md). Week 5 adds the [Coaches Poll](week5-architecture.md). Weeks 6–16 fail closed.
+locks do not erase earlier completion facts. Week 4 adds [Board Meeting 1](week4-architecture.md).
+Week 5 adds the [Coaches Poll](week5-architecture.md), followed by
+[Game Day](week6-architecture.md) and [the coached game](week7-architecture.md).
+Weeks 8–16 remain unavailable.
 
 `LeagueCore.completion()` reads Week 3 completion only from a confirmed saved
 season decision. Home retains one assignment card for the earliest unfinished
@@ -22,11 +25,19 @@ An ineligible student payload contains no season, news, game logs or assignment
 snapshots, including when an instructor opens Week 3 ahead of the student.
 
 `student.get`, login, administrative detail and View as Student do not simulate.
-The eligible student controller automatically requests
-`student.league.seasonAdvance` with the current record version. Read-only preview
+The **Simulate First 5 Games** button requests
+`student.league.seasonAdvance` with the current record version and
+`confirmed: true`. Cached clients that send the old automatic advancement
+request cannot start the season. Read-only preview
 has no advancement method. A completed season marker makes subsequent requests
 idempotent even after an old request receipt expires. Locks also protect all
 playing-time saves on the backend.
+
+`SeasonCore.preview` uses the same calendar and poll checkpoints as the
+advancement actions. The gated `league.simulation` projection includes only
+the upcoming fixtures, team identities and applicable management information.
+Opening the season plays 14 league games in seven rounds. The student has
+two byes and five games. Reviewing a lineup never advances the schedule.
 
 ## Domain boundaries
 
@@ -46,8 +57,10 @@ uses a separate deterministic stream. Existing recruiting profiles, names,
 statistics, reports, budgets and portraits remain unchanged. Student projections
 exclude private seeds, profiles and future outcomes.
 
-The five-team league uses a double round-robin schedule with byes. Complete
-rounds run only through the student's fifth played game; other teams can have a
+The five-team league uses a rotating schedule with byes. The opening view
+shows the first ten rounds of the same calendar used later by Coaches Poll,
+including the student's round 10 bye. Complete rounds run only through the
+student's fifth played game. Other teams can have a
 different played count because of byes. Standings derive entirely from recorded
 results. Upcoming fixtures contain identities and dates, with no outcomes.
 Scores and player lines are permanent historical events, independent of later
@@ -104,8 +117,16 @@ The backend supplies viable same-position starter/reserve pairs and valid
 statistics from recorded appearances. The assignment saves one choice of more,
 unchanged or less reserve participation. The server derives both players' roles,
 game histories, statistical comparison and the selected statistic snapshot;
-clients cannot supply those facts. Drafts persist, confirmation completes Week
-3, and the saved adjustment takes effect only after the fifth game. There are no
+clients cannot supply those facts. The first confirmation completes Week 3
+and retains the full evidence in `season.decision` on the server. For a legacy
+league, the saved confirmation is the earliest surviving evidence. A later
+`currentPlan` or `planDraft` stores only a validated selection and timestamp.
+The student editor reads the latest edit in its projected `decision`, the
+effective confirmation in `activeDecision` and the assignment evidence in
+`originalDecision`. Drafts never displace a confirmed plan or reopen Week 3.
+Instructor access still controls editing. Each new simulation captures the
+confirmed lineup and applicable plan. An in-progress coached game and recorded
+results keep their own inputs. There are no
 written explanations, grades, ratings, recommendations or answer keys.
 
 ## News and inspection

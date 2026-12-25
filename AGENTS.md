@@ -127,6 +127,12 @@ or missing denominators as unavailable. Never divide an existing rate again.
 Keep rate definitions and position eligibility authoritative on the backend for
 all nine sport variants. New generation may vary opportunity counts; retain
 versioned generation so saved leagues never silently change statistics.
+Show role-specific traditional totals during Week 1. From Week 2, compare
+distinct eligible players with observed inputs and put conventional rates
+directly in the lineup decision. Calculate pooled rates from complete raw
+inputs, keep both denominators for OPS and use pitching outs for all inning
+rates. Use nine innings for baseball ERA and seven for softball ERA. Preserve
+legacy evidence verbatim and never backfill missing historical observations.
 
 Recruiting history retains every original candidate, distinguishing signed,
 shortlisted and other available recruits. Availability does not mean a student
@@ -158,8 +164,10 @@ waiting copy. Class unlock settings remain independent. Student tool availabilit
 completion prerequisites; home presentation never changes saved progress or
 infers due dates or grades.
 
-Roster stat headings provide full names and concise sport-aware definitions on
-hover, keyboard focus or the touch help control. Keep these popovers outside
+Every statistical label, including in profiles, assignment comparisons, game
+logs, broadcast dialogs and rankings, uses the shared sport-aware definitions
+on hover, keyboard focus and touch. Include the units, calculation, coaching
+meaning and preference direction where relevant. Use static legends on exports. Keep these popovers outside
 scrolling tables so descriptions remain visible. Once Week 2 is available to that student, the
 selected statistic uses adjacent total/opportunity and calculated-rate columns,
 both sortable; retain the formula and sample size. Week 1 still exposes totals
@@ -210,8 +218,13 @@ newsworthiness, selection and factual article templates. Keep those boundaries
 when adding later course mechanics. Never use external content generation.
 
 Only an eligible student's explicit season advancement mutation may initialize
-current-season results. Automatically request it from the eligible student
-interface; reads, instructor inspection and View as Student never advance.
+current-season results. Request it only after the student presses **Simulate
+First 5 Games** and include explicit confirmation in the mutation. Logins,
+navigation, refreshes, reads, instructor inspection and View as Student never
+advance the season. Use the pregame component in `site/assets/simulation.js`
+for every simulation. Show actual fixtures, counts, opponent and bye details,
+which confirmed plans apply and links back to available management tools.
+Keep Week 7 interactive. Use one intentional action without a second dialog.
 Persist the opening lineup and private simulation seed with the completed
 opening games. Simulate the entire league through the student's fifth game,
 respecting schedule byes, and stop before the student's sixth game. Keep future
@@ -236,16 +249,17 @@ eligible reserve. Show observations and opportunities, shared-scale dot plots,
 stack repeated observations, and target frequencies for either preference
 direction. Historical frequency is not a guaranteed future probability.
 
-One Week 3 coaching decision saves a persistent draft or confirmation with
-server-derived player histories, roles, statistic and comparison snapshots.
-Keep confirmed playing-time decisions editable through Week 4 while Week 3
-is open. Freeze them when Week 5 is unlocked for that league, before any
-further simulation. Students catching up may still save drafts and confirm
-once. After the Week 5 games are recorded, relocking Week 5 does not reopen
-the decision. Enforce this on the server and keep the decision reviewable.
-Confirmed usage adjustments affect future games through sport adapters, never
-past results; Game 6 remains unsimulated until the Week 5 student entry checkpoint. Do not require purchases, recruiting,
-written explanations, manual calculations or a revised Week 2 lineup. Preserve
+The first confirmed Week 3 coaching decision permanently completes the
+assignment until an explicit reset. Retain the original player histories,
+roles and comparison. Keep Playing Time editable whenever the student has
+instructor-controlled access to Week 3, including after later weeks open or
+finish. A later draft never clears completion or replaces the active confirmed
+plan. On simulation, capture the applicable confirmed plan and actual starters
+for each game. Never change a result, in-progress game, published report or
+review to reflect later edits. If a different lineup changes the roles, explain
+that the plan pauses for those games. Game 6 waits for the explicit Week 5
+simulation action. Do not require purchases, recruiting, written explanations,
+manual calculations or a revised Week 2 lineup. Preserve
 confirmed choices during relocking and backend schema upgrades. Instructor
 season and assignment inspection is strictly read-only, including locked saves.
 
@@ -337,8 +351,9 @@ formats. Add bounded storage before expanding beyond the current cell limit.
 ## Week 5 — Who’s Number One?
 
 Require the Week 5 unlock and all four previous completion facts. Only an
-eligible student entering Coaches Poll can start games 6 and 7. Apply the
-confirmed Week 3 adjustment. Preserve the opening five observations and
+eligible student pressing **Simulate 2 Games** in Coaches Poll can start
+games 6 and 7. Use the latest confirmed starting lineup and applicable
+confirmed Playing Time plan. The optional bye requires its own action. Preserve the opening five observations and
 Board Meeting 1. Keep the optional night off separate from completion.
 
 Rank every team once and require server-derived evidence for the first team

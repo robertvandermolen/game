@@ -1,11 +1,12 @@
+import { metricLegend } from "./stat-help.js?v=20261225-analytics";
 // Only the selected edition supplies evidence. Roster data can decorate
 // its cards but never supply new statistics.
 import PptxGenJS from "./vendor/pptxgen.bundle.js?v=4.0.1";
 import { finishSlides } from "./board-slide-package.js?v=20261223-slides";
 import { meeting1, selectedEvidence } from "./board-data.js?v=20261223-board";
-import { teamArt } from "./board-pdf.js?v=20261223-slides";
-import { renderPortrait } from "./portraits/index.mjs?v=20261224-portraits";
-import { targetFrequency } from "./season.js?v=20261223-aspn-final";
+import { teamArt } from "./board-pdf.js?v=20261225-analytics";
+import { renderPortrait } from "./portraits/index.mjs?v=20261225-analytics";
+import { targetFrequency } from "./season.js?v=20261225-analytics";
 
 const FONT = "Arial", INK = "14283F", MUTED = "465E73", PAPER = "FFFFFF", PALE = "EDF3F8";
 const LEFT = 4.60, X = 5.10, W = 7.72, HEIGHT = 7.50;
@@ -14,12 +15,13 @@ const fmt = n => finite(n) ? n.toLocaleString("en-US", { maximumFractionDigits: 
 const unit = stat => stat.format === "percent1" ? "%" : "";
 const decimals = stat => ({ integer: 0, percent1: 1, decimal3: 3 })[stat.format] ?? 2;
 const metric = (stat, value, extra = false) => !finite(value) ? "N/A" :
-  value.toFixed(extra ? Math.max(2, decimals(stat)) : decimals(stat)) + unit(stat);
+  value.toFixed(extra ? Math.max(2, decimals(stat)) : decimals(stat)).replace(stat.format === "decimal3" && /^(?:rate:)?(?:battingAverage|onBase|slugging|ops|iso|fieldingPct)$/.test(stat.id) ? /^0\./ : /^$/, ".") + unit(stat);
 const amount = (n, currency) => finite(n) ? new Intl.NumberFormat("en-US", {
   style: "currency", currency, maximumFractionDigits: 0,
 }).format(n) : "Unavailable";
 
 function opportunityLabel(label) {
+  if (label.includes("·") || label.includes("×")) return label;
   const plural = { "shot faced":"Shots faced", carry:"Carries", match:"Matches", "Sets played":"Sets played",
     "on-base opportunity":"On-base opportunities" };
   return plural[label] ?? (label[0].toUpperCase() + label.slice(1) + (label.endsWith("s") ? "" : "s"));
@@ -208,10 +210,11 @@ function lineup(ctx) {
       valAxisMinVal:Math.min(0,...values), ...(Math.max(...values)<=0 ? {valAxisMaxVal:Math.min(...values)<0 ? 0 : 1} : {}),
       barGapWidthPct:60, valAxisLabelPos:"none", valGridLine:{style:"none"} });
   table(slide, ["Role",rate.numeratorLabel,opportunityLabel(rate.opportunityLabel), "Rate"],
-    sides.map((side,i) => [roles[i],fmt(side.numerator),fmt(side.denominator),side.display]), [.22,.30,.30,.18], 4.22,.52);
+    sides.map((side,i) => [roles[i],side.components ? side.components.map(part => fmt(part.numerator)).join(" · ") : fmt(side.numerator),side.components ? side.components.map(part => fmt(part.denominator)).join(" · ") : fmt(side.denominator),side.display]), [.22,.30,.30,.18], 4.22,.52);
+  text(slide,metricLegend(rate),"How to read the rate",X,6.34,W,.36,10.5,{color:MUTED});
   sides.forEach((side,i) => {
-    text(slide,roles[i],"Role",X,5.88+.35*i,1.29,.33,13,{bold:true});
-    text(slide,side.formula,"Rate calculation",X+1.39,5.88+.35*i,W-1.39,.33,13,{color:MUTED});
+    text(slide,roles[i],"Role",X,5.79+.28*i,1.29,.33,13,{bold:true});
+    text(slide,side.formula,"Rate calculation",X+1.39,5.79+.28*i,W-1.39,.33,13,{color:MUTED});
   });
 }
 
@@ -248,7 +251,7 @@ function playingTime(ctx) {
   switch (s.playingTime) {
     case "games": {
       const rows = Array.from({length:5},(_,i) => [i+1,...sides.flatMap(side => side.participated[i]
-        ? [metric(stat,side.values[i]),fmt(side.opportunities[i])] : ["DNP","–"])]);
+        ? [metric(stat,side.values[i]),fmt(side.opportunities[i]) + (side.atBats ? " · " + fmt(side.atBats[i]) : "")] : ["DNP","–"])]);
       table(slide,["Game","Starter","Opportunities","Reserve","Opportunities"],rows,[.105,.185,.26,.19,.26],2.34,.44,14);
       note = "Opportunities count " + opportunityLabel(stat.opportunityLabel).toLowerCase() +
         ". DNP means no appearance. N/A means unavailable.";
@@ -276,14 +279,15 @@ function playingTime(ctx) {
       note = "Frequencies count observed games only. Future results may differ.";
     }
   }
+  text(slide,metricLegend(stat),"How to read the statistic",X,6.34,W,.36,10.5,{color:MUTED});
   text(slide,note,"Reading the comparison",X,5.10,W,.47,12.5,{color:MUTED});
   sides.forEach((side,i) => {
     const opportunities = side.opportunities.filter(finite);
     const sample = side.n + (side.n === 1 ? " observation" : " observations");
     const detail = side.rate?.formula ?? (fmt(opportunities.length ? opportunities.reduce((a,b)=>a+b,0) : null)
       + " " + opportunityLabel(stat.opportunityLabel).toLowerCase());
-    text(slide,roles[i],"Role",X,5.68+.41*i,1.15,.37,14,{bold:true});
-    text(slide,sample + ", " + detail,"Sample and calculation",X+1.21,5.68+.41*i,W-1.21,.37,14,{color:MUTED});
+    text(slide,roles[i],"Role",X,5.59+.34*i,1.15,.37,14,{bold:true});
+    text(slide,sample + ", " + detail,"Sample and calculation",X+1.21,5.59+.34*i,W-1.21,.37,14,{color:MUTED});
   });
 }
 

@@ -526,7 +526,9 @@ test('instructor markup and View as Student isolate saved poll history, media an
   const noActions = /data-(?:poll-open|poll-night|save-ballot|poll-add|reset-week|account-operation|rename-team)/;
   assert.match(ui.show(ready, 'overview', true), /data-week-assignment="week5"/);
   const empty = ui.show(ready, 'coaches-poll', true);
-  assert.match(empty, /preview cannot advance/i);
+  assert.match(empty, /Read-only preview\. Only the student can start play/i);
+  assert.match(empty, /Your team · 2 games/);
+  assert.match(empty, /Elsewhere in the league · 2 games/);
   assert.doesNotMatch(empty, noActions);
   assert.deepEqual(f.db.rows[0].state.league, f.opening);
 

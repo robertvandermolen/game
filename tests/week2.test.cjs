@@ -67,7 +67,10 @@ test('every position has valid rate choices, uses underlying totals, and default
         assert.ok(rate.numeratorTerms.every(t=>!Week2.derivedKeys.includes(t.key)),rate.id);
         assert.ok(rate.denominatorTerms.every(t=>!Week2.derivedKeys.includes(t.key) && t.key!=='ip'),rate.id);
         const result=Week2.calculate(player,rate);
-        if(result.value!==null) assert.equal(result.value,result.numerator*rate.multiplier/result.denominator);
+        if(result.value!==null) {
+          if (rate.id === 'ops') assert.equal(result.value, result.components.reduce((sum,c) => sum+c.numerator/c.denominator,0));
+          else assert.equal(result.value,result.numerator*rate.multiplier/result.denominator);
+        }
       }
     }
     for(const view of [locked,unlocked]) assert.ok(view.config.rosterColumns.every(c=>!Week2.derivedKeys.includes(c.key)));

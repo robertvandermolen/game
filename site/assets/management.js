@@ -1,21 +1,21 @@
-import { bindCoach, renderCoach } from "./coach.js?v=20261225-coach7b";
-import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261225-coach7";
-import { nextStep } from "./next-step.js?v=20261225-coach7";
-import { renderGameDay, bindGameDay } from "./game-day.js?v=20261224-nav";
+import { bindCoach, renderCoach } from "./coach.js?v=20261225-analytics";
+import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261225-analytics";
+import { nextStep } from "./next-step.js?v=20261225-analytics";
+import { renderGameDay, bindGameDay } from "./game-day.js?v=20261225-analytics";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo } from "./branding.js?v=20261221-week2";
-import { createPortraitObserver } from "./player-portraits.js?v=20261224-portraits";
+import { createPortraitObserver } from "./player-portraits.js?v=20261225-analytics";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 
-import { statHelp } from "./stat-help.js?v=20261225-coach7";
-import { renderPoll, bindPoll } from "./poll.js?v=20261225-poll-math";
-import { currentLeague, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261225-coach7";
+import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261225-analytics";
+import { renderPoll, bindPoll } from "./poll.js?v=20261225-analytics";
+import { currentLeague, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261225-analytics";
 
-import { bindSportsCentral } from "./broadcast.js?v=20261223-aspn-final";
-import { renderPressRow, bindPressRow } from "./press-row.js?v=20261224-game6";
+import { bindSportsCentral } from "./broadcast.js?v=20261225-analytics";
+import { renderPressRow, bindPressRow } from "./press-row.js?v=20261225-analytics";
 
-import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261224-completion";
+import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261225-analytics";
 import { workingButton, workingNotice } from "./working.js?v=20261223-progress";
 
 // New mutations get a visible default. Long forms also mark the active button.
@@ -34,7 +34,7 @@ function saveProgress({ type, confirmed, step }) {
       lock: "Locking rankings and predictions…", simulate: "Simulating the league round…",
       review: "Saving your results review…" }[step], '[data-day-save="' + step + '"]'];
     case "nightOff": return ["Playing the night’s games and counting votes…", "[data-poll-night]"];
-    case "season": return ["Saving the opening five games…"];
+    case "season": return ["Simulating your first five games…", "[data-season-start]"];
     case "sign": return ["Confirming signing…"];
     case "interview": return ["Saving interview selection…"];
     case "shortlist": return ["Updating shortlist…"];
@@ -134,8 +134,10 @@ export function heightLabel(inches) {
 }
 
 export function statValue(player, column, currency = "USD") {
+  if (column.positions && !column.positions.includes(player.position)) return "—";
   if (column.rateId) {
     const observation = player.rateValues?.[column.rateId];
+    if (observation?.components && column.mode === "totals") return observation.components.map(c => c.numerator ?? "—").join(" · ");
     return observation ? column.mode === "totals" ? observation.numerator == null ? "—" : String(observation.numerator) : observation.display : "—";
   }
   const stats = player.stats || {};
@@ -182,11 +184,13 @@ export function rawPlayerValue(player, key, { shortlistIds = [] } = {}) {
 }
 
 const playerCollator = new Intl.Collator("en-US", { sensitivity: "base", numeric: true });
-export function filterAndSortPlayers(players, { position = "", shortlistOnly = false, shortlistIds = [], sortKey = null, direction = "asc" } = {}) {
+export function filterAndSortPlayers(players, { position = "", shortlistOnly = false, shortlistIds = [], sortKey = null, direction = "asc", columns = [] } = {}) {
   const filtered = players.filter(player => (!position || player.position === position) && (!shortlistOnly || shortlistIds.includes(player.id)));
   if (!sortKey) return filtered;
   const sign = direction === "desc" ? -1 : 1;
-  return filtered.map((player, index) => ({ player, index, value: rawPlayerValue(player, sortKey, { shortlistIds }) }))
+  const roles = columns.find(c => c.key === sortKey)?.positions;
+  return filtered.map((player, index) => ({ player, index,
+    value: roles && !roles.includes(player.position) ? null : rawPlayerValue(player, sortKey, { shortlistIds }) }))
     .sort((a, b) => {
       // Keep absent observations at the end in either direction, and retain the
       // saved order for ties so sorting never invents a secondary player rank.
@@ -245,7 +249,7 @@ export function createManagement({ root, session, onLogout }) {
   let focusToRestore = null;
   const interviews = new Map();
   const rateState = { roster: { statistic: "", rateId: "" }, recruiting: { statistic: "", rateId: "" }, history: { statistic: "", rateId: "" } };
-  let statHelpAnchor = null, statHelpPinned = false, statHelpCloseTimer;
+  let disposeStatHelp;
   const comparisons = { roster: [null, null], history: [null, null] };
   let historyStatus = "";
   let lineupDraft = null;
@@ -257,7 +261,8 @@ export function createManagement({ root, session, onLogout }) {
   let resumeTask = null;
   const seasonAnalysisView = {};
   let selectedGame = null;
-  let seasonAttemptedVersion = null;
+  // In-memory return path keeps unsubmitted Game Day and coaching lineups intact.
+  let simulationReturn = null;
   const dialog = document.createElement("dialog");
   dialog.id = "recruit-signing";
   dialog.className = "management-dialog";
@@ -333,7 +338,7 @@ export function createManagement({ root, session, onLogout }) {
       <h2 id="assignment-notice-title">YOU’RE BEHIND ON ASSIGNMENTS</h2>
       <p>Week ${laterWeek} is open, but Week ${week} is unfinished. ${catchUp}</p></section>` : "";
     if (task && allowed(task.page)) {
-      const title = { 1: "Build your roster", 2: "Choose your starters", 3: "Playing time",
+      const title = { 1: "Build your roster", 2: "Choose your starters", 3: league().season ? "Playing time" : "Start your season",
         4: "Prepare Your Board Report", 5: "Coaches Poll", 6: "How much is an upset worth?", 7: "Do You Play It Safe?" }[week];
       return notice + `<section class="management-panel next-step" data-assignment-week="${week}">
         <div><h2>${title || "Next assignment"}</h2>
@@ -353,7 +358,7 @@ export function createManagement({ root, session, onLogout }) {
 
   function home() {
     const state = league();
-    if (features().currentSeason) return renderSeasonHome(latestLeague(), homeAssignment());
+    if (features().currentSeason && state.season) return renderSeasonHome(latestLeague(), homeAssignment());
     const last = state.lastSeasonRecord;
     return '<main class="management-main home-layout">' + homeAssignment() +
       '<section class="management-panel season-summary"><h2>LAST SEASON</h2><p class="season-record">' + last.wins + '–' + last.losses + (last.draws ? '–' + last.draws : '') + '</p><p>' + esc(state.history?.[0]?.seasonLabel || "Last season") + '</p><dl class="home-totals"><div><dt>Existing annual payroll</dt><dd>' + formatMoney(state.payroll) + '</dd></div><div><dt>Recruiting funds remaining</dt><dd>' + formatMoney(state.budget) + '</dd></div></dl><button type="button" class="management-secondary" data-route="roster">Review current roster ' + ARROW + '</button></section>' +
@@ -365,9 +370,69 @@ export function createManagement({ root, session, onLogout }) {
       }).join("") + '</div></section></main>';
   }
 
+  function labelFor(column) {
+    return statTerm(column.label, column, league().sportKey, league().rates);
+  }
+
+  // Only the order of already eligible columns is a presentation choice.
+  // The backend supplies each role, opportunity and rate calculation.
+  function roleColumns(position) {
+    const sport = sportFamily(league().sportKey);
+    const focus = {
+      PG: "assists turnovers points minutes", SG: "points threePm threePa fga", SF: "points rebounds steals assists",
+      PF: "rebounds offensiveRebounds blocks points", C: sport === "basketball" ? "rebounds blocks points fgm" : "runnersCaught stealsAllowed hits ab",
+      GK: "saves goalsAllowed cleanSheets minutes", DEF: "tacklesWon interceptions clearances minutes",
+      MID: "passCompletions passAttempts keyPasses assists", FWD: "goals shots shotsOnTarget assists",
+      S: "assists sets digs aces", L: "digs receptions receptionErrors sets", MB: "blocks kills attacks sets",
+      OH: "kills attackErrors attacks digs", OPP: "kills attackErrors attacks blocks",
+      QB: "passCompletions passAttempts passYards interceptionsThrown", RB: "rushYards rushAttempts receptions rushTd",
+      WR: "receptions targets receivingYards receivingTd", TE: "receptions targets receivingYards receivingTd",
+      OL: "sacksAllowed passBlockSnaps snaps", DL: "tackles sacks snaps", LB: "tackles sacks interceptions snaps", DB: "interceptions tackles snaps",
+      K: "fgMade fgAttempts extraPoints extraPointAttempts", P: sport === "football" ? "punts puntYards inside20" : "ip strikeouts earnedRuns walksAllowed",
+      IF: "hits ab fieldingAssists errors", OF: "hits ab hr steals",
+    };
+    const order = ["gp", ...(focus[position] || "").split(" ")];
+    const weight = key => order.includes(key) ? order.indexOf(key) : order.length;
+    return columnsFor(league(), true).filter(c => !c.positions || c.positions.includes(position))
+      .sort((a,b) => weight(a.key) - weight(b.key));
+  }
+  function boardTotals(recruiting) {
+    const position = boardState[recruiting ? "recruiting" : "roster"].position;
+    return (position ? roleColumns(position) : columnsFor(league())).slice(0, recruiting ? 3 : 5);
+  }
+  function sharedRates(players) {
+    if (!players.length || !features().statisticalRates) return [];
+    const position = players[0].position;
+    const first = {
+      PG: ["astTo","assists:gp","turnovers:gp"], SG: ["efgPct","tsPct","threePm:threePa"],
+      SF: ["tsPct","rebounds:gp","steals:gp"], PF: ["offensiveRebounds:gp","tsPct","blocks:gp"],
+      C: sportFamily(league().sportKey) === "basketball" ? ["rebounds:gp","blocks:gp","tsPct"] : ["caughtStealingPct","fieldingPct"],
+      DEF: ["tacklesWonPct","interceptions90","clearances90"], MID: ["passPct","keyPasses90","assists90"],
+      FWD: ["goals90","goals:shots","shotsOnTarget:shots"], L: ["digs:sets","receptionErrorPct"],
+      MB: ["blocks:sets","hitting:attacks"], QB: ["passYards:passAttempts","passCompletions:passAttempts","interceptionsThrown:passAttempts"],
+      RB: ["rushYards:rushAttempts","rushTd:rushAttempts"], DB: ["interceptions:gp","tackles100"],
+    }[position] || [];
+    const order = r => first.includes(r.id) ? first.indexOf(r.id) : first.length;
+    return (league().rates || []).filter(r => r.positions.includes(position) &&
+      players.every(p => Number.isFinite(p.rateValues?.[r.id]?.value))).sort((a,b) => order(a)-order(b));
+  }
+  function rateTable(players, rates, selected) {
+    if (!rates.length) return "";
+    const row = r => '<tr' + (r.id === selected ? ' class="rate-chosen"' : '') + '><th scope="row">' +
+      statTerm(r.label, "rate:" + r.id, league().sportKey, rates) + '</th>' + players.map(p => {
+        const value = p.rateValues[r.id];
+        return '<td><strong>' + esc(value.display) + '</strong><small class="rate-calculation">' + esc(value.formula) + '</small></td>';
+      }).join("") + '</tr>';
+    const table = list => '<div class="table-scroll" tabindex="0" role="region" aria-label="Last season rates"><table class="comparison-table role-rates"><thead><tr><th scope="col">Last season · Rates</th>' +
+      players.map(p => '<th scope="col">' + esc(p.name) + '</th>').join("") + '</tr></thead><tbody>' + list.map(row).join("") + '</tbody></table></div>';
+    const count = ["baseball","softball"].includes(league().sportKey) ? 7 : 4;
+    const top = rates.filter((r,i) => i < count || r.id === selected), more = rates.filter(r => !top.includes(r));
+    return table(top) + (more.length ? '<details class="role-more"><summary>More rates for ' + esc(players[0].positionLabel || players[0].position) + ' (' + more.length + ')</summary>' + table(more) + '</details>' : '');
+  }
+
   function boardColumns(recruiting) {
     return [{ key: "number", label: "#", sortLabel: "jersey number" }, { key: "name", label: "Player" }, { key: "position", label: "Pos", sortLabel: "position" }, { key: "age", label: "Age" },
-      ...columnsFor(league()).slice(0, recruiting ? 3 : 5), ...rateColumns(recruiting ? "recruiting" : "roster"), { key: "salary", label: recruiting ? "Signing cost" : "Salary", className: "money-cell" },
+      ...boardTotals(recruiting), ...rateColumns(recruiting ? "recruiting" : "roster"), { key: "salary", label: recruiting ? "Signing cost" : "Salary", className: "money-cell" },
       ...(recruiting ? [{ key: "shortlist", label: "Shortlist", compact: true, className: "shortlist-heading" }] : [])];
   }
 
@@ -396,7 +461,7 @@ export function createManagement({ root, session, onLogout }) {
 
   function table(players, recruiting) {
     const state = league();
-    const cols = [...columnsFor(state).slice(0, recruiting ? 3 : 5), ...rateColumns(recruiting ? "recruiting" : "roster")];
+    const cols = [...boardTotals(recruiting), ...rateColumns(recruiting ? "recruiting" : "roster")];
     return mobileSortControls(recruiting) + '<div class="table-scroll" tabindex="0" role="region" aria-label="' + (recruiting ? "Available recruits" : "Current roster") + ' table"><table class="player-table" aria-label="' + (recruiting ? "Available recruits" : "Current roster") + '"><thead><tr>' + boardColumns(recruiting).map(column => sortHeader(column, recruiting ? "recruiting" : "roster")).join("") + '</tr></thead><tbody>' +
       players.map((player) => {
         const selected = (recruiting ? selectedRecruit : selectedRoster) === player.id;
@@ -407,9 +472,9 @@ export function createManagement({ root, session, onLogout }) {
   }
 
   function playerSummary(player, recruiting) {
-    const extraStats = columnsFor(league(), true).filter((column) => column.key !== "gp").slice(0, 4);
+    const extraStats = roleColumns(player.position).filter(column => column.key !== "gp" && player.stats[column.key] != null).slice(0, 4);
     return '<section class="management-panel selection-panel"><div class="selection-identity">' + canvas(player, "portrait-selected") + '<div><p class="player-role">#' + esc(player.number) + ' &nbsp; / &nbsp; ' + esc(player.position) + '</p><h3>' + esc(player.name) + '</h3><p>' + esc(player.positionLabel) + '</p><p class="muted player-bio">' + heightLabel(player.heightIn) + ' &nbsp; · &nbsp; Age ' + player.age + '<br>' + player.experience + ' years pro</p></div></div><dl class="mini-stats">' +
-      extraStats.map((column) => '<div><dt>' + esc(column.label) + '</dt><dd>' + esc(statValue(player, column, league().config?.currency || "USD")) + '</dd></div>').join("") +
+      extraStats.map((column) => '<div><dt>' + labelFor(column) + '</dt><dd>' + esc(statValue(player, column, league().config?.currency || "USD")) + '</dd></div>').join("") +
       '</dl><button type="button" class="management-secondary" data-profile="' + esc(player.id) + '">View ' + (recruiting ? "scouting report" : "player profile") + ' ' + ARROW + '</button>' +
       (recruiting ? '<p class="availability-line">' + esc(player.report?.availability?.note || "Available for this recruiting round.") + '</p>' : "") + '</section>';
   }
@@ -417,7 +482,7 @@ export function createManagement({ root, session, onLogout }) {
   function roster() {
     const state = league();
     const available = features();
-    const filtered = filterAndSortPlayers(state.roster, boardState.roster);
+    const filtered = filterAndSortPlayers(state.roster, { ...boardState.roster, columns: boardTotals(false) });
     const selected = filtered.find((player) => player.id === selectedRoster) || filtered[0];
     if (selected) selectedRoster = selected.id;
     const positionFilter = '<label>Position<select id="roster-position" data-position-board="roster" data-focus-key="roster-position-filter">' + positionOptions(state.roster, boardState.roster.position) + '</select></label>';
@@ -444,7 +509,7 @@ export function createManagement({ root, session, onLogout }) {
 
   function recruiting() {
     const state = league();
-    const filtered = filterAndSortPlayers(state.candidates, { ...boardState.recruiting, shortlistOnly, shortlistIds: state.shortlistIds });
+    const filtered = filterAndSortPlayers(state.candidates, { ...boardState.recruiting, columns: boardTotals(true), shortlistOnly, shortlistIds: state.shortlistIds });
     const selected = filtered.find((player) => player.id === selectedRecruit) || filtered[0];
     if (selected) selectedRecruit = selected.id;
     return '<main class="management-main recruiting-main">' +
@@ -487,19 +552,22 @@ export function createManagement({ root, session, onLogout }) {
   }
 
   function statistics(player, all) {
-    const cols = columnsFor(league(), true);
+    const cols = roleColumns(player.position).filter(c => player.stats[c.key] != null);
     return '<section class="management-panel statistics-panel"><div class="panel-title"><h2>LAST SEASON</h2><span>' + player.stats.gp + ' games played</span></div><dl class="profile-statistics' + (all ? " full-statistics" : "") + '">' +
-      cols.map((column) => '<div><dt>' + esc(column.label) + '</dt><dd>' + esc(statValue(player, column, league().config?.currency || "USD")) + '</dd></div>').join("") + '</dl></section>';
+      (all ? cols : cols.slice(0, 6)).map((column) => '<div><dt>' + labelFor(column) + '</dt><dd>' + esc(statValue(player, column, league().config?.currency || "USD")) + '</dd></div>').join("") + '</dl>' + (all ? rateTable([player], sharedRates([player])) : "") + '</section>';
   }
 
+  function noteText(value) {
+    return esc(value).replace(/\bERA\b/g, () => statTerm("ERA", "era", league().sportKey));
+  }
   function report(player, recruitingProfile) {
     const notes = player.report;
     const available = notes.availability;
     const menu = notes.interviews || [];
     const current = menu.find((item) => item.id === interviews.get(player.id)) || menu[0];
-    return '<section class="management-panel scout-notes"><div class="panel-title"><h2>SCOUT’S NOTES</h2><span>Last season / ' + notes.observedGames + ' games observed</span></div><div class="scout-columns"><div><h3>STRENGTHS</h3>' + notes.strengths.map((note) => '<p>' + esc(note) + '</p>').join("") + '</div><div><h3>CONCERNS</h3>' + notes.concerns.map((note) => '<p>' + esc(note) + '</p>').join("") + '</div></div></section>' +
+    return '<section class="management-panel scout-notes"><div class="panel-title"><h2>SCOUT’S NOTES</h2><span>Last season / ' + notes.observedGames + ' games observed</span></div><div class="scout-columns"><div><h3>STRENGTHS</h3>' + notes.strengths.map((note) => '<p>' + noteText(note) + '</p>').join("") + '</div><div><h3>CONCERNS</h3>' + notes.concerns.map((note) => '<p>' + noteText(note) + '</p>').join("") + '</div></div></section>' +
       (recruitingProfile && current ? '<section class="management-panel interview-panel"><h2>PLAYER INTERVIEW</h2><label class="interview-label" for="interview-question">Choose a question<select id="interview-question" data-player="' + esc(player.id) + '" data-focus-key="interview-question">' + menu.map((item) => '<option value="' + esc(item.id) + '"' + (current.id === item.id ? " selected" : "") + '>' + esc(item.question) + '</option>').join("") + '</select></label><h3>' + esc(current.question) + '</h3><blockquote>' + esc(current.answer) + '</blockquote></section>' : "") +
-      '<section class="management-panel coach-panel"><div class="panel-title"><h2>COACH’S PERSPECTIVE</h2><span>Head coach / Season review</span></div><blockquote>' + esc(notes.coach) + '</blockquote></section><section class="management-panel availability-panel"><h2>AVAILABILITY</h2><strong>' + available.played + ' of ' + available.total + ' games played</strong><p>' + esc(available.note) + '</p></section>';
+      '<section class="management-panel coach-panel"><div class="panel-title"><h2>COACH’S PERSPECTIVE</h2><span>Head coach / Season review</span></div><blockquote>' + noteText(notes.coach) + '</blockquote></section><section class="management-panel availability-panel"><h2>AVAILABILITY</h2><strong>' + available.played + ' of ' + available.total + ' games played</strong><p>' + esc(available.note) + '</p></section>';
   }
 
   function selectedRate(board, players = []) {
@@ -519,7 +587,7 @@ export function createManagement({ root, session, onLogout }) {
     const position = boardState[board]?.position;
     const rates = (league().rates || []).filter(rate => (!position || rate.positions.includes(position)) && players.some(player => Object.hasOwn(player.rateValues || {}, rate.id)));
     const statistics = [...new Set(rates.map(rate => rate.statistic))];
-    return '<div class="rate-controls"><label>Statistic<select data-rate-statistic="' + board + '" data-focus-key="rate-statistic-' + board + '">' + statistics.map(stat => '<option value="' + esc(stat) + '"' + (current.statistic === stat ? ' selected' : '') + '>' + esc(stat) + '</option>').join('') + '</select></label><label>Denominator<select data-rate-denominator="' + board + '" data-focus-key="rate-denominator-' + board + '">' + rates.filter(rate => rate.statistic === current.statistic).map(rate => '<option value="' + esc(rate.id) + '"' + (chosen.id === rate.id ? ' selected' : '') + '>' + esc(rate.denominatorLabel) + '</option>').join('') + '</select></label></div>';
+    return '<div class="rate-controls"><label>Statistic<select data-rate-statistic="' + board + '" data-focus-key="rate-statistic-' + board + '">' + statistics.map(stat => '<option value="' + esc(stat) + '"' + (current.statistic === stat ? ' selected' : '') + '>' + esc(stat) + '</option>').join('') + '</select></label><label>Denominator<select data-rate-denominator="' + board + '" data-focus-key="rate-denominator-' + board + '">' + rates.filter(rate => rate.statistic === current.statistic).map(rate => '<option value="' + esc(rate.id) + '"' + (chosen.id === rate.id ? ' selected' : '') + '>' + esc(rate.denominatorLabel) + '</option>').join('') + '</select></label><span class="rate-term">' + statTerm(chosen.label, "rate:" + chosen.id, league().sportKey, rates) + '</span></div>';
   }
 
   function rateColumns(board) {
@@ -533,30 +601,40 @@ export function createManagement({ root, session, onLogout }) {
 
   function statCell(player, column) {
     const observation = column.rateId ? player.rateValues?.[column.rateId] : null;
+    if (observation?.components && column.mode === 'totals') {
+      return esc(statValue(player, column)) + '<small class="rate-calculation">Out of ' + esc(observation.components.map(c => c.denominator ?? "—").join(" · ")) + '</small>';
+    }
     return esc(statValue(player, column, league().config.currency)) + (observation ? '<small class="rate-calculation">' + esc(column.mode === 'totals' ? 'Out of ' + (observation.denominator ?? 'Unavailable') : observation.formula) + '</small>' : '');
   }
 
   function comparisonPanel(players, context) {
     if (!players.length) return '';
     const ids = comparisons[context];
-    if (!players.some(player => player.id === ids[0])) ids[0] = players[0].id;
-    if (!players.some(player => player.id === ids[1])) ids[1] = (players.find(player => player.id !== ids[0]) || players[0]).id;
-    const choices = ids.map(id => players.find(player => player.id === id));
-    const cols = [...columnsFor(league(), true), ...rateColumns(context)];
-    return '<section class="management-panel comparison-panel"><h2>PLAYER COMPARISON</h2><div class="comparison-pickers">' + choices.map((player, index) => '<label>' + (index ? 'Compare with' : 'Player') + '<select data-compare-context="' + context + '" data-compare-index="' + index + '" data-focus-key="compare-' + context + '-' + index + '">' + players.map(item => '<option value="' + esc(item.id) + '"' + (item.id === player.id ? ' selected' : '') + '>' + esc(item.name + ' · ' + item.position) + '</option>').join('') + '</select></label>').join('') + '</div><div class="table-scroll" tabindex="0" role="region" aria-label="Player comparison"><table class="comparison-table"><thead><tr><th scope="col">Last season</th>' + choices.map(player => '<th scope="col">' + esc(player.name) + '</th>').join('') + '</tr></thead><tbody>' + cols.map(col => '<tr><th scope="row">' + esc(col.label) + '</th>' + choices.map(player => '<td>' + statCell(player, col) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div></section>';
+    const position = boardState[context].position;
+    const group = players.filter(p => !position || p.position === position);
+    const first = group.find(p => p.id === ids[0]) || group[0];
+    if (!first) return "";
+    ids[0] = first.id;
+    const others = group.filter(p => p.id !== first.id && p.position === first.position);
+    ids[1] = (others.find(p => p.id === ids[1]) || others[0])?.id;
+    const choices = [first, others.find(p => p.id === ids[1])];
+    const comparable = !!choices[1];
+    const cols = comparable ? roleColumns(first.position).filter(c => choices.every(p => p.stats[c.key] != null)) : [];
+    const rates = comparable ? sharedRates(choices) : [];
+    return '<section class="management-panel comparison-panel"><h2>PLAYER COMPARISON</h2><div class="comparison-pickers">' + choices.map((player, index) => '<label>' + (index ? 'Compare with' : 'Player') + '<select data-compare-context="' + context + '" data-compare-index="' + index + '" data-focus-key="compare-' + context + '-' + index + '">' + (index ? others : group).map(item => '<option value="' + esc(item.id) + '"' + (item.id === player.id ? ' selected' : '') + '>' + esc(item.name + ' · ' + item.position) + '</option>').join('') + '</select></label>').join('') + '</div>' + (!comparable ? '<p>No other player at this position is available to compare.</p>' : '<div class="table-scroll" tabindex="0" role="region" aria-label="Player comparison"><table class="comparison-table"><thead><tr><th scope="col">Last season</th>' + choices.map(player => '<th scope="col">' + esc(player.name) + '</th>').join('') + '</tr></thead><tbody>' + cols.map(col => '<tr><th scope="row">' + labelFor(col) + '</th>' + choices.map(player => '<td>' + statCell(player, col) + '</td>').join('') + '</tr>').join('') +  '</tbody></table></div>' + rateTable(choices, rates, rateState[context].rateId)) + '</section>';
   }
 
   function historyDetails(entry) {
     const player = entry.player, notes = player.report;
     const interviews = (entry.interviews || []).map(item => item.questionId);
     const answers = notes.interviews.filter(item => interviews.includes(item.id));
-    return '<article class="management-panel history-player"><div class="selection-identity">' + canvas(player, 'portrait-selected') + '<div><p class="player-role">' + esc(entry.status === 'available' ? 'Other available recruit' : entry.status === 'signed' ? 'Signed recruit' : 'Shortlisted recruit') + '</p><h3>' + esc(player.name) + '</h3><p>' + esc(player.positionLabel) + '</p></div></div><dl class="home-totals"><div><dt>' + (entry.status === 'signed' ? 'Signing cost' : 'Recruiting cost') + '</dt><dd>' + (entry.cost == null ? 'Unavailable' : formatMoney(entry.cost)) + '</dd></div></dl><h4>SCOUTING REPORT</h4>' + notes.strengths.map(note => '<p>' + esc(note) + '</p>').join('') + notes.concerns.map(note => '<p>' + esc(note) + '</p>').join('') + '<blockquote>' + esc(notes.coach) + '</blockquote><h4>RECORDED INTERVIEWS</h4>' + (answers.length ? answers.map(item => '<p><strong>' + esc(item.question) + '</strong></p><blockquote>' + esc(item.answer) + '</blockquote>').join('') : entry.interviewHistoryAvailable ? '<p>No interview selections recorded.</p>' : '<p>Historical interview selections unavailable.</p>') + (!entry.interviewHistoryAvailable && answers.length ? '<p>Earlier interview activity unavailable.</p>' : '') + '</article>';
+    return '<article class="management-panel history-player"><div class="selection-identity">' + canvas(player, 'portrait-selected') + '<div><p class="player-role">' + esc(entry.status === 'available' ? 'Other available recruit' : entry.status === 'signed' ? 'Signed recruit' : 'Shortlisted recruit') + '</p><h3>' + esc(player.name) + '</h3><p>' + esc(player.positionLabel) + '</p></div></div><dl class="home-totals"><div><dt>' + (entry.status === 'signed' ? 'Signing cost' : 'Recruiting cost') + '</dt><dd>' + (entry.cost == null ? 'Unavailable' : formatMoney(entry.cost)) + '</dd></div></dl><h4>SCOUTING REPORT</h4>' + notes.strengths.map(note => '<p>' + noteText(note) + '</p>').join('') + notes.concerns.map(note => '<p>' + noteText(note) + '</p>').join('') + '<blockquote>' + noteText(notes.coach) + '</blockquote><h4>RECORDED INTERVIEWS</h4>' + (answers.length ? answers.map(item => '<p><strong>' + esc(item.question) + '</strong></p><blockquote>' + esc(item.answer) + '</blockquote>').join('') : entry.interviewHistoryAvailable ? '<p>No interview selections recorded.</p>' : '<p>Historical interview selections unavailable.</p>') + (!entry.interviewHistoryAvailable && answers.length ? '<p>Earlier interview activity unavailable.</p>' : '') + '</article>';
   }
 
   function recruitingHistory() {
     const entries = league().recruitingHistory || [];
     const current = boardState.history;
-    const filtered = filterAndSortPlayers(entries.filter(entry => !historyStatus || (historyStatus === "considered" ? entry.considered && entry.status !== "signed" : entry.status === historyStatus)).map(entry => entry.player), current);
+    const filtered = filterAndSortPlayers(entries.filter(entry => !historyStatus || (historyStatus === "considered" ? entry.considered && entry.status !== "signed" : entry.status === historyStatus)).map(entry => entry.player), { ...current, columns: columnsFor(league(), true) });
     const columns = [...columnsFor(league()), ...rateColumns('history')];
     const choices = comparisons.history;
     const comparisonPlayers = entries.map(entry => entry.player);
@@ -593,7 +671,7 @@ export function createManagement({ root, session, onLogout }) {
     const eligible = slot ? state.roster.filter(player => slot.positions.includes(player.position)) : [];
     const otherStarters = decisions.filter((item, i) => i !== index).map(item => item.starterId);
     const starter = eligible.find(player => player.id === decision.starterId), alternative = eligible.find(player => player.id === decision.alternativeId);
-    const rates = (state.rates || []).filter(rate => starter && alternative && Number.isFinite(starter.rateValues?.[rate.id]?.value) && Number.isFinite(alternative.rateValues?.[rate.id]?.value));
+    const rates = starter && alternative ? sharedRates([starter, alternative]) : [];
     const option = (value, label, selected, disabled = false) => '<option value="' + esc(value) + '"' + (selected ? ' selected' : '') + (disabled ? ' disabled' : '') + '>' + esc(label) + '</option>';
     const select = (field, label, options) => '<label>' + label + '<select data-decision-index="' + index + '" data-decision-field="' + field + '" data-focus-key="decision-' + index + '-' + field + '"' + (blocked() ? ' disabled' : '') + '><option value="">Choose…</option>' + options + '</select></label>';
     return '<section class="management-panel decision-editor"><div class="panel-title"><h3>STARTING DECISION ' + (index + 1) + '</h3><span>Student selection</span></div><div class="decision-controls">' +
@@ -601,8 +679,8 @@ export function createManagement({ root, session, onLogout }) {
       select('starterId', 'Your starter', eligible.map(player => option(player.id, player.name + ' · ' + player.position, player.id === decision.starterId, otherStarters.includes(player.id))).join('')) +
       select('alternativeId', 'Alternative considered', eligible.filter(player => player.id !== decision.starterId).map(player => option(player.id, player.name + ' · ' + player.position, player.id === decision.alternativeId)).join('')) +
       select('rateId', 'Supporting rate', rates.map(rate => option(rate.id, rate.label, rate.id === decision.rateId)).join('')) + '</div>' +
-      (starter && alternative ? '<div class="table-scroll" tabindex="0" role="region" aria-label="Eligible player totals"><table class="comparison-table"><thead><tr><th scope="col">Last season totals</th><th scope="col">' + esc(starter.name) + '</th><th scope="col">' + esc(alternative.name) + '</th></tr></thead><tbody>' + columnsFor(state, true).filter(column => [starter, alternative].some(player => player.stats[column.key] != null)).map(column => '<tr><th scope="row">' + esc(column.label) + '</th><td>' + statCell(starter, column) + '</td><td>' + statCell(alternative, column) + '</td></tr>').join('') + '</tbody></table></div>' : '') +
-      (starter && alternative && decision.rateId ? '<div class="decision-evidence">'  + [starter, alternative].map(player => { const observation = player.rateValues?.[decision.rateId]; return '<div><strong>' + esc(player.name) + '</strong><span>' + esc(observation?.display || '—') + '</span><small>' + esc(observation?.formula || 'Unavailable') + '</small></div>'; }).join('') + '</div>' : '<p class="muted">Choose a role to see eligible players from your roster.</p>') + '</section>';
+      (starter && alternative ? rateTable([starter, alternative], rates, decision.rateId) + '<div class="table-scroll" tabindex="0" role="region" aria-label="Eligible player totals"><table class="comparison-table"><thead><tr><th scope="col">Last season totals</th><th scope="col">' + esc(starter.name) + '</th><th scope="col">' + esc(alternative.name) + '</th></tr></thead><tbody>' + roleColumns(starter.position).filter(column => [starter, alternative].every(player => player.stats[column.key] != null)).map(column => '<tr><th scope="row">' + labelFor(column) + '</th><td>' + statCell(starter, column) + '</td><td>' + statCell(alternative, column) + '</td></tr>').join('') + '</tbody></table></div>' : '') +
+      (starter && alternative && decision.rateId ? '<div class="decision-evidence">'  + [starter, alternative].map(player => { const observation = player.rateValues?.[decision.rateId]; return '<div><strong>' + esc(player.name) + '</strong><span>' + esc(observation?.display || '—') + '</span><small>' + esc(observation?.formula || 'Unavailable') + '</small></div>'; }).join('') + '</div>' : starter && alternative ? '<p class="muted">Select a supporting rate above.</p>' : '<p class="muted">Choose a role and two players to compare their evidence.</p>') + '</section>';
   }
 
   function lineup() {
@@ -632,12 +710,31 @@ export function createManagement({ root, session, onLogout }) {
   function savedDecisionSummary() {
     const saved = league().lineup?.decisions || [];
     if (!saved.length) return '';
-    return '<section class="management-panel"><h2>SAVED DECISIONS</h2><div class="saved-decisions">' + saved.map((decision, index) => '<article><h3>DECISION ' + (index + 1) + ' · ' + esc(league().lineupConfig.slots.find(slot => slot.id === decision.slotId)?.label || decision.slotId) + '</h3><p>' + esc((league().rates || []).find(rate => rate.id === decision.rateId)?.label || decision.rateId) + '</p>' + [decision.starter, decision.alternative].map((player, playerIndex) => '<p><strong>' + (playerIndex ? 'Alternative: ' : 'Starter: ') + esc(player.name) + '</strong><br>' + esc(player.display) + '<small class="rate-calculation">' + esc(player.formula) + '</small></p>').join('') + '</article>').join('') + '</div></section>';
+    return '<section class="management-panel"><h2>SAVED DECISIONS</h2><div class="saved-decisions">' + saved.map((decision, index) => '<article><h3>DECISION ' + (index + 1) + ' · ' + esc(league().lineupConfig.slots.find(slot => slot.id === decision.slotId)?.label || decision.slotId) + '</h3><p>' + statTerm(decision.rateLabel || decision.rateId, 'rate:' + decision.rateId, league().sportKey, league().rates) + '</p>' + [decision.starter, decision.alternative].map((player, playerIndex) => '<p><strong>' + (playerIndex ? 'Alternative: ' : 'Starter: ') + esc(player.name) + '</strong><br>' + esc(player.display) + '<small class="rate-calculation">' + esc(player.formula) + '</small></p>').join('') + '</article>').join('') + '</div></section>';
   }
 
   function teamStats() {
     const state = league();
-    return '<main class="management-main"><section class="management-panel"><h2>LAST SEASON · TEAM STATS</h2><p>' + esc(state.history?.[0]?.seasonLabel || "Last season") + '</p><div class="table-scroll"><table class="player-table"><thead><tr><th>Player</th>' + columnsFor(state).map((column) => '<th>' + esc(column.label) + '</th>').join("") + '</tr></thead><tbody>' + state.roster.map((player) => '<tr><td>' + esc(player.name) + '</td>' + columnsFor(state).map((column) => '<td>' + esc(statValue(player, column, league().config?.currency || "USD")) + '</td>').join("") + '</tr>').join("") + '</tbody></table></div></section></main>';
+    return '<main class="management-main"><section class="management-panel"><h2>LAST SEASON · TEAM STATS</h2><p>' + esc(state.history?.[0]?.seasonLabel || "Last season") + '</p><div class="table-scroll"><table class="player-table"><thead><tr><th>Player</th>' + columnsFor(state).map((column) => '<th>' + labelFor(column) + '</th>').join("") + '</tr></thead><tbody>' + state.roster.map((player) => '<tr><td>' + esc(player.name) + '</td>' + columnsFor(state).map((column) => '<td>' + esc(statValue(player, column, league().config?.currency || "USD")) + '</td>').join("") + '</tr>').join("") + '</tbody></table></div></section></main>';
+  }
+
+  function simulationReview(state) {
+    const lineup = allowed("lineup"), playingTime = !!state.season && allowed("playing-time");
+    return { lineup, playingTime,
+      lineupChanged: lineup && lineupDraft?.some((choice, i) => Object.keys(choice).some(key =>
+        choice[key] !== (state.lineup?.decisions[i]?.[key] || ""))),
+      timeChanged: playingTime && seasonDraft && ["starterId", "reserveId", "statisticId", "adjustment"].some(key =>
+        seasonDraft[key] !== state.season.decision?.[key]) };
+  }
+
+  function returnBar() {
+    if (!simulationReturn || route.page !== simulationReturn.review || !allowed(simulationReturn.page)) return "";
+    const title = { "playing-time": "season opener", "coaches-poll": "games 6 and 7",
+      "game-day": "Game Day", coach: "pregame" }[simulationReturn.page];
+    return `<div class="sim-return">
+      <button type="button" data-return-before-sim${busy ? " disabled" : ""}>← Back to ${title}</button>
+      <span>Confirm any changes you want to use before returning.</span>
+      </div>`;
   }
 
   function render(options) {
@@ -660,6 +757,11 @@ export function createManagement({ root, session, onLogout }) {
       route = { page: 'home', playerId: null, tab: 'overview' };
       history.replaceState(null, '', '#/home');
     }
+    if (state && !state.season && features().currentSeason && allowed("playing-time") &&
+        ["schedule", "results", "season-analysis", "press-row"].includes(route.page)) {
+      route = parseManagementRoute("#/playing-time");
+      history.replaceState(null, "", "#/playing-time");
+    }
     if (route.page !== "coach" || !["call","finish"].includes(state?.coach?.stage) && coachView.replay == null) {
       if (document.fullscreenElement === root) void document.exitFullscreen();
       root.classList?.remove("c7-expanded");
@@ -679,26 +781,26 @@ export function createManagement({ root, session, onLogout }) {
     else if (route.page === "playing-time") {
       if (!seasonDraft) seasonDraft = state.season?.decision ? { ...state.season.decision } : {};
       content = renderSeasonAnalysis(state, seasonDraft, {
-        completedWeeks, assignment: true, blocked: blocked(), readOnly: typeof session.savePlayingTime !== "function",
-        week5Open: record()?.progression?.unlockedWeeks.week5 === true
+        completedWeeks, assignment: true, blocked: blocked(), review: simulationReview(state),
+        readOnly: state.season ? typeof session.savePlayingTime !== "function" : typeof session.ensureSeason !== "function"
       });
     } else if (route.page === "results") content = renderSeasonResults(latestLeague(), selectedGame);
     else if (route.page === "press-row") content = renderPressRow(latestLeague(), pressRowView);
     else if (route.page === "coach") content = renderCoach(state.coach, coachView, {
-      completedWeeks, blocked: blocked(), readOnly: typeof session.saveCoach !== "function"
+      completedWeeks, blocked: blocked(), readOnly: typeof session.saveCoach !== "function",
+      preview: state.simulation, review: simulationReview(state)
     });
     else if (route.page === "game-day") content = renderGameDay(state, dayView, {
-      section: route.section || "work", completedWeeks, readOnly: typeof session.saveGameDay !== "function", blocked: blocked(), busy
+      section: route.section || "work", completedWeeks, review: simulationReview(state), readOnly: typeof session.saveGameDay !== "function", blocked: blocked(), busy
     });
     else if (route.page === "coaches-poll") content = renderPoll(state, pollView, {
-      completedWeeks, readOnly: typeof session.advancePoll !== "function" || typeof session.saveBallot !== "function",
+      completedWeeks, review: simulationReview(state), readOnly: typeof session.advancePoll !== "function" || typeof session.saveBallot !== "function",
       blocked: blocked(), busy
     });
     else if (route.page === "board-report") content = renderBoardReport(state.boardReports.meeting1, reportView, { completedWeeks, blocked: blocked(), readOnly: typeof session.saveBoardReport !== "function" });
     else content = route.page === "roster" ? roster() : route.page === "recruiting" ? recruiting() : route.page === "team-stats" ? teamStats() : route.page === "recruiting-history" ? recruitingHistory() : route.page === "lineup" ? lineup() : home();
-    clearTimeout(statHelpCloseTimer);
-    statHelpAnchor = null; statHelpPinned = false;
-    root.innerHTML = '<div class="management-shell">' + renderNavigation(route, allowed, state, busy) + (ownedProfile || route.page === "coach" ? "" : banner()) + feedback() + content + footer() + '<div id="stat-tooltip" class="stat-tooltip" role="tooltip" hidden></div></div>';
+    disposeStatHelp?.();
+    root.innerHTML = '<div class="management-shell">' + renderNavigation(route, allowed, state, busy) + (ownedProfile || route.page === "coach" ? "" : banner()) + feedback() + returnBar() + content + footer() + '<div id="stat-tooltip" class="stat-tooltip" role="tooltip" hidden></div></div>';
     root.style.setProperty?.("--club-primary", organization().primaryColor);
     root.style.setProperty?.("--club-secondary", organization().secondaryColor);
     bind();
@@ -728,7 +830,7 @@ export function createManagement({ root, session, onLogout }) {
       if (!resumeTask) focusSection(".gd-lineup");
     }
     if (top && resumeTask?.page === route.page) focusSection(resumeTask.selector);
-    if ((top || focusToRestore === "coach") && route.page === "coach")
+    if ((top && !resumeTask || focusToRestore === "coach") && route.page === "coach")
       (root.querySelector(".c7-stage") || root.querySelector(".c7"))?.scrollIntoView?.({ block: "start", behavior: "instant" });
     if (top) resumeTask = null;
     if (route.page === "press-row" && pressRowView.storyId) {
@@ -740,6 +842,7 @@ export function createManagement({ root, session, onLogout }) {
       root.querySelector(".management-feedback")?.focus();
       focusToRestore = null;
     } else if (!busy && !session.hasPendingSave) {
+      if (focusToRestore === "opening-games") focusSection(".season-comparison-controls");
       if (focusToRestore === "signed-summary") root.querySelector(".signing-result")?.focus({ preventScroll: false });
       if (focusToRestore === "game-day") root.querySelector(".game-day")?.scrollIntoView?.({ block: "start" });
       if (focusToRestore === "poll-complete") {
@@ -774,7 +877,7 @@ export function createManagement({ root, session, onLogout }) {
     const targets = {
       coach: ".c7", "confirm-lineup": ".lineup-actions", compare: ".season-comparison-controls",
       "confirm-playing-time": ".season-coaching", "confirm-report": ".br-actions",
-      "open-poll": ".cp-panel", rank: ".cp-workspace", evidence: ".cp-select-proof",
+      "open-season": "[data-simulation]", "open-poll": "[data-simulation]", rank: ".cp-workspace", evidence: ".cp-select-proof",
       "review-ballot": "[data-poll-review]", prepare: ".gd-bye", matchup: ".gd-intro",
       lineup: ".gd-lineup", lab: ".gd-lab", lock: ".gd-lock", results: ".gd-results"
     };
@@ -799,41 +902,6 @@ export function createManagement({ root, session, onLogout }) {
       (tab ? "?tab=" + tab : section ? "?section=" + encodeURIComponent(section) : "");
     if (location.hash === next) { route = parseManagementRoute(next); render({ top: true }); }
     else location.hash = next;
-  }
-
-  function hideStatHelp() {
-    clearTimeout(statHelpCloseTimer);
-    const tooltip = root.querySelector('#stat-tooltip');
-    if (tooltip) tooltip.hidden = true;
-    statHelpAnchor = null; statHelpPinned = false;
-  }
-
-  function showStatHelp(trigger, pinned = false) {
-    clearTimeout(statHelpCloseTimer);
-    if (disposed) return;
-    const tooltip = root.querySelector('#stat-tooltip');
-    if (!tooltip) return;
-    if (!pinned && statHelpPinned && statHelpAnchor === trigger) return;
-    statHelpAnchor = trigger; statHelpPinned = pinned;
-    tooltip.innerHTML = '<strong>' + esc(trigger.dataset.statName) + '</strong><span>' + esc(trigger.dataset.statDescription) + '</span>';
-    tooltip.hidden = false;
-    const anchor = trigger.getBoundingClientRect(), box = tooltip.getBoundingClientRect();
-    const viewportWidth = window.innerWidth, viewportHeight = window.innerHeight;
-    tooltip.style.left = Math.max(12, Math.min(anchor.left + anchor.width / 2 - box.width / 2, viewportWidth - box.width - 12)) + 'px';
-    const top = anchor.top - box.height - 10;
-    tooltip.style.top = Math.max(12, Math.min(top >= 12 ? top : anchor.bottom + 10, viewportHeight - box.height - 12)) + 'px';
-  }
-
-  function leaveStatHelp(event) {
-    if (statHelpPinned) return;
-    const next = event.relatedTarget, tooltip = root.querySelector('#stat-tooltip');
-    if (next && (tooltip?.contains(next) || statHelpAnchor?.closest('.stat-heading')?.contains(next))) return;
-    clearTimeout(statHelpCloseTimer);
-    statHelpCloseTimer = setTimeout(hideStatHelp, 150);
-  }
-
-  function outsideStatHelp(event) {
-    if (statHelpAnchor && !statHelpAnchor.closest('.stat-heading')?.contains(event.target) && !root.querySelector('#stat-tooltip')?.contains(event.target)) hideStatHelp();
   }
 
   function bind() {
@@ -876,6 +944,18 @@ export function createManagement({ root, session, onLogout }) {
           : session.saveBallot(order, evidenceId, confirmed), { type: "ballot", confirmed })
       });
     }
+    root.querySelector("[data-season-start]")?.addEventListener("click", () => {
+      if (features().currentSeason && !league()?.season && typeof session.ensureSeason === "function") {
+        void mutate(() => session.ensureSeason(), { type: "season" });
+      }
+    });
+    root.querySelector("[data-return-before-sim]")?.addEventListener("click", () => {
+      if (busy || !simulationReturn || !allowed(simulationReturn.page)) return;
+      const { page } = simulationReturn;
+      resumeTask = { page, selector: "[data-simulation]" };
+      simulationReturn = null;
+      navigate(page);
+    });
     if (features().currentSeason && league()?.season) {
       const broadcastCleanup = bindSportsCentral(root, {
         onStory: id => { pressRowView.filter = 'for-you'; pressRowView.storyId = id; navigate('press-row'); },
@@ -889,21 +969,13 @@ export function createManagement({ root, session, onLogout }) {
       root.querySelectorAll('[data-season-game]').forEach(button => button.addEventListener('click', () => { selectedGame = button.dataset.seasonGame; navigate('results'); }));
       root.querySelectorAll('[data-season-player]').forEach(button => button.addEventListener('click', () => navigate('roster', button.dataset.seasonPlayer, 'game-log')));
     }
-    root.querySelectorAll('[data-stat-help]').forEach(trigger => {
-      trigger.addEventListener('mouseenter', () => showStatHelp(trigger));
-      trigger.addEventListener('focus', () => showStatHelp(trigger));
-      trigger.addEventListener('mouseleave', leaveStatHelp);
-      trigger.addEventListener('blur', leaveStatHelp);
-      trigger.addEventListener('keydown', event => { if (event.key === 'Escape') { hideStatHelp(); event.preventDefault(); } });
-    });
-    root.querySelectorAll('[data-stat-info]').forEach(button => button.addEventListener('click', () => {
-      if (statHelpPinned && statHelpAnchor === button) hideStatHelp();
-      else showStatHelp(button, true);
-    }));
-    root.querySelector('#stat-tooltip')?.addEventListener('mouseenter', () => clearTimeout(statHelpCloseTimer));
-    root.querySelector('#stat-tooltip')?.addEventListener('mouseleave', leaveStatHelp);
+    disposeStatHelp = bindStatHelp(root, window);
     root.querySelectorAll("[data-route]").forEach(button => button.addEventListener("click", () => {
       if (button.dataset.continue !== undefined) return resume();
+      if (button.dataset.reviewBeforeSim !== undefined) {
+        if (busy || !allowed(button.dataset.route)) return;
+        simulationReturn = { page: route.page, review: button.dataset.route };
+      }
       navigate(button.dataset.route, null, null, button.dataset.section);
     }));
     root.querySelectorAll("[data-logout]").forEach((button) => button.addEventListener("click", () => {
@@ -998,7 +1070,7 @@ export function createManagement({ root, session, onLogout }) {
 
   async function mutate(operation, intent) {
     if (disposed || blocked()) return;
-    if (reportView.dirty && (intent.type === "lineup" || intent.type === "playingTime") &&
+    if (reportView.dirty && intent.type === "lineup" &&
         !window.confirm("Saving this decision will discard unsaved Board Report edits. Continue?")) return;
     focusToRestore = document.activeElement?.dataset?.focusKey || (intent.type === "sign" ? "sign-" + intent.playerId : null);
     lastIntent = intent;
@@ -1011,7 +1083,7 @@ export function createManagement({ root, session, onLogout }) {
       if (!disposed) failed(failure);
     } finally {
       busy = false;
-      if (!disposed) { if (dialog.open) dialog.close(); render(); void initializeSeason(); }
+      if (!disposed) { if (dialog.open) dialog.close(); render(); }
     }
   }
 
@@ -1023,13 +1095,20 @@ export function createManagement({ root, session, onLogout }) {
       const lineup = intent.type === "lineup";
       if (lineup) lineupDraft = null;
       else seasonDraft = null;
-      reportView = {};
+      // Board Meeting 1 cites the original Week 3 decision.
+      if (lineup) reportView = {};
       if (route.page === (lineup ? "lineup" : "playing-time")) {
         message = "";
         focusToRestore = "week-status";
       }
     }
-    if (intent?.type === "season") message = "Your opening five games are saved.";
+    if (intent?.type === "season" || intent?.type === "opening" || intent?.step === "simulate" || intent?.step === "start") {
+      simulationReturn = null;
+    }
+    if (intent?.type === "season") {
+      message = "Your opening five games are final. Compare a starter and reserve to set playing time.";
+      if (route.page === "playing-time") focusToRestore = "opening-games";
+    }
     if (intent?.type === "coach") {
       coachView = { speed: coachView.speed };
       pollView = {};
@@ -1050,7 +1129,7 @@ export function createManagement({ root, session, onLogout }) {
         focusToRestore = "game-day";
       }
     }
-    if (intent?.type === "opening") message = "Games 6 and 7 are final. Your playing-time decision was in effect.";
+    if (intent?.type === "opening") message = "Games 6 and 7 are final. Review the results before ranking the league.";
     if (intent?.type === "ballot" || intent?.type === "nightOff") {
       const published = intent.confirmed || intent.type === "nightOff";
       pollView = { tab: published ? "official" : "ballot", reveal: intent.confirmed && route.page === "coaches-poll" };
@@ -1082,9 +1161,9 @@ export function createManagement({ root, session, onLogout }) {
     error = true;
     focusToRestore = "save-error";
     // A failed refresh cannot make a known-stale record safe to edit again.
-    const accessChanged = failure.code === "FEATURE_LOCKED" && ["gameDay", "coach", "ballot", "playingTime"].includes(lastIntent?.type);
+    const accessChanged = failure.code === "FEATURE_LOCKED" && ["gameDay", "coach", "ballot", "playingTime", "season", "opening", "nightOff"].includes(lastIntent?.type);
     conflict = conflict || accessChanged || failure.code === "CONFLICT" || failure.code === "FINALIZED" || failure.code === "ALREADY_SIGNED";
-    message = accessChanged && lastIntent?.type !== "playingTime" ? "Access changed. Reload your saved progress." : accessChanged ? "Playing-time changes are locked. Reload saved progress to see your current access." :
+    message = accessChanged ? "Access changed. Reload your saved progress." :
       conflict ? "Your saved game changed elsewhere. Reload saved progress before continuing." :
       session.hasPendingSave ? "Save not confirmed. Retry the same save or reload saved progress." :
         failure.message || "Unable to save. Please try again.";
@@ -1097,7 +1176,7 @@ export function createManagement({ root, session, onLogout }) {
     beginWork("Confirming save…");
     try { await session.retry(); if (!disposed) saved(intent); }
     catch (failure) { if (!disposed) failed(failure); }
-    finally { busy = false; if (!disposed) { render(); void initializeSeason(); } }
+    finally { busy = false; if (!disposed) { render(); } }
   }
 
   async function reload() {
@@ -1109,10 +1188,10 @@ export function createManagement({ root, session, onLogout }) {
     try {
       await session.refresh();
       if (disposed) return;
-      conflict = false; error = false; message = ""; lastIntent = null; signingSummary = null; lineupDraft = null; seasonDraft = null; reportView = {}; seasonAttemptedVersion = null; pollView = {}; dayView = {}; coachView = {};
+      conflict = false; error = false; message = ""; lastIntent = null; signingSummary = null; lineupDraft = null; seasonDraft = null; reportView = {}; simulationReturn = null; pollView = {}; dayView = {}; coachView = {};
       if (!record().organization) { busy = false; dispose(); onLogout(); return; }
     } catch (failure) { if (!disposed) failed(failure); }
-    finally { busy = false; if (!disposed) { render(); void initializeSeason(); } }
+    finally { busy = false; if (!disposed) { render(); } }
   }
 
   async function initialize() {
@@ -1122,15 +1201,6 @@ export function createManagement({ root, session, onLogout }) {
     try { await session.ensureLeague(); if (!disposed) { message = ""; lastIntent = null; } }
     catch (failure) { if (!disposed) failed(failure); }
     finally { busy = false; if (!disposed) render(); }
-  }
-
-  async function initializeSeason() {
-    if (disposed || blocked()) return;
-    // Only the opening five follow the existing automatic Week 3 checkpoint.
-    // Entering Coaches Poll always waits for the student's explicit play action.
-    if (!features().currentSeason || league()?.season || typeof session.ensureSeason !== 'function' || seasonAttemptedVersion === record()?.version) return;
-    seasonAttemptedVersion = record().version;
-    await mutate(() => session.ensureSeason(), { type: 'season' });
   }
 
   function openSigning(id) {
@@ -1155,6 +1225,7 @@ export function createManagement({ root, session, onLogout }) {
   function onHashChange() {
     if (disposed) return;
     route = parseManagementRoute(location.hash);
+    if (route.page === simulationReturn?.page || route.page === "home") simulationReturn = null;
     signingSummary = null;
     if (route.page !== "coaches-poll") pollView.reveal = false;
     if (!busy && !error && !session.hasPendingSave) message = "";
@@ -1167,26 +1238,19 @@ export function createManagement({ root, session, onLogout }) {
 
   function dispose() {
     if (disposed) return;
-    hideStatHelp();
+    disposeStatHelp?.();
     disposed = true; revision += 1; observer?.(); mediaCleanup?.(); mediaCleanup = null; pollCleanup?.(); pollCleanup = null;
     coachCleanup?.(); coachCleanup = null;
     if (document.fullscreenElement === root) void document.exitFullscreen();
     root.classList?.remove("c7-expanded"); dialog.close(); dialog.remove();
     window.removeEventListener("beforeunload", warnUnsavedReport);
     window.removeEventListener("hashchange", onHashChange);
-    window.removeEventListener('resize', hideStatHelp);
-    window.removeEventListener('scroll', hideStatHelp, true);
-    window.removeEventListener('pointerdown', outsideStatHelp);
     history.replaceState(null, "", location.pathname + location.search);
   }
 
   window.addEventListener("beforeunload", warnUnsavedReport);
   window.addEventListener("hashchange", onHashChange);
-  window.addEventListener('resize', hideStatHelp);
-  window.addEventListener('scroll', hideStatHelp, true);
-  window.addEventListener('pointerdown', outsideStatHelp);
   render({ top: true });
   if (!league()) void initialize();
-  else void initializeSeason();
   return Object.freeze({ dispose, get busy() { return busy; } });
 }

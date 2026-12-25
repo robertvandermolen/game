@@ -27,9 +27,9 @@
 .broadcast-kicker span + span { opacity: .8; }
 .broadcast-copy h3 { margin: 0; color: #fff; font-family: Impact, 'Arial Narrow', sans-serif; font-size: clamp(29px, 3.4vw, 53px); font-weight: 400; line-height: 1.04; letter-spacing: .012em; text-transform: uppercase; text-wrap: balance; overflow-wrap: anywhere; }
 .broadcast-copy > p { margin: 16px 0 0; max-width: 49ch; font-size: clamp(12px, 1.05vw, 15px); line-height: 1.5; color: #d9e5f0; }
-.broadcast-coverage-link { display: inline-flex; gap: 12px; align-items: center; margin-top: 20px; padding-bottom: 4px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; border-bottom: 1px solid #a6bcd15c; color: #fff; }
+.broadcast-coverage-link { background: transparent; border: 0; padding: 0; cursor: pointer; display: inline-flex; gap: 12px; align-items: center; margin-top: 20px; padding-bottom: 4px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; border-bottom: 1px solid #a6bcd15c; color: #fff; }
 .broadcast-story:hover .broadcast-coverage-link { color: #fff; border-color: #fff; }
-.broadcast-story:focus-visible { outline: 3px solid #fff; outline-offset: -6px; }
+.broadcast-coverage-link:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .broadcast-controls { display: flex; align-items: center; justify-content: space-between; gap: 15px; min-height: 45px; padding: 5px 22px; background: #07192b; border-top: 1px solid #ffffff17; }
 .broadcast-position { font-size: 13px; font-weight: 850; font-variant-numeric: tabular-nums; }
 .broadcast-position > span { color: #718ba3; font-weight: 500; }

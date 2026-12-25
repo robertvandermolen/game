@@ -9,7 +9,7 @@ const Board = require('../backend/apps_script/Board.gs');
 const copy = value => JSON.parse(JSON.stringify(value));
 const report = (selection, confirm = true) => ({ type: 'boardReport', meetingId: 'meeting1', selection, confirm, recordedAt: at });
 const invalid = fn => assert.throws(fn, error => error.leagueCode === 'VALIDATION');
-const comparable = ({ numerator, denominator, value, display, formula }) => ({ numerator, denominator, value, display, formula });
+const comparable = ({ numerator, denominator, value, display, formula, components }) => ({ numerator, denominator, value, display, formula, ...(components ? { components } : {}) });
 
 test('Board Meeting 1 uses actual signings, personal Week 2 choices and recorded observations across all sports', () => {
   for (const sport of sports) {
@@ -210,7 +210,12 @@ test('only role-applicable volleyball statistics are selectable even for legacy 
   const decisions = state.week2.decisions.slice(1).map(({ slotId, starterId, alternativeId, rateId }) =>
     ({ slotId, starterId, alternativeId, rateId }));
   decisions.unshift({ slotId: 'L', starterId: players[0].id, alternativeId: players[1].id, rateId: 'blocks:gp' });
-  const lineup = Week2.save(league, null, { decisions, confirm: true, recordedAt: at });
+  invalid(() => Week2.save(league, null, { decisions, confirm: true, recordedAt: at }));
+  const old = Week2.catalog(league.sportKey, true).find(r => r.id === 'blocks:gp');
+  const frozen = player => ({ id:player.id, name:player.name, position:player.position, ...Week2.calculate(player, old) });
+  const archived = { ...decisions[0], rateLabel:old.label, starter:frozen(players[0]), alternative:frozen(players[1]), recordedAt:at };
+  const lineup = Week2.save(league, { decisions:[archived] }, { decisions, confirm: true, recordedAt: at });
+  assert.deepEqual(Week2.validateSaved(league, lineup), lineup);
   const view = Board.project({ ...state, week2: lineup }, { ...league, lineup }).meeting1.evidence;
   assert.ok(view.lineups[0].rates.some(rate => rate.id === 'digs:sets'));
   assert.ok(!view.lineups[0].rates.some(rate => /kills|attackErrors|blocks|hitting/.test(rate.id)));
@@ -219,7 +224,8 @@ test('only role-applicable volleyball statistics are selectable even for legacy 
 test('signed efficiency, lower-preferred errors and percentage thresholds retain their distinct scales', () => {
   const { state, league } = fixture('mens-volleyball');
   const pair = Season.project(state.season, league, true).pairs.find(item => item.position === 'OH');
-  state.season = Season.applyDecision(state.season, league, { starterId: pair.starterId, reserveId: pair.reserveId,
+  // Set up this synthetic observation as the original assignment snapshot.
+  state.season = Season.applyDecision({ ...state.season, decision: null }, league, { starterId: pair.starterId, reserveId: pair.reserveId,
     statisticId: 'digs', adjustment: 'same', confirm: true, recordedAt: at });
   const logs = state.season.decision.snapshot.reserve.logs;
   for (const log of logs) {
