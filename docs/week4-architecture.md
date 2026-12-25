@@ -73,7 +73,8 @@ reader, section renderers and page budget. Register its separate week gate,
 completion fact and cascading reset rules. Preserve previous meeting keys,
 readers and print layouts. Before storing more games or meetings, introduce
 bounded storage segments under the same journal. Never reclaim space by
-dropping earlier reports or rerunning completed games. Weeks 5–16 remain closed.
+dropping earlier reports or rerunning completed games. Weeks 5–7 use bounded
+season segments. Weeks 8–16 remain closed.
 
 Pure fixture tests cover the domain, service gate, reset paths, UI and printable
 layout. The PowerPoint tests inspect slide XML, embedded workbooks and

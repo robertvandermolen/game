@@ -82,10 +82,11 @@ For each of the three completed seasons, historical records cover the same five
 teams. Every team has its configured game count, league-wide wins equal losses,
 and soccer draws occur in pairs. A separate deterministic stream tallies these
 past results from equal pair meeting counts and, where needed, one additional
-meeting around a five-team ring. These are historical fixtures only; the app
-does not store a schedule or calculate future games or player performance.
+meeting around a five-team ring. This history is separate from the
+[current season](week3-architecture.md), which starts only when the student
+chooses **Simulate First 5 Games**.
 
-Compact state stores `schemaVersion: 1`, `generatorVersion: 1`, `seed`,
+Compact state stores `schemaVersion: 1`, the league's `generatorVersion`, `seed`,
 `leagueId`, `sportKey`, `signedIds`, `shortlistIds`, and `portraitAssignments`.
 Every permanent player ID has a persisted portrait entry, including `null`.
 The generator reconstructs content from that version and seed on read. Signing
@@ -96,10 +97,10 @@ from a client. Domain operations return a new state and preserve their input
 for safe storage retries.
 
 Changing an existing version's configuration, name arrays, observations, price
-formula or random stream would change saved leagues. Preserve generator v1
-for existing saves. A future content/configuration revision must add a new
+formula or random stream would change saved leagues. Preserve the generator
+for each existing save. A future content/configuration revision must add a new
 generator version and retain the old dispatch path, or prepare an explicit
-reviewed migration. This milestone does not advance a season or recycle faces.
+reviewed migration.
 Storage receipt handling, concurrency control and additive onboarding migration
 are described separately in [the recruiting upgrade](recruiting-upgrade.md).
 
@@ -117,6 +118,12 @@ fitted layers, separate from men's soccer. The renderer loads visible players'
 photo and mask pairs on demand and applies the fictional nickname, team
 colors and uniform number. Photographs are courtesy of SMWC Athletics.
 
+The approved SB03 and SB10 garment bases, masks and collars correct both
+shoulders. SB13 changes only the viewer's left shoulder. The renderer uses
+the same lettering, buttons and stripes. Keep originals and proof sheets
+outside the publication tree. Check corrected layers with the production
+renderer against the approved blue and white proofs and additional colors.
+
 Existing saves reserve each assigned face before any empty slot is filled.
 The private seed drives a separate cosmetic shuffle, independent of gameplay
 and of which candidates were signed. Reading an old save fills its explicit
@@ -125,20 +132,20 @@ Instructor inspection never writes a migration.
 
 Column definitions live next to sport configuration and are projected as
 `config.rosterColumns` and `config.statColumns` (`key`, `label`, optional
-`format`). Values are season totals except explicitly labeled averages and
+`format` and eligible `positions`). Values are season totals except explicitly labeled averages and
 percentages. Basketball shooting percentages and soccer save percentage use
 0–100 units. Volleyball hitting percentage and batting averages use decimal
 fractions. Baseball innings use baseball notation (for example `42.2` means
 42 innings and two outs), with the integer `outs` denominator retained in the
 generated stats. ERA uses nine innings for baseball and seven for softball.
-Rates use the generated totals, not an unrelated random draw. Missing applicable
+Rates use recorded totals. Missing applicable
 rate denominators produce `null`, which the UI should show as a dash.
 
 Scouting observations are authored per role. Coach notes, availability and the
 three stable preset interview answers refer to the same player record. Absences
 have no invented medical explanation and do not predict future availability.
 Reports state the limited observed-game sample. Historical records and reports
-are available for traditional scouting; there is no simulation engine here.
+are available for traditional scouting. Scouting never advances the season.
 
 ## Automated verification
 
@@ -152,10 +159,11 @@ goalkeeper restrictions, fictional-name uniqueness, sport-specific totals/rates,
 and corrupt-state rejection. Storage/API suites cover version conflicts,
 duplicate request receipts, failed saves and second-session retrieval.
 
-## Week 2 additions
+## Player statistics and lineup evidence
 
-New leagues use generator version 2; stored version 1 continues its exact
-original deterministic generation. Compact league state adds recruiting events,
+New leagues use generator version 3. Versions 1 and 2 retain their original
+deterministic generation. New opportunity counts come from a separate seeded
+stream. Missing historical counts remain unavailable. Compact league state includes recruiting events,
 history completeness metadata and optional Week 2 decisions/assignments. No read
 rewrites a saved league. Rate definitions, role eligibility, raw-total projections
 and lineup snapshots are described in [Week 2 architecture](week2-architecture.md).

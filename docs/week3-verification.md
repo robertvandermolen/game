@@ -44,10 +44,9 @@ snapshots, instructor procedures and owner-run acceptance tools stay in ignored
 `.local/`; credentials, access codes, raw records and private documents are
 never published.
 
-## Scope
+## Scope of the original verification
 
-The engine records statistical competitions rather than interactive
-play-by-play. Automatic sport adapters cover the modeled scoring and
-participation rules; injuries, contracts, trades, finances and future coaching
-controls are not implemented. Week 3 stops at five student games. Further
-advancement requires a later implemented week and versioned bounded storage.
+This record describes the initial Week 3 release. The [current workflow](week3-architecture.md)
+requires an explicit action to start the five-game sample. Weeks 5 and 6
+add separate simulation steps. Week 7 adds interactive coaching. Later games
+use bounded storage and preserve the original observations and assignment.
