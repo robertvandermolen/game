@@ -30,7 +30,10 @@ CODE_PATTERN = re.compile(r"[\s\S]+\Z")
 ADMIN_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 GAME_PATTERN = re.compile(r"league-[0-9]{3}\Z")
 TRUSTED_HOSTS = {"script.google.com", "script.googleusercontent.com"}
-MAX_RESPONSE_BYTES = 1024 * 1024  # One full fictional league, including opponent rosters.
+MAX_RESPONSE_BYTES = 1024 * 1024
+# Student projections may include the committed Week 7 event tape alongside
+# the opening analyses, current-season box scores and five complete rosters.
+MAX_STUDENT_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_BACKUP_RESPONSE_BYTES = 8 * 1024 * 1024  # Bounded raw snapshots for up to 999 compact records.
 FEATURES = ("teamStats", "advancedAnalytics", "gameLog", "recruiting")
 
@@ -224,7 +227,12 @@ class ApiClient:
             headers={"Content-Type": "text/plain;charset=UTF-8", "Accept": "application/json"},
         )
         try:
-            response_limit = MAX_BACKUP_RESPONSE_BYTES if request.get("action") == "admin.backup" else MAX_RESPONSE_BYTES
+            action = request.get("action")
+            response_limit = MAX_RESPONSE_BYTES
+            if action == "admin.backup":
+                response_limit = MAX_BACKUP_RESPONSE_BYTES
+            elif isinstance(action, str) and action.startswith("student."):
+                response_limit = MAX_STUDENT_RESPONSE_BYTES
             with self.opener.open(http_request, timeout=self.timeout) as response:
                 raw = response.read(response_limit + 1)
         except TransportError:

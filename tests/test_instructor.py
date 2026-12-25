@@ -302,6 +302,21 @@ class TransportTests(unittest.TestCase):
         self.assertNotIn(secret, request.full_url)
         self.assertNotIn(secret, str(request.header_items()))
 
+    def test_full_season_response_limit_is_bounded_and_student_only(self):
+        for action in ("student.get", "student.league.coach", "health"):
+            request = storage_client.new_request(action)
+            raw = json.dumps({"apiVersion": 1, "ok": True, "requestId": request["requestId"],
+                              "data": {"record": {"league": {"coach": {"events": []}}}}}).encode()
+            client = storage_client.ApiClient(API_URL, opener=EchoOpener(raw=raw + b" " * 1024**2))
+            if action == "health":
+                with self.assertRaisesRegex(storage_client.TransportError, "exceeded the size limit"):
+                    client.send(request)
+            else:
+                self.assertIn("record", client.send(request))
+        oversized = EchoOpener(raw=b"x" * (storage_client.MAX_STUDENT_RESPONSE_BYTES + 1))
+        with self.assertRaisesRegex(storage_client.TransportError, "exceeded the size limit"):
+            storage_client.ApiClient(API_URL, opener=oversized).send(storage_client.new_request("student.get"))
+
     def test_unreadable_response_or_wrong_request_id_is_not_success(self):
         for opener in (EchoOpener(raw=b"<html>sign in</html>"), EchoOpener(wrong_id=True)):
             with self.subTest(opener=opener), self.assertRaises(storage_client.TransportError):
