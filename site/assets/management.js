@@ -1104,7 +1104,9 @@ export function createManagement({ root, session, onLogout }) {
     if (!target) return;
     if (target.tabIndex < 0) target.tabIndex = -1;
     target.focus({ preventScroll: true });
-    target.scrollIntoView?.({ block: "center" });
+    // A film review can be taller than the viewport. Keep the week status
+    // and final score visible when returning from Continue Week 7.
+    target.scrollIntoView?.({ block: target.dataset?.filmRoom !== undefined ? "start" : "center" });
   }
 
   function startReport(page) {
