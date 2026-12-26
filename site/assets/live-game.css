@@ -356,3 +356,32 @@ main{max-width:100%}
 .stat-term{color:inherit;padding:0;background:none;font:inherit}
 #stat-tooltip{position:fixed;display:block;max-width:min(315px,90vw);z-index:1000;background:#061323;border:1px solid var(--sky);border-radius:8px;color:white;padding:12px;font-size:14px;box-shadow:0 3px 16px #0007}
 #stat-tooltip strong{display:block;color:var(--sky)}
+/* Keep ordinary background writes within the existing scoreboard header.
+   Only warnings with instructions or recovery buttons need another line. */
+nav:has(.playSync:not([hidden])){position:sticky;top:0;z-index:3;background:#09192e}
+#sportGroup:has(.playSync:not([hidden])){display:grid;justify-items:end;line-height:1.2;gap:2px}
+.playSync{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;font-weight:650;line-height:1.3;color:var(--sky);font-variant-numeric:tabular-nums}
+.syncText{min-width:0;overflow-wrap:anywhere}
+.playSync .work-spinner{margin-inline-end:4px;width:.95em;height:.95em}
+.playSync[data-state="saved"]{color:var(--mint)}
+.playSync[data-state="saved"] .syncLabel:before{content:"✓ ";font-weight:800}
+.playSync.expanded{padding:6px 10px;background:#30271a;border:1px solid #876936;border-radius:8px;font-size:13px;color:var(--gold)}
+.playSync.expanded .syncText{flex:1 1 220px}
+.playSync[data-state="conflict"],.playSync[data-state="error"]{background:#341d26;border-color:#aa6266;color:#ffaca5}
+.syncDetail{display:block;color:#f4f6fb;font-weight:500}
+.playSync button{color:white;background:#152d46;border:1px solid #809ab6;border-radius:6px;padding:6px 9px;min-height:32px;line-height:1.2}
+.playSync button:hover:enabled{background:#224665}
+nav:has(.playSync.expanded){flex-wrap:wrap;row-gap:6px;padding-block:6px}
+nav:has(.playSync.expanded) :is(#tools,#sportGroup){display:contents}
+nav .playSync.expanded{order:4;flex-basis:100%}
+dialog .playSync{position:sticky;top:0;z-index:3;background:#102b49;margin-bottom:8px;padding-block:4px}
+#forecastDialog .playSync{margin-right:30px}
+@media(max-width:850px){
+ .playSync{font-size:11px}
+ .playSync.expanded{font-size:12px}
+ .playSync button{min-height:36px}
+ nav:has(.playSync.expanded) #sport{margin-left:auto}
+}
+@media(max-width:390px){
+ #tools:has(.playSync:not([hidden])) #takeControl{white-space:normal;max-width:100px}
+}

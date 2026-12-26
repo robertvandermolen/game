@@ -58,6 +58,7 @@ nor a projection advances the contest.
 | `pregame` | `start` | Capture the plan and lineup, resolve the opening and stop at the first tactical decision. |
 | `call` | `choose` | Check the personal call index, event index and option ID. Apply any legal pitch target, resolve one personal choice and follow any active delegation. |
 | `call` | `delegate` | Validate the scope, tactical plan, frequency, pause preference and playback mode. Record assistant decisions up to the next stop. |
+| `call` | `batch` | Replay 1–16 ordered choices or handoffs for this game, then commit the group under one revision. |
 | `finish` | `finish` | Post the recorded final, other scheduled games and the new poll and ranking history. |
 | `review` | `review` | Save distinct personal call indices for Defend and Reconsider. |
 | `complete` | Read only | Retain the game and review for replay and Board Meeting 2. |
@@ -127,10 +128,15 @@ pre-call situation, all alternatives and forecasts, selected option,
 outcome, post-play estimates and event index. The pending snapshot points
 to the next event and personal call positions.
 
-Only the server extends the tape. The private season seed and fixture
-identity supply separate draws for the opening, each play and coaching
-frequency. The projection includes consumed samples and the current
-decision. The seed, unused draws and future results stay private.
+The server owns the official tape. The opening and the single-action
+fallback use private season inputs. During continuous play the browser
+generates a random 128-bit value for each choice or handoff. Both sides
+use [LiveDecisions](../site/assets/live-decisions.js) to derive the play
+draws and coaching frequency separately. Watched stretches reuse their
+initial value to keep skipping and watching consistent. The server
+validates the choices and calculates scores and statistics itself. A
+modified client could deliberately select a favorable random value.
+The private season seed and results of future fixtures stay on the server.
 Reconstruction starts from the recorded opening and advances the shared
 callbacks with each recorded selection and its samples. Missing or unused
 samples signal an incompatible replay. Drawing a frame must consume no
@@ -145,8 +151,9 @@ student. The scheduled home index controls venue and batting order. Similar
 uniform colors use a contrasting opponent kit. Matching nicknames get home
 and away qualifiers.
 
-Selecting a play gives immediate progress feedback and disables repeat
-submission. Outcome-dependent animation waits for confirmation. The
+Selecting a play records the decision locally, disables repeat submission
+and starts the animation immediately. A small indicator shows pending
+plays, interrupted saves or confirmation. The
 play log, previous comparison, replay speed and reduced-motion display
 affect only presentation. Replay uses an in-memory reader and can revisit
 a single call or a sequence without earning credit. The final remains at
@@ -232,6 +239,24 @@ A Week 7 reset restores the Week 6 poll and removes the coached game,
 review and dependent work. Earlier resets clear dependent weeks first.
 
 ## Saving and recovering long games
+
+[Background saving](../site/assets/coach-sync.js) keeps the confirmed
+session and the displayed game separate. Browser storage holds only the
+pending decisions and their random values, keyed by a unique game ID.
+Earlier continuous games use an account-scoped key. An access code is
+never stored. Without browser storage, each play waits for confirmation.
+
+After four choices or twelve seconds the browser sends the next batch.
+Leaving the coaching screen, hiding the page or reaching the final also
+triggers a save. One request runs at a time. Play continues during a delay
+or a network outage. A retry uses the same request ID. On return in the
+same browser, the client matches saved event markers to the pending list,
+skips the confirmed prefix and restores the remaining plays. Conflicting
+histories pause play for explicit recovery. A new game after reset gets
+a different ID. Clearing site data can erase unconfirmed choices.
+
+Posting waits for every play to be confirmed. The season handoff and
+Coaching Review remain separate, explicit server saves.
 
 The server acquires the shared script lock before any Sheets access,
 including readiness and recovery. Under that lock a coaching request

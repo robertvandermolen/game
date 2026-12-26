@@ -1,4 +1,14 @@
 /* Week 7 game controls. Render inside the management screen only. */
+// Native dialogs make the rest of the page inert. Show recovery actions on
+// the same surface as the active controls, even while reviewing a long log.
+const playSync = `<div class="playSync" hidden>
+ <div class="syncText" role="status" aria-atomic="true">
+  <span class="work-spinner" aria-hidden="true" hidden></span><span class="syncLabel"></span>
+  <span class="syncDetail" hidden></span>
+ </div>
+ <button type="button" class="syncRetry" hidden>Retry save</button>
+ <button type="button" class="syncReload" hidden>Reload saved game</button>
+</div>`;
 export const liveLayout = `<main>
 <nav><div class="brand"><span class="aspn">ASPN</span><b>Game Day &nbsp; / &nbsp; Week 7</b></div>
 <div id="paceBar">
@@ -9,7 +19,7 @@ export const liveLayout = `<main>
  <button id="coachButton" class="outline" aria-haspopup="dialog" aria-describedby="minimumText"><svg viewBox="0 0 20 16" width="17" height="16" aria-hidden="true" fill="currentColor"><path d="M1 1L10 8 1 15ZM10 1L19 8 10 15Z"/></svg>Fast-forward game</button>
 </div>
 <div id="tools">
-<span id="sport"></span><button class="outline" id="takeControl" hidden>Coach every play</button></div></nav>
+<div id="sportGroup"><span id="sport"></span>${playSync}</div><button class="outline" id="takeControl" hidden>Coach every play</button></div></nav>
 <section class="board" id="scoreboard" aria-label="Scoreboard">
 <div class="team"><strong></strong><div class="lineScore" aria-label="Hits and errors"><span title="Hits"><i>H</i> <span id="oursH">0</span></span><span title="Errors"><i>E</i> <span id="oursE">0</span></span></div><b id="ours"></b></div>
 <div class="team visitor"><strong></strong><div class="lineScore" aria-label="Hits and errors"><span title="Hits"><i>H</i> <span id="theirsH">0</span></span><span title="Errors"><i>E</i> <span id="theirsE">0</span></span></div><b id="theirs"></b></div>
@@ -27,7 +37,7 @@ export const liveLayout = `<main>
 <div id="roundNote" hidden></div><div id="calls"></div>
 <div id="inMotion" hidden><div id="motionLabel">Your call</div><b id="selectedName"></b><strong id="selectedOdds"></strong><span id="selectedMetric"></span></div>
 <button id="lastCall" hidden aria-haspopup="dialog"><span id="lastOwner">Last call</span><span id="lastName"></span><b id="lastValue"></b><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3l5 5-5 5" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
-<section id="watchTools" hidden><p id="paceNote"></p><div class="pair"><button class="outline" id="stopWatch">Take over after saved plays</button><button class="outline" id="skipWatch">Skip to recap</button></div></section>
+<section id="watchTools" hidden><p id="paceNote"></p><div class="pair"><button class="outline" id="stopWatch">Take over after this sequence</button><button class="outline" id="skipWatch">Skip to recap</button></div></section>
 <div id="saving"></div><div id="progress" hidden><i></i></div>
 <div class="prompt" id="hint">Hover to preview. Click or press 1, 2 or 3 to play.</div>
 </section></section>
@@ -39,6 +49,7 @@ export const liveLayout = `<main>
 <div class="controls"><label for="speed" class="small">Play speed</label><select id="speed" aria-label="Play speed"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></div></footer>
 </main>
 <dialog id="coachDialog" class="panelDialog" aria-labelledby="planTitle" aria-describedby="planBlurb planMinimum">
+ ${playSync}
  <div class="eyebrow">Assistant coach &nbsp; / &nbsp; <span id="planScope"></span></div>
  <h2 id="planTitle">Fast-forward game</h2>
  <div id="scopeOptions" role="group" aria-label="How much should the assistant handle?">
@@ -58,6 +69,7 @@ export const liveLayout = `<main>
  <button id="coachCancel">Keep calling plays myself</button>
 </dialog>
 <dialog id="guide" class="panelDialog" aria-labelledby="guideTitle">
+ ${playSync}
  <span id="guideName" class="eyebrow">Football  /  Quick guide</span>
  <h2 id="guideTitle">Read the field</h2>
  <p id="guideSituation"></p>
@@ -125,6 +137,7 @@ export const liveLayout = `<main>
  <button id="guideClose" class="filled">Back to the game</button>
 </dialog>
 <dialog id="summary" class="panelDialog" aria-labelledby="summaryTitle" aria-describedby="summaryWhy">
+ ${playSync}
  <div class="eyebrow" id="summaryTag"></div>
  <h2 id="summaryTitle"></h2><p id="summaryWhy"></p><p id="summaryMinimum"></p>
  <section id="scores">
@@ -138,6 +151,7 @@ export const liveLayout = `<main>
  <button id="anotherPlan" hidden>Fast-forward again</button>
 </dialog>
 <dialog id="forecastDialog" aria-labelledby="eventName" aria-describedby="why">
+ ${playSync}
 <button id="closeOdds" aria-label="Close comparison" autofocus><svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4L16 16M16 4L4 16"/></svg></button>
 <div class="eyebrow" id="whichPlay"></div><h2 id="eventName"></h2><p id="why"></p>
 <div id="compareRows"></div></dialog>

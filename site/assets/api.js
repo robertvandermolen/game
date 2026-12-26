@@ -865,6 +865,65 @@ export function createApi(apiUrl, {
   return Object.freeze({ makeRequest, send });
 }
 
+const coachToken = value => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
+
+// A batch starts at the last confirmed checkpoint. The server resolves each
+// action and checks legality. Check the queue offsets before opening a request.
+function checkCoachBatch(change, game) {
+  const invalid = () => { throw new ApiError("VALIDATION", "The queued coaching decisions are invalid."); };
+  const conflict = () => { throw new ApiError("CONFLICT", "Reload the game to check the saved plays."); };
+  if (change.stage !== "call" || !coachToken(change.syncId) || !Array.isArray(change.entries) ||
+      !change.entries.length || change.entries.length > 16) invalid();
+  if (game?.version !== 3 || game.syncId !== change.syncId) conflict();
+  const seen = new Set(game.events.map(e => e.syncNonce));
+  let calls = game.calls.length, last = game.events.length - 1;
+  for (let i = 0; i < change.entries.length; i++) {
+    const entry = change.entries[i];
+    const action = entry?.action;
+    if (!coachToken(entry?.nonce) || seen.has(entry.nonce) || action?.stage !== "call" ||
+        !["choose","delegate"].includes(action.step) || action.frequency === 100 || !Number.isSafeInteger(action.eventIndex) ||
+        !Number.isSafeInteger(action.index)) invalid();
+    if (action.index !== calls || action.eventIndex <= last ||
+        (!i && action.eventIndex !== game.events.length)) conflict();
+    last = action.eventIndex;
+    seen.add(entry.nonce);
+    if (action.step === "choose") calls++;
+  }
+}
+
+// A personal choice may be followed by assistant plays in the same action.
+// Only its last event has the nonce. Never acknowledge a partial group, a
+// different game, or a batch that happened to add the same number of rows.
+function confirmCoachBatch(previous, confirmed, change, replayed) {
+  const newer = replayed && confirmed.version > previous.version + 1;
+  if (!newer && confirmed.version !== previous.version + 1) projectionError();
+  const coach = confirmed.league?.coach;
+  // A receipt read after relocking legitimately withholds the entire game.
+  if (!coach && !confirmed.features.coach && replayed) return;
+  const game = coach?.game;
+  if (coach?.gameId !== previous.league.coach.gameId || game?.syncId !== change.syncId) projectionError();
+  let next = previous.league.coach.game.events.length, calls = previous.league.coach.game.calls.length;
+  for (const {action, nonce} of change.entries) {
+    if (next !== action.eventIndex || calls !== action.index) projectionError();
+    if (action.step === "choose") {
+      const e = game.events[next];
+      if (e?.callIndex !== calls || e.play !== action.optionId ||
+          (e.aim?.[0] ?? null) !== (action.aim?.[0] ?? null) ||
+          (e.aim?.[1] ?? null) !== (action.aim?.[1] ?? null)) projectionError();
+      calls++;
+    }
+    let row, automatic = action.step === "delegate";
+    do {
+      row = game.events[next++];
+      if (!row || row.automatic !== automatic) projectionError();
+      automatic = true;
+    } while (!row.syncNonce);
+    if (row.syncNonce !== nonce) projectionError();
+  }
+  // A replayed receipt can include later work already saved by another tab.
+  if (!newer && (next !== game.events.length || calls !== game.calls.length)) projectionError();
+}
+
 // Credentials and pending requests live in this object only, never browser storage.
 export function createSession(api) {
   let accessCode = null;
@@ -882,12 +941,14 @@ export function createSession(api) {
   // permissions always sends the full record to replace the client snapshot.
   function appendCoach(update) {
     const previous = record.league.coach, old = previous.game, delta = object(update.delta);
+    const count = pending.change.step === "batch" ?
+      pending.change.entries.filter(e => e.action.step === "choose").length : Number(pending.change.step === "choose");
     if (!pending.coachBase || update.gameId !== record.gameId || update.version !== record.version+1 ||
         typeof update.updatedAt !== "string" || !Number.isFinite(Date.parse(update.updatedAt)) ||
         delta.gameId !== previous.gameId || !["call","finish"].includes(delta.stage) ||
         delta.events !== old.events.length || delta.calls !== old.calls.length ||
         delta.game?.version !== old.version || ![2,3].includes(old.version) || !Array.isArray(delta.game.events) || !Array.isArray(delta.game.calls) ||
-        delta.game.calls.length !== (pending.change.step === "choose" ? 1 : 0)) projectionError();
+        delta.game.calls.length !== count || (old.syncId && old.syncId !== delta.game.syncId)) projectionError();
     const game = { ...delta.game, events: old.events.concat(delta.game.events), calls: old.calls.concat(delta.game.calls) };
     const coach = validateCoach({ ...previous, stage:delta.stage, game }, previous.sportKey, record.league.roster);
     return { ...record, updatedAt:update.updatedAt, version:update.version, league:{ ...record.league, coach } };
@@ -909,6 +970,9 @@ export function createSession(api) {
       const confirmed = data.coachUpdate ? appendCoach(data.coachUpdate) : validateRecord(data.record);
       if (confirmed.gameId !== record.gameId) {
         throw new ApiError("TRANSPORT", "The returned record does not match this session.", { uncertain: true });
+      }
+      if (pending.action === "student.league.coach" && pending.change.step === "batch") {
+        confirmCoachBatch(record, confirmed, pending.change, !data.coachUpdate && data.replayed === true);
       }
       record = confirmed;
       pending = null;
@@ -1057,6 +1121,7 @@ export function createSession(api) {
         if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
         if (!record.features.coach || !record.progression?.availableWeeks.week7 ||
             change?.stage !== record.league?.coach?.stage) throw new ApiError("FEATURE_LOCKED", "This coaching step is closed.");
+        if (change.step === "batch") checkCoachBatch(change, record.league.coach.game);
         const compact = change.stage === "call" && record.league.coach.game.version >= 2;
         const bits = flags => Object.keys(flags).sort().map(key => +flags[key]).join("");
         const base = compact ? {coachBase: bits(record.weeks) + "/" + bits(record.features)} : {};
@@ -1166,6 +1231,9 @@ export function validateCoach(raw, sportKey, roster) {
     strength: text(t.strength, 500), weakness: text(t.weakness, 500)
   }));
   const live = v.game?.version === 3;
+  const synced = live && v.game.syncId !== undefined;
+  if (synced && !coachToken(v.game.syncId)) projectionError();
+  const markers = new Set();
   const samples = xs => list(xs, 8192, n => count(n) <= 4294967295 ? n : projectionError());
   const players = pair(v.players, xs => list(xs, 50, p => ({
     id: id(object(p).id), name: text(p.name, 150), number: text(p.number, 5),
@@ -1207,6 +1275,11 @@ export function validateCoach(raw, sportKey, roster) {
     if (x.batterId) row.batterId = id(x.batterId);
     if (!complete) return row;
     if (live) {
+      if (x.syncNonce !== undefined) {
+        if (!synced || !coachToken(x.syncNonce) || markers.has(x.syncNonce)) projectionError();
+        markers.add(x.syncNonce);
+        row.syncNonce = x.syncNonce;
+      }
       if (x.aim != null && (!Array.isArray(x.aim) || x.aim.length!==2 || ![377,441,505].includes(x.aim[0]) || ![313,393,473].includes(x.aim[1]))) projectionError();
       Object.assign(row,{choice:count(x.choice),film:samples(x.film),aim:x.aim?.slice()||null,plan:x.plan==null?null:text(x.plan,200),
         kinds:list(x.kinds,500,([k,s])=>[id(k),s==null?null:side(s)])});
@@ -1247,6 +1320,25 @@ export function validateCoach(raw, sportKey, roster) {
     events: list(g.events, live ? 16000 : modern ? 2400 : 1200, x => event(x, true)), calls: list(g.calls, live ? 16000 : modern ? 2400 : 3, c => call(c, true)),
     pending: g.pending ? call(g.pending, false) : null
   };
+  if (synced) game.syncId = g.syncId;
+  if (live && g.resumeNonce !== undefined) {
+    if (g.resumeNonce !== null && (!game.resume || game.frequency !== 0 || !markers.has(g.resumeNonce))) projectionError();
+    game.resumeNonce = g.resumeNonce;
+  }
+  if (synced && game.activePlan !== null && g.policy == null) projectionError();
+  if (live && g.policy !== undefined) {
+    if (!synced) projectionError();
+    if (g.policy === null) {
+      game.policy = null;
+    } else {
+      const p = object(g.policy);
+      if (game.finished || game.calls.length < 8 || p.scope !== "game" || p.one !== false ||
+          ![25,50,75].includes(p.frequency) || p.frequency !== game.frequency ||
+          p.plan !== game.activePlan || p.returnClose !== game.returnClose) projectionError();
+      game.policy = {scope:"game", plan:side(p.plan), frequency:p.frequency, returnClose:game.returnClose,
+        watch:boolean(p.watch), key:text(p.key,200), half:p.half === null ? null : text(p.half,200), one:false};
+    }
+  }
   if (modern) {
     const n = game.calls.length;
     if (g.statsVersion !== (live ? 4 : 3) || ![0,25,50,75,100].includes(game.frequency) ||
@@ -1261,7 +1353,8 @@ export function validateCoach(raw, sportKey, roster) {
           i && game.calls[i-1].eventIndex >= c.eventIndex)) projectionError();
   }
   if (live && (game.events.some((e,i) => e.choice>3 || e.play!=="play-"+e.choice ||
-      e.automatic!==!!e.plan || e.scoreBefore.some((s,j)=>s!==(i?game.events[i-1].score[j]:0)) ||
+      e.automatic!==!!e.plan || e.automatic!==(e.callIndex===null) ||
+      e.scoreBefore.some((s,j)=>s!==(i?game.events[i-1].score[j]:0)) ||
       e.deltas.some(([side,id])=>!players[side].some(p=>p.id===id))) ||
       game.score.some((n,i)=>n!==(game.events.at(-1)?.score[i]??0)))) projectionError();
   const review = v.review ? { defend: count(v.review.defend), reconsider: count(v.review.reconsider) } : null;

@@ -1,18 +1,71 @@
-/* One mounted Week 7 broadcast. No local game state can authorize a play.
- * Only a confirmed append is passed to the film reader. */
+/* One mounted Week 7 broadcast. Playback and server save progress are
+ * independent. Only a confirmed write gets an "All plays saved" label. */
 import './live-film.js';
 import './live-diamond.js';
 import './live-field.js';
 import './live-court.js';
+import './live-decisions.js';
 import {liveArt} from './live-art.js';
-import {liveLayout} from './live-layout.js';
+import {liveLayout} from './live-layout.js?v=20261226-sync1';
 import {renderLogo} from './branding.js?v=20261221-week2';
 import {sportLabel} from './catalog.js?v=20261221-week2';
-import {workingNotice} from './working.js?v=20261223-progress';
+import {workingButton,workingNotice} from './working.js?v=20261223-progress';
 import {bindStatHelp,statTerm} from './stat-help.js?v=20261226-film2';
 
 const canvas=(w,h)=>{const el=document.createElement('canvas');el.width=w;el.height=h;return el;};
-export function mountGame(host,coach,view,rerender,{save,blocked,readOnly}){
+
+function bindPlaySync(root,channel,update) {
+ const areas=[...root.querySelectorAll('.playSync')];
+ let busy=false,disposed=false;
+ function paint({state,count,message,canRetry}) {
+   if(disposed)return;
+   const plays=count+' play'+(count===1?'':'s');
+   const saving=state==='pending'||state==='finishing';
+   const stopped=state==='conflict'||state==='error';
+   const warning=stopped||state==='offline'||state==='storage';
+   const waiting=count?' · '+plays+' pending':'';
+   const delayed=state==='offline'&&message?.includes(plays+' pending');
+   const label={
+     saved:'All plays saved',
+     pending:'Saving '+plays+'…',
+     finishing:count?'Saving '+plays+' before posting…':'Posting final…',
+     offline:delayed?message:'Connection interrupted'+waiting,
+     conflict:'Play paused'+waiting,
+     error:'Save interrupted'+waiting,
+     storage:'Storage unavailable'+waiting
+   }[state];
+   for(const area of areas) {
+     area.hidden=false;
+     area.dataset.state=state;
+     area.classList.toggle('expanded',warning||canRetry);
+     area.querySelector('.work-spinner').hidden=!saving;
+     area.querySelector('.syncLabel').textContent=label;
+     const detail=area.querySelector('.syncDetail');
+     const text=delayed?'Keep this tab open. Saving will resume automatically.':message;
+     detail.hidden=!warning||!text||text===label;
+     detail.textContent=detail.hidden?'':text;
+     area.querySelector('.syncRetry').hidden=!canRetry;
+     area.querySelector('.syncReload').hidden=!stopped;
+   }
+   update(stopped,state,count);
+ }
+ async function recover(button,reload) {
+   if(busy||disposed||button.hidden)return;
+   busy=true;
+   const done=workingButton(button,reload?'Reloading…':'Retrying…');
+   try { await (reload?channel.reload():channel.retry()); }
+   finally { busy=false;done(); }
+ }
+ for(const area of areas){
+   for(const button of area.querySelectorAll('button')) {
+     button.onclick=()=>recover(button,button.classList.contains('syncReload'));
+   }
+ }
+ const unsubscribe=channel.subscribe(paint);
+ return ()=>{disposed=true;unsubscribe()};
+}
+
+export function mountGame(host,coach,view,rerender,{save,blocked,readOnly,sync:channel}){
  const root=host.attachShadow({mode:'open'});
  const $=id=>root.getElementById(id);
  const input={...coach,usageAdjustment:coach.plan?.applies ? coach.plan : null};
@@ -25,7 +78,7 @@ export function mountGame(host,coach,view,rerender,{save,blocked,readOnly}){
  const art=liveArt(input,canvas,crests,reduced);
  const {mint,gold,sky,clamp}=art;
  root.innerHTML=liveLayout;
- for(const path of ['live-game.css?v=20261226-film2','working.css?v=20261223-progress']){
+ for(const path of ['live-game.css?v=20261226-sync1','working.css?v=20261223-progress']){
    const link=document.createElement('link');
    link.rel='stylesheet';
    link.href=new URL(path, import.meta.url).href;
@@ -36,6 +89,8 @@ export function mountGame(host,coach,view,rerender,{save,blocked,readOnly}){
    root.prepend(link);
  }
  let locked=blocked||!!readOnly,disposed=false,anim=0,film,finishSegment=null,waitNotice;
+ let stopped=false,posting=false,restoreFinal,pendingCount=0,interrupted=false;
+ const cannotPlay=()=>locked||stopped||posting||disposed;
  let mode,scene,scoreline,beginning,hist=[],runPlan=null,recap=null,picked=-1,silent=false,echo=false;
  let hover=-1,elapsed=0,last=0,now=0,painted=-1000,previousScene,previousHover;
  const ctx=$('stage').getContext('2d',{alpha:false});
@@ -67,8 +122,12 @@ export function mountGame(host,coach,view,rerender,{save,blocked,readOnly}){
    (scene.coach?.remaining==null&&game.events.length<12);
  const setFeedback=text=>{$('saving').innerHTML=workingNotice(text)};
  function submit(action) {
-   if(locked||disposed||mode!=='turn'||view.replay!=null||coach.stage!=='call')return;
+   if(cannotPlay()||mode!=='turn'||view.replay!=null||coach.stage!=='call')return;
    locked=true;
+   const change={stage:'call',index:game.calls.length,eventIndex:game.events.length,...action};
+   // The next film mounts synchronously. Keep the double-submit guard on
+   // this mount without blocking the next decision on a background write.
+   if(channel)return save(change);
    $('rail').setAttribute('aria-busy','true');
    root.querySelector('.field').classList.add('pending');
    for(const b of root.querySelectorAll('button'))b.disabled=true;
@@ -81,16 +140,16 @@ export function mountGame(host,coach,view,rerender,{save,blocked,readOnly}){
    waitNotice=setTimeout(()=>{
      if(!disposed)setFeedback('Still waiting for the server. Keep this game open.');
    },12000);
-   save({stage:'call',index:game.calls.length,eventIndex:game.events.length,...action});
+   save(change);
  }
  function call(i){
-   if(mode!=='turn'||locked||isModal()||!scene.choices[i])return;
+   if(mode!=='turn'||cannotPlay()||isModal()||!scene.choices[i])return;
    hover=i;
    $('calls').children[i].setAttribute('aria-pressed','true');
    submit({step:'choose',optionId:game.pending.options[i].id,aim:scene.snapshot?.()||null,manual:!!view.manual});
  }
  function delegate(watch){
-   if(locked||!scene.coach)return;
+   if(cannotPlay()||!scene.coach)return;
    const frequency=wholeGame?Number($('frequency').value):0;
    if(frequency!==100&&picked<0)return;
    $('coachDialog').close();
@@ -105,6 +164,36 @@ export function mountGame(host,coach,view,rerender,{save,blocked,readOnly}){
    view.manual=true;
    $('takeControl').hidden=true;
    $('hint').hidden=false;$('hint').textContent='You will call every play from your next decision.';
+ }
+ function planButtons(){
+   const manual=wholeGame&&$('frequency').value==='100';
+   $('fastRun').disabled=cannotPlay()||picked<0;
+   $('watchRun').disabled=cannotPlay()||(!manual&&picked<0);
+ }
+ function updateCommands(){
+   if(!scene)return;
+   if(!posting&&restoreFinal){restoreFinal();restoreFinal=null;}
+   const disabled=cannotPlay();
+   for(const b of $('calls').querySelectorAll('button'))b.disabled=disabled;
+   $('coachButton').disabled=disabled||mode!=='turn'||!!runPlan||!!scene.ceremony||!scene.coach||!canDelegate();
+   $('takeControl').hidden=disabled||view.manual||game.activePlan===null||mode!=='turn';
+   $('anotherPlan').disabled=disabled;
+   planButtons();
+   const button=$('postFinal');
+   if(button&&posting){
+     const label=interrupted?'Waiting to post the final…':pendingCount?'Saving plays before posting…':'Posting the final…';
+     if(!restoreFinal)restoreFinal=workingButton(button,label);
+     else button.textContent=label;
+   }
+ }
+ function saveStatus(block,state,count){
+   stopped=block;
+   pendingCount=count;
+   interrupted=state==='offline';
+   if(state==='finishing')posting=true;
+   if(interrupted)posting=!!channel.closing;
+   if(block||state==='storage')posting=false;
+   updateCommands();
  }
 function scoreText(a){
  if(sport[2]==='volleyball'&&a.length>6){
@@ -201,7 +290,6 @@ $('guide').onclick=e=>{if(e.target===$('guide')){const b=e.target.getBoundingCli
 function updatePlanControls(){
  const moving=mode==='move',sim=!!runPlan,watching=sim&&moving;
  const fromSim=!!hist.at(-1)?.plan;
- $('coachButton').disabled=mode!=='turn'||sim||!!scene.ceremony;
  paintMinimum();
  $('gameLog').disabled=moving;
  $('gameLog').textContent=hist.length?'Play log · '+hist.length:'Starting situation';
@@ -220,9 +308,9 @@ function updatePlanControls(){
   $('hint').hidden=true;
   $('stopWatch').hidden=!!runPlan.replaying;
   $('stopWatch').disabled=!!runPlan.stop;
-  $('stopWatch').textContent=runPlan.stop?'Finishing saved plays':'Take over after saved plays';
+  $('stopWatch').textContent=runPlan.stop?'Finishing this sequence':'Take over after this sequence';
   $('skipWatch').textContent=runPlan.past?'Back to log':runPlan.replaying?'Back to recap':'Skip to recap';
-  $('paceNote').textContent=runPlan.stop?'Saved plays will stand.':runPlan.replaying?'Replaying the same calls and outcomes.':scene.ruling?.next||scene.ruling?.tag||scene.shift?.persistent||runPlan.current||runPlan.description||'Playing the saved sequence.';
+  $('paceNote').textContent=runPlan.stop?'Plays already made will stand.':runPlan.replaying?'Replaying the same calls and outcomes.':scene.ruling?.next||scene.ruling?.tag||scene.shift?.persistent||runPlan.current||runPlan.description||'Playing this sequence.';
  }
  if(!moving){
   let mark=hist.at(-1);
@@ -278,7 +366,7 @@ const gamePlans={
  volleyball:[['Keep it in play','Serve and receive down the middle. Cover tips, set high outside and favor soft shots.'],['Apply pressure','Vary serve depth, read the server, block at the net and mix straight and diagonal hits.']]
 };
 function planPreview(){
- if(mode!=='turn'||runPlan||recap||scene.ceremony||!scene.coach)return;
+ if(cannotPlay()||mode!=='turn'||runPlan||recap||scene.ceremony||!scene.coach)return;
  const {remaining}=decisions();
  // Keep the button disabled. Its wrapper receives hover and keyboard focus.
  const target=$('gameScopeTarget'),hint=$('gameScopeHint');
@@ -316,7 +404,7 @@ function configurePlan(whole){
  $('throughHalf').onchange=()=>{
   const extended=$('throughHalf').checked;
   $('planScope').textContent=extended?meta.half:unitText(meta.unit);
-  $('planBlurb').textContent=extended&&['basketball','soccer','volleyball'].includes(sport[2])?'The assistant plays to the end of '+segment[sport[2]]+'. You can take over after the saved plays.':extended?(sport[2]==='football'?'Stop at a score, a change of possession or halftime. You can take over after the saved plays.':'Your assistant follows this plan until the teams switch sides or the game ends. You can still take over during playback.'):brief;
+  $('planBlurb').textContent=extended&&['basketball','soccer','volleyball'].includes(sport[2])?'The assistant plays to the end of '+segment[sport[2]]+'. You can take over after this sequence.':extended?(sport[2]==='football'?'Stop at a score, a change of possession or halftime. You can take over after this sequence.':'Your assistant follows this plan until the teams switch sides or the game ends. You can take over after this sequence.'):brief;
  };
  $('planPauseRow').hidden=!whole&&!!meta.urgent;
  $('planPause').checked=game.returnClose;
@@ -328,7 +416,7 @@ function configurePlan(whole){
    const all=$('frequency').value==='100';
    $('planChoices').hidden=all;$('fastRun').hidden=all;
    $('watchRun').textContent=all?'Coach every play':'Watch plays';
-   $('watchRun').disabled=!all&&picked<0
+   planButtons()
  };
  $('planChoices').hidden=$('fastRun').hidden=false;$('watchRun').textContent='Watch plays';
  $('howTo').textContent=whole&&meta.unit==='at-bat'?'Pause for key plays late in a close game':({'at-bat':'Pause for a play at home or two outs with two strikes',series:whole?'Pause for fourth downs and key calls late in a close game':'Pause before fourth down',possession:'Pause for late decisions in a close game',attack:'Pause for key shots and saves',rally:'Pause for set or match point'})[meta.unit];
@@ -343,7 +431,7 @@ function configurePlan(whole){
   b.querySelector('strong').textContent=name;
   b.querySelector('span').textContent=desc;
   b.querySelector('small').textContent='First call  ·  '+call.name+'  /  '+scene.metric+' '+optionText(call);
-  b.onclick=()=>{picked=j;buttons.forEach((el,i)=>el.setAttribute('aria-pressed',i===j?'true':'false'));$('watchRun').disabled=$('fastRun').disabled=false};
+  b.onclick=()=>{picked=j;buttons.forEach((el,i)=>el.setAttribute('aria-pressed',i===j?'true':'false'));planButtons()};
   $('planChoices').append(b)
  });
  $('watchRun').disabled=$('fastRun').disabled=true;$('frequency').onchange()
@@ -478,12 +566,17 @@ function show(){
 
  if(end&&coach.stage==='finish'&&!readOnly) {
    const button=document.createElement('button');button.id='postFinal';button.textContent='Post final & open Coaching Review';
-   button.disabled=locked;button.onclick=()=>{if(!locked){locked=true;button.disabled=true;setFeedback('Posting the final…');save({stage:'finish',step:'finish'})}};calls.append(button)
+   restoreFinal=null;
+   button.onclick=()=>{
+     if(cannotPlay())return;
+     if(channel){posting=true;updateCommands();}
+     else {locked=true;button.disabled=true;setFeedback('Posting the final…');}
+     save({stage:'finish',step:'finish'});
+   };
+   calls.append(button)
  }
- if(locked||readOnly)for(const b of calls.querySelectorAll('button'))b.disabled=true;
  updatePlanControls();
- $('coachButton').disabled ||= locked||readOnly||!scene.coach||!canDelegate();
- $('takeControl').hidden=view.manual||game.activePlan===null||mode!=='turn'||locked||readOnly;
+ updateCommands();
  if(!run&&game.pending?.closeReturn&&mode==='turn'){
    $('roundNote').hidden=false;
    $('roundNote').textContent=game.reason||'Close game. The assistant has paused for your call.';
@@ -540,7 +633,7 @@ function show(){
    show();
    if(prior?.group) {
      const group=prior.group;
-     if(game.resume&&!prior.stop&&coach.stage==='call'){
+     if(game.resume&&!prior.stop&&coach.stage==='call'&&!cannotPlay()){
        group.action.watch=prior.watch;
        view.group=group;submit({...group.action,watch:prior.watch});return
      }
@@ -583,7 +676,7 @@ function show(){
  };
  $('skipWatch').onclick=()=>{if(runPlan){runPlan.watch=false;finishMove()}};
  function aim(x,y){
-   if(locked||!scene.aim)return;
+   if(cannotPlay()||!scene.aim)return;
    scene.aim(x,y);sync();show()
  }
  $('stage').onclick=e=>{
@@ -592,7 +685,7 @@ function show(){
    aim((e.clientX-b.left)*824/b.width,(e.clientY-b.top)*640/b.height)
  };
  function key(e){
-   if(isModal()||e.repeat||e.altKey||e.ctrlKey||e.metaKey||locked||mode!=='turn'||root.activeElement?.tagName==='SELECT')return;
+   if(isModal()||e.repeat||e.altKey||e.ctrlKey||e.metaKey||cannotPlay()||mode!=='turn'||root.activeElement?.tagName==='SELECT')return;
    if(/^[1-4]$/.test(e.key)){e.preventDefault();call(Number(e.key)-1)}
    if(root.activeElement===$('stage')&&scene.aim){
      const [x,y]=scene.snapshot()||[441,393];
@@ -626,7 +719,8 @@ function show(){
  const from=replay?view.replay:opening?-1:justSaved&&watch?game.segmentStart:game.events.length;
  const plan=replay?{start:from,limit,watch:true,replaying:true,name:'Recorded game'}:
    group?{start:group.start,name:group.name,watch,group}:null;
+ const unsubscribe=channel&&!readOnly?bindPlaySync(root,channel,saveStatus):null;
  rebuild(from,limit,plan);
  anim=requestAnimationFrame(frame);
- return ()=>{disposed=true;clearTimeout(waitNotice);cancelAnimationFrame(anim);window.removeEventListener('keydown',key);disposeHelp?.()};
+ return ()=>{disposed=true;unsubscribe?.();clearTimeout(waitNotice);cancelAnimationFrame(anim);window.removeEventListener('keydown',key);disposeHelp?.()};
 }

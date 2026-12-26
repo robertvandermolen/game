@@ -193,7 +193,7 @@ The existing deployment combines all modules in `Code.gs`. The order is
 `League`, `Week2`, `News`, `site/assets/performance-options.js`, `Season`, `site/assets/meeting-data.js`,
 `BoardOpening`, `BoardDevelopment`, `Board`, `Poll`, `site/assets/rankings.js`,
 `GameDay`, `CoachEngine`, `site/assets/live-film.js`, `site/assets/live-court.js`,
-`site/assets/live-field.js`, `site/assets/live-diamond.js`, `Continuous`, `Coach`, `WeekReset`, `Core`,
+`site/assets/live-field.js`, `site/assets/live-diamond.js`, `site/assets/live-decisions.js`, `Continuous`, `Coach`, `WeekReset`, `Core`,
 `Admin`, `Auth`, `InstructorAdapter`, then `Code`. The repository
 keeps them separate for testing and maintenance. Replace the whole combined file
 with the current source-only private bundle; preserve the current manifest,

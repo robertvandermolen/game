@@ -168,6 +168,11 @@ var CoachCore = (function () {
       formula: copy(formula), starterIds: saved.starterIds.slice(), upsetId: null,
       score: math().score(saved.forecast.predictions, view.games), after: day().snapshot(view, poll, round) }];
   }
+  // Both normal league mutations and the compact append path submit
+  // decisions only. No event, score or player total comes from a client.
+  function resolveCall(input, game, action) {
+    return action.step === 'batch' ? live().batch(input, game, action) : live().apply(input, game, action);
+  }
   function apply(world, state, action) {
     var saved = state.coach, current = stage(saved), base = ['stage', 'step'];
     if (!action || action.stage !== current || current === 'complete') {
@@ -182,7 +187,7 @@ var CoachCore = (function () {
         history: [], review: null };
       if (state.coach.game) state.coach.plan = start.frozen;
     } else if (current === 'call' && saved.game.version === 3) {
-      saved.game = live().apply(context(world,state,saved.starterIds).input,saved.game,action);
+      saved.game = resolveCall(context(world,state,saved.starterIds).input,saved.game,action);
     } else if (current === 'call' && action.step === 'choose') {
       var adjust = saved.game.version === 2 && saved.game.calls.length >= 8;
       fields(action, base.concat(['index', 'optionId'], adjust ? ['frequency','returnClose'] : []));
@@ -246,7 +251,7 @@ var CoachCore = (function () {
   }
   function append(input, state, action) {
     if (action.stage !== 'call' || stage(state.coach) !== 'call' || state.coach.game.version !== 3) fail();
-    var game = live().apply(input, state.coach.game, action);
+    var game = resolveCall(input, state.coach.game, action);
     live().validate(input, game);
     return Object.assign({},state,{coach:Object.assign({},state.coach,{game:game})});
   }

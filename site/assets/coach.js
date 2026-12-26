@@ -316,6 +316,7 @@ export function renderCoach(c, view = {}, options = {}) {
   const status = renderWeekStatus(7,{ completedWeeks, confirmed: !!c.review, draft: !!c.game,
     detail: "Your calls and review are final. Replay any recorded play and revisit your choices for Week 8.",
     nextStep: c.stage === "review" ? "The score is final. Save one call to defend and another to reconsider." :
+      c.game?.version === 3 && !readOnly ? "Before leaving, check that all plays are saved. You can resume here." :
       "Committed calls are saved. Return here to resume at the last checkpoint." });
   const showGame = view.replay != null || (!inspect && ["call","finish"].includes(c.stage));
   return `<main class="c7">${status}${readOnly ? '<p class="c7-guide">Read only · No results or decisions will be saved.</p>' : ""}
@@ -449,7 +450,7 @@ export function bindCoach(root, c, view, rerender, options = {}) {
   const host = el.querySelector(".c7-film");
   if (host) {
     let cancelled = false, dispose;
-    import("./live-game.js?v=20261226-film3").then(({mountGame}) => {
+    import("./live-game.js?v=20261226-sync1").then(({mountGame}) => {
       if (!cancelled) dispose = mountGame(host,c,view,rerender,options);
     }).catch(error => {
       if (!cancelled) {

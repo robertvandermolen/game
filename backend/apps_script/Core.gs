@@ -816,6 +816,13 @@ var SportsStorage = (function () {
           !(request.meeting === 'meeting1' || request.meeting === 'meeting2' && request.selection.version === 2))) fail('VALIDATION', 'Supply a supported board meeting, report selections and confirmation flag.', false);
       if (['student.league.gameDay', 'student.league.coach'].indexOf(request.action) >= 0 && !plainObject(request.change))
         fail('VALIDATION', 'Supply a Game Day action.', false);
+      // Reject oversized queues before waiting on the class lock. The coach
+      // engine checks every entry against the current play under that lock.
+      if (request.action === 'student.league.coach' && request.change.step === 'batch' &&
+          (request.change.stage !== 'call' || !Array.isArray(request.change.entries) ||
+           !request.change.entries.length || request.change.entries.length > 16 ||
+           JSON.stringify(request.change).length > 8192))
+        fail('VALIDATION', 'Save between 1 and 16 coaching decisions at a time.', false);
       if (request.action === 'student.league.pollAdvance' && ['opening', 'nightOff'].indexOf(request.checkpoint) < 0)
         fail('VALIDATION', 'Choose a scheduled poll checkpoint.', false);
       if (request.action === 'student.league.ballot' && (!Array.isArray(request.order) || request.order.length > 5 ||

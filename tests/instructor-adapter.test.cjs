@@ -13,7 +13,7 @@ const SECRET = 'GOCSPX-adapter-test-only-secret';
 const MODULES = ['Week2.gs', 'News.gs', '../../site/assets/performance-options.js', 'Season.gs', '../../site/assets/meeting-data.js',
   'BoardOpening.gs', 'BoardDevelopment.gs', 'Board.gs', 'Poll.gs', '../../site/assets/rankings.js',
   'GameDay.gs', '../../site/assets/live-court.js', '../../site/assets/live-field.js', '../../site/assets/live-diamond.js',
-  '../../site/assets/live-film.js', 'Continuous.gs', 'CoachEngine.gs', 'Coach.gs', 'League.gs', 'WeekReset.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
+  '../../site/assets/live-film.js', '../../site/assets/live-decisions.js', 'Continuous.gs', 'CoachEngine.gs', 'Coach.gs', 'League.gs', 'WeekReset.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
 const SOURCES = MODULES.map(name => [name, fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8')]);
 
 function fixture({ google = true } = {}) {
@@ -929,6 +929,23 @@ test('Thirty queued coaching saves write one verified row each and leave all oth
   assert.ok(Math.max(...sizes)<JSON.stringify(first).length/5);
   assert.equal(f.postRequest({...queued[0],requestId:crypto.randomUUID()}).error.code,'CONFLICT');
   assert.ok(f.postRequest(queued[0]).data.replayed);
+  const batch=f.request('student.league.coach',{accessCode:codes[0],coachBase,expectedVersion:state.version+1,
+    change:{stage:'call',step:'batch',syncId:game().syncId,entries:[
+      {action:choose(23),nonce:'a'.repeat(32)},
+      {action:choose(24),nonce:'b'.repeat(32)},
+      {action:{stage:'call',step:'delegate',index:25,eventIndex:25,scope:'unit',frequency:0,plan:0,
+        returnClose:true,watch:false},nonce:'c'.repeat(32)}
+    ]}});
+  f.failNextWrite('Games',start+1,1,5);
+  assert.equal(f.postRequest(batch).error.code,'UNAVAILABLE');
+  const after=f.post('student.get',{accessCode:codes[0]}).data.record;
+  assert.equal(after.league.coach.game.calls.length,25);
+  assert.ok(after.league.coach.game.automaticCount>0);
+  assert.ok(f.postRequest(batch).data.replayed);
+  const audit=f.jsonTab('_InstructorState').audit.filter(event=>event.requestId===batch.requestId);
+  assert.deepEqual(audit.map(event=>event.type),['coach-call','coach-call','coach-control']);
+  assert.equal(new Set(audit.map(event=>event.eventId)).size,3);
+  assert.ok(!JSON.stringify(audit).includes('a'.repeat(32)));
   while(!game().finished) save(choose(game().calls.length));
   save({stage:'finish',step:'finish'});
   save({stage:'review',step:'review',defend:game().calls.length-1,reconsider:game().calls.length-2});

@@ -133,8 +133,13 @@ var AdminCore = (function () {
       request.confirmed ? 'board-report-confirmed' : 'board-report-saved'];
     else if (action === 'student.league.pollAdvance') types = [request.checkpoint === 'nightOff' ? 'poll-night-off' : 'poll-started'];
     else if (action === 'student.league.coach') {
-      types = [{ draft: 'coach-lineup', start: 'coach-start', choose: 'coach-call', continue: 'coach-control', delegate: 'coach-control', simulate: 'coach-control',
-        finish: 'coach-final', review: 'coach-review' }[request.change.step]];
+      // Batches have one save receipt. Keep individual student actions in
+      // order, using the confirmation time and no client-supplied timestamps.
+      var steps = request.change.step === 'batch' ? request.change.entries.map(function (e) { return e.action.step; }) : [request.change.step];
+      types = steps.map(function (step) {
+        return { draft: 'coach-lineup', start: 'coach-start', choose: 'coach-call', continue: 'coach-control', delegate: 'coach-control', simulate: 'coach-control',
+          finish: 'coach-final', review: 'coach-review' }[step];
+      });
     }
     else if (action === 'student.league.gameDay') {
       var step = request.change.step;
@@ -161,8 +166,9 @@ var AdminCore = (function () {
     if (typeof request.playerId === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(request.playerId)) details.playerId = request.playerId;
     if (typeof request.selected === 'boolean') details.selected = request.selected;
     if (typeof state.stage === 'string') details.stage = state.stage;
-    types.forEach(function (type) {
-      appendAudit(next, { eventId: request.requestId + ':' + type, requestId: request.requestId, at: at, type: type, gameId: row.gameId, sport: state.sport, actor: action.indexOf('admin.') === 0 ? 'instructor' : 'student', details: clone(details) });
+    types.forEach(function (type, index) {
+      var eventId = request.requestId + ':' + type + (steps && steps.length > 1 ? ':' + index : '');
+      appendAudit(next, { eventId: eventId, requestId: request.requestId, at: at, type: type, gameId: row.gameId, sport: state.sport, actor: action.indexOf('admin.') === 0 ? 'instructor' : 'student', details: clone(details) });
     });
     account.activityReceipts = account.activityReceipts.concat([request.requestId]).slice(-MAX_RECEIPTS);
     return next;
