@@ -3,7 +3,8 @@
 **Front Office → Board Reports · Meeting 2** opens the follow-up report.
 The `boardFollowUp` feature starts locked and requires the Week 8 unlock
 and all seven previous completion facts. These include a confirmed first
-report in either format, both published ballots and a saved Coaching Review
+report in either format, the original Week 5 ballot, both managed finals
+with the upset pick and locked ranking system, and a saved Coaching Review
 after the coached final. Team Home, Continue, direct routes, projections and
 saves follow the same gates. Weeks 9–16 remain unavailable.
 
@@ -24,6 +25,13 @@ selected in the [Week 7 Coaching Review](week7-architecture.md).
   yield no pick. Shared accuracy counts only decisive finals with three picks.
   A hypothetical weight change uses the same pregame inputs and leaves the
   saved ranking and forecast intact.
+- **Our first vote and the locked rankings** compares the actual Week 5 ballot
+  with the poll, Elo and formula ranks available before round 12. This uses
+  all five clubs and works even when every method agrees. The separate
+  two-ballot comparison appears only for a league that really submitted two.
+  Report preparation identifies the source edition of a standing vote.
+  Opening a previously started or confirmed report keeps its frozen choices,
+  ordering and evidence.
 - **Defend and Reconsider** retain the two distinct calls, the situation,
   available options and the student's actual action. The chance of an
   immediate result, projected win chances and the estimate after play are

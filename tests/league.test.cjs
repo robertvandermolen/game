@@ -130,7 +130,7 @@ test('all five teams have balanced historical wins, losses and paired draws in e
 test('compact state stores decisions and every permanent portrait ID, with no generated records or public seed', () => {
   for (const sport of variants) {
     const f = fixture(sport), league = f.project(f.state);
-    assert.deepEqual(Object.keys(f.state).sort(), ['schemaVersion', 'generatorVersion', 'seed', 'leagueId', 'sportKey', 'signedIds', 'shortlistIds', 'portraitAssignments', 'recruitingEvents', 'recruitingHistoryComplete'].sort());
+    assert.deepEqual(Object.keys(f.state).sort(), ['schemaVersion', 'generatorVersion', 'seasonProfileVersion', 'seed', 'leagueId', 'sportKey', 'signedIds', 'shortlistIds', 'portraitAssignments', 'recruitingEvents', 'recruitingHistoryComplete'].sort());
     assert.ok(JSON.stringify(f.state).length < 6000);
     const players = league.roster.concat(league.candidates, ...league.opponents.map(t => t.roster));
     assert.equal(new Set(players.map(p => p.name)).size, players.length, sport);
@@ -138,7 +138,7 @@ test('compact state stores decisions and every permanent portrait ID, with no ge
     assert.equal(new Set(players.map(p => p.id)).size, players.length);
     for (const player of players) assert.equal(player.portraitId, f.state.portraitAssignments[player.id]);
     const serialized = JSON.stringify(league);
-    for (const secret of ['private-fixture-seed', 'portraitAssignments', 'generatorVersion', 'potential', 'futureAbility', 'ranking']) assert.equal(serialized.includes(secret), false);
+    for (const secret of ['private-fixture-seed', 'portraitAssignments', 'generatorVersion', 'seasonProfileVersion', 'potential', 'futureAbility', 'ranking']) assert.equal(serialized.includes(secret), false);
     for (const opponent of league.opponents) {
       assert.equal(opponent.roster.length, league.totalSpots);
       assert.equal(opponent.history.length, 3);

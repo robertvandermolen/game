@@ -13,7 +13,10 @@ Week 3 clears season games, news, statistics, the first confirmed Playing Time
 submission, the active plan and any newer draft. Week 4 clears
 Board Meeting 1 and all its selections. Week 5 clears subsequent game
 segments, ballots and editions, restoring the five-game state. Week 6 removes
-the managed rounds and ranking work and restores the saved Week 5 checkpoint.
+the managed rounds, round 12 fixture draw, ranking work, predictions, automatic
+editions and any historical second ballot or draft. It restores the saved
+Week 5 checkpoint and its original ballot, including whether the student
+already played the optional bye.
 Week 7 clears the coached game and review and restores the Week 6 checkpoint.
 Resets after Week 3 retain Playing Time. The active plan applies to the next
 unstarted game when the selected starter and reserve still hold those roles. Earlier

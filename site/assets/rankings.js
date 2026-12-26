@@ -23,7 +23,7 @@ var RankingCore = (function () {
     }
   }
   function defaults(sport) {
-    return { name: '', winPct: 25, margin: 25, sos: 25, elo: 25, cap: limits(sport).cap };
+    return { name: '', winPct: 5, margin: 5, sos: 5, elo: 5, cap: limits(sport).cap };
   }
   function valid(formula, sport) {
     return !!formula && Number.isInteger(formula.cap) && formula.cap >= 1 && formula.cap <= limits(sport).max &&

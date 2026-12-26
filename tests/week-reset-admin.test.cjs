@@ -3,7 +3,7 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), crypto = require('node:crypto');
 const context = vm.createContext({});
-for (const file of ['Week2.gs','News.gs','Season.gs','Board.gs','League.gs','WeekReset.gs','Core.gs','Admin.gs']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../backend/apps_script',file),'utf8'),context,{filename:file});
+for (const file of ['Week2.gs','News.gs','../../site/assets/performance-options.js', 'Season.gs','Board.gs','League.gs','WeekReset.gs','Core.gs','Admin.gs']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../backend/apps_script',file),'utf8'),context,{filename:file});
 const {SportsStorage:Storage,LeagueCore:League,Week2Core:Week2,AdminCore:Admin}=context;
 const clone=v=>JSON.parse(JSON.stringify(v)), hash=v=>crypto.createHash('sha256').update(v).digest('hex');
 const at='2026-12-23T20:00:00.000Z', code='fictional-week-reset-student-code', sessionToken='S'.repeat(43);

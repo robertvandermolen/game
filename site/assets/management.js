@@ -1,22 +1,22 @@
-import { renderMeeting, bindMeeting } from "./meeting.js?v=20261225-depth";
-import { bindCoach, renderCoach } from "./coach.js?v=20261225-depth";
+import { renderMeeting, bindMeeting } from "./meeting.js?v=20261225-experts";
+import { bindCoach, renderCoach } from "./coach.js?v=20261225-experts";
 import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261225-depth";
-import { nextStep } from "./next-step.js?v=20261225-depth";
-import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261225-scores";
+import { nextStep } from "./next-step.js?v=20261225-experts";
+import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261225-experts";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo } from "./branding.js?v=20261221-week2";
 import { createPortraitObserver } from "./player-portraits.js?v=20261225-analytics";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 
-import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261225-board2";
-import { renderPoll, bindPoll } from "./poll.js?v=20261225-depth";
-import { currentLeague, renderOpeningFive, bindOpeningReveal, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261225-depth";
+import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261225-experts";
+import { renderPoll, bindPoll } from "./poll.js?v=20261225-experts";
+import { currentLeague, renderOpeningFive, bindOpeningReveal, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261225-experts";
 
-import { bindSportsCentral } from "./broadcast.js?v=20261225-depth";
-import { renderPressRow, bindPressRow } from "./press-row.js?v=20261225-depth";
+import { bindSportsCentral } from "./broadcast.js?v=20261225-experts";
+import { renderPressRow, bindPressRow } from "./press-row.js?v=20261225-experts";
 
-import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261225-depth";
+import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261225-experts";
 import { workingButton, workingNotice } from "./working.js?v=20261223-progress";
 
 // New mutations get a visible default. Long forms also mark the active button.
@@ -32,8 +32,7 @@ function saveProgress({ type, confirmed, step }) {
       choose: "Saving your call…", finish: "Recording the final…", review: "Saving Coaching Review…" }[step],
       '[data-coach-save="' + step + '"]'];
     case "gameDay": return [{ prepare: "Simulating league games and updating the poll…", draft: "Saving Game Day draft…",
-      lock: "Locking rankings and predictions…", simulate: "Simulating the league round…",
-      review: "Saving your results review…" }[step], '[data-day-save="' + step + '"]'];
+      lock: "Locking rankings and predictions…", simulate: "Simulating the league round…" }[step], '[data-day-save="' + step + '"]'];
     case "nightOff": return ["Playing the night’s games and counting votes…", "[data-poll-night]"];
     case "season": return ["Simulating your first five games…", "[data-season-start]"];
     case "sign": return ["Confirming signing…"];
@@ -259,6 +258,7 @@ export function createManagement({ root, session, onLogout }) {
   const comparisons = { roster: [null, null], history: [null, null] };
   let historyStatus = "";
   let lineupDraft = null;
+  const expandedRates = new Set();
   let seasonDraft = null;
   let reportView = {}, secondView = {}, returnFromReplay = false;
   const meetingKey = () => route.page === "board-meeting-2" ? "meeting2" : route.page === "board-report" ? "meeting1" : null;
@@ -305,9 +305,10 @@ export function createManagement({ root, session, onLogout }) {
     const current = (((features().coachesPoll || features().gameDay) && state?.poll) || (features().currentSeason && state?.season))?.standings?.find(team => team.teamId === "student");
     const last = current || state?.lastSeasonRecord;
     const seasonRecord = last ? last.wins + "–" + last.losses + (last.draws ? "–" + last.draws : "") : "—";
-    const board = route.page === "recruiting" && state;
+    const board = route.page === "recruiting" && state && !state.complete;
+    const budget = !state || state.complete ? "" : '<div><dt>' + (board ? "Budget left" : "Recruiting budget") + '</dt><dd>' + formatMoney(state.budget) + '</dd></div>';
     const roster = board ? state.totalSpots - state.roster.length : state ? state.roster.length + " / " + state.totalSpots : "—";
-    return '<section class="team-banner' + (board ? " recruiting-banner" : "") + '" aria-label="Organization summary"><div class="banner-watermark" data-team-logo></div><div class="banner-identity"><div class="banner-logo" data-team-logo></div><div><p>' + esc(state?.sportLabel || sportLabel(org.sport)) + '</p><h1>' + esc(org.homeCity + " " + org.nickname) + '</h1></div></div><dl class="banner-numbers"><div><dt>' + (current ? "Current season" : "Last season") + '</dt><dd>' + seasonRecord + '</dd></div><div><dt>' + (board ? "Open roster spots" : "Roster") + '</dt><dd>' + roster + '</dd></div><div><dt>' + (board ? "Budget left" : "Recruiting budget") + '</dt><dd>' + (state ? formatMoney(state.budget) : "—") + '</dd></div></dl></section>';
+    return '<section class="team-banner' + (board ? " recruiting-banner" : "") + '" aria-label="Organization summary"><div class="banner-watermark" data-team-logo></div><div class="banner-identity"><div class="banner-logo" data-team-logo></div><div><p>' + esc(state?.sportLabel || sportLabel(org.sport)) + '</p><h1>' + esc(org.homeCity + " " + org.nickname) + '</h1></div></div><dl class="banner-numbers"><div><dt>' + (current ? "Current season" : "Last season") + '</dt><dd>' + seasonRecord + '</dd></div><div><dt>' + (board ? "Open roster spots" : "Roster") + '</dt><dd>' + roster + '</dd></div>' + budget + '</dl></section>';
   }
 
   function beginWork(label, selector) {
@@ -337,7 +338,7 @@ export function createManagement({ root, session, onLogout }) {
   }
 
   function footer() {
-    return '<footer class="management-footer">' + DISCLAIMER + '<span>Currency: ' + esc(league()?.config?.currencyLabel || "USD") + '. Existing annual payroll is separate from recruiting funds.</span></footer>';
+    return '<footer class="management-footer">' + DISCLAIMER + '<span>Currency: ' + esc(league()?.config?.currencyLabel || "USD") + (league()?.complete ? "." : ". Existing annual payroll is separate from recruiting funds.") + '</span></footer>';
   }
 
   function homeAssignment() {
@@ -391,7 +392,7 @@ export function createManagement({ root, session, onLogout }) {
     });
     const last = state.lastSeasonRecord;
     return '<main class="management-main home-layout">' + assignments +
-      '<section class="management-panel season-summary"><h2>LAST SEASON</h2><p class="season-record">' + last.wins + '–' + last.losses + (last.draws ? '–' + last.draws : '') + '</p><p>' + esc(state.history?.[0]?.seasonLabel || "Last season") + '</p><dl class="home-totals"><div><dt>Existing annual payroll</dt><dd>' + formatMoney(state.payroll) + '</dd></div><div><dt>Recruiting funds remaining</dt><dd>' + formatMoney(state.budget) + '</dd></div></dl><button type="button" class="management-secondary" data-route="roster">Review current roster ' + ARROW + '</button></section>' +
+      '<section class="management-panel season-summary"><h2>LAST SEASON</h2><p class="season-record">' + last.wins + '–' + last.losses + (last.draws ? '–' + last.draws : '') + '</p><p>' + esc(state.history?.[0]?.seasonLabel || "Last season") + '</p><dl class="home-totals"><div><dt>Existing annual payroll</dt><dd>' + formatMoney(state.payroll) + '</dd></div>' + (state.complete ? "" : '<div><dt>Recruiting funds remaining</dt><dd>' + formatMoney(state.budget) + '</dd></div>') + '</dl><button type="button" class="management-secondary" data-route="roster">Review current roster ' + ARROW + '</button></section>' +
       '<section class="management-panel league-history"><h2>YOUR LEAGUE</h2><p class="muted">Last season’s opponents</p><div class="opponent-grid">' + (state.opponents || []).map((opponent) => {
         const team = opponent.team || opponent;
         const name = team.name || ((team.homeCity || "") + " " + (team.nickname || ""));
@@ -430,7 +431,7 @@ export function createManagement({ root, session, onLogout }) {
     const position = boardState[recruiting ? "recruiting" : "roster"].position;
     return (position ? roleColumns(position) : columnsFor(league())).slice(0, recruiting ? 3 : 5);
   }
-  function sharedRates(players) {
+  function sharedRates(players, selected) {
     if (!players.length || !features().statisticalRates) return [];
     const position = players[0].position;
     const first = {
@@ -440,11 +441,20 @@ export function createManagement({ root, session, onLogout }) {
       DEF: ["tacklesWonPct","interceptions90","clearances90"], MID: ["passPct","keyPasses90","assists90"],
       FWD: ["goals90","goals:shots","shotsOnTarget:shots"], L: ["digs:sets","receptionErrorPct"],
       MB: ["blocks:sets","hitting:attacks"], QB: ["passYards:passAttempts","passCompletions:passAttempts","interceptionsThrown:passAttempts"],
-      RB: ["rushYards:rushAttempts","rushTd:rushAttempts"], DB: ["interceptions:gp","tackles100"],
+      RB: ["rushYards:rushAttempts","rushTd:rushAttempts","catchPct"], DB: ["interceptions:gp","tackles100"],
+      WR: ["catchPct","yardsTarget","receivingYards:receptions"], TE: ["yardsTarget","catchPct","receivingYards:receptions"],
+      DL: ["sacks100","tackles100"], LB: ["tackles100","sacks100","interceptions:gp"],
+      OPP: ["hitting:attacks","kills:sets","blocks:sets"], OH: ["hitting:attacks","kills:sets","receptionErrorPct"],
+      S: ["assists:sets","digs:sets","aces:sets"], GK: ["saves:shotsFaced","goalsAllowed90","saves:gp"],
     }[position] || [];
     const order = r => first.includes(r.id) ? first.indexOf(r.id) : first.length;
-    return (league().rates || []).filter(r => r.positions.includes(position) &&
+    const observed = (league().rates || []).filter(r => r.positions.includes(position) &&
       players.every(p => Number.isFinite(p.rateValues?.[r.id]?.value))).sort((a,b) => order(a)-order(b));
+    if (players.length === 1) return observed;
+    const useful = observed.filter(r => r.id === selected || players.some(p => p.rateValues[r.id].value !== 0));
+    // A sparse position may have only observed zero production. Its
+    // opportunities and the valid zero still support a lineup decision.
+    return useful.length ? useful : observed;
   }
   function rateTable(players, rates, selected) {
     if (!rates.length) return "";
@@ -684,7 +694,7 @@ export function createManagement({ root, session, onLogout }) {
   function selectedRate(board, players = []) {
     const current = rateState[board];
     const position = boardState[board]?.position;
-    const options = (league().rates || []).filter(rate => (!position || rate.positions.includes(position)) && (!players.length || players.some(player => Object.hasOwn(player.rateValues || {}, rate.id))));
+    const options = (league().rates || []).filter(rate => (!position || rate.positions.includes(position)) && (!players.length || players.some(player => Number.isFinite(player.rateValues?.[rate.id]?.value))));
     if (!options.length) return null;
     if (!options.some(rate => rate.statistic === current.statistic)) current.statistic = options[0].statistic;
     const denominators = options.filter(rate => rate.statistic === current.statistic);
@@ -696,7 +706,7 @@ export function createManagement({ root, session, onLogout }) {
     const current = rateState[board], chosen = selectedRate(board, players);
     if (!chosen) return '';
     const position = boardState[board]?.position;
-    const rates = (league().rates || []).filter(rate => (!position || rate.positions.includes(position)) && players.some(player => Object.hasOwn(player.rateValues || {}, rate.id)));
+    const rates = (league().rates || []).filter(rate => (!position || rate.positions.includes(position)) && players.some(player => Number.isFinite(player.rateValues?.[rate.id]?.value)));
     const statistics = [...new Set(rates.map(rate => rate.statistic))];
     return '<div class="rate-controls"><label>Statistic<select data-rate-statistic="' + board + '" data-focus-key="rate-statistic-' + board + '">' + statistics.map(stat => '<option value="' + esc(stat) + '"' + (current.statistic === stat ? ' selected' : '') + '>' + esc(stat) + '</option>').join('') + '</select></label><label>Denominator<select data-rate-denominator="' + board + '" data-focus-key="rate-denominator-' + board + '">' + rates.filter(rate => rate.statistic === current.statistic).map(rate => '<option value="' + esc(rate.id) + '"' + (chosen.id === rate.id ? ' selected' : '') + '>' + esc(rate.denominatorLabel) + '</option>').join('') + '</select></label><span class="rate-term">' + statTerm(chosen.label, "rate:" + chosen.id, league().sportKey, rates) + '</span></div>';
   }
@@ -731,7 +741,7 @@ export function createManagement({ root, session, onLogout }) {
     const choices = [first, others.find(p => p.id === ids[1])];
     const comparable = !!choices[1];
     const cols = comparable ? roleColumns(first.position).filter(c => choices.every(p => p.stats[c.key] != null)) : [];
-    const rates = comparable ? sharedRates(choices) : [];
+    const rates = comparable ? sharedRates(choices, rateState[context].rateId) : [];
     return '<section class="management-panel comparison-panel"><h2>PLAYER COMPARISON</h2><div class="comparison-pickers">' + choices.map((player, index) => '<label>' + (index ? 'Compare with' : 'Player') + '<select data-compare-context="' + context + '" data-compare-index="' + index + '" data-focus-key="compare-' + context + '-' + index + '">' + (index ? others : group).map(item => '<option value="' + esc(item.id) + '"' + (item.id === player.id ? ' selected' : '') + '>' + esc(item.name + ' · ' + item.position) + '</option>').join('') + '</select></label>').join('') + '</div>' + (!comparable ? '<p>No other player at this position is available to compare.</p>' : '<div class="table-scroll" tabindex="0" role="region" aria-label="Player comparison"><table class="comparison-table"><thead><tr><th scope="col">Last season</th>' + choices.map(player => '<th scope="col">' + esc(player.name) + '</th>').join('') + '</tr></thead><tbody>' + cols.map(col => '<tr><th scope="row">' + labelFor(col) + '</th>' + choices.map(player => '<td>' + statCell(player, col) + '</td>').join('') + '</tr>').join('') +  '</tbody></table></div>' + rateTable(choices, rates, rateState[context].rateId)) + '</section>';
   }
 
@@ -743,7 +753,12 @@ export function createManagement({ root, session, onLogout }) {
   }
 
   function recruitingHistory() {
-    const entries = league().recruitingHistory || [];
+    const { startingBudget, budget, recruitingHistory: entries = [] } = league();
+    const finances = `<dl class="history-finances">
+      <div><dt>Original recruiting budget</dt><dd>${formatMoney(startingBudget)}</dd></div>
+      <div><dt>Total recruiting expenditures</dt><dd>${formatMoney(startingBudget - budget)}</dd></div>
+      <div><dt>Unspent recruiting funds</dt><dd>${formatMoney(budget)}</dd></div>
+    </dl>`;
     const current = boardState.history;
     const filtered = filterAndSortPlayers(entries.filter(entry => !historyStatus || (historyStatus === "considered" ? entry.considered && entry.status !== "signed" : entry.status === historyStatus)).map(entry => entry.player), { ...current, columns: columnsFor(league(), true) });
     const columns = [...columnsFor(league()), ...rateColumns('history')];
@@ -752,7 +767,7 @@ export function createManagement({ root, session, onLogout }) {
     if (!choices[0]) choices[0] = entries.find(entry => entry.status === 'signed')?.player.id;
     if (!choices[1]) choices[1] = entries.find(entry => entry.status !== 'signed')?.player.id;
     const comparison = comparisonPanel(comparisonPlayers, 'history');
-    return '<main class="management-main"><div class="section-heading"><h2>RECRUITING HISTORY</h2><p>Original recruiting records</p></div><div class="recruit-filters"><label>Position<select data-position-board="history" data-focus-key="history-position">' + positionOptions(comparisonPlayers, current.position) + '</select></label><label>Status<select data-history-status data-focus-key="history-status"><option value="">All recruits</option>' + [['signed', 'Signed'], ['shortlisted', 'Shortlisted'], ['available', 'Other available recruits'], ['considered', 'Other recruits with recorded activity']].map(([key, label]) => '<option value="' + key + '"' + (historyStatus === key ? ' selected' : '') + '>' + label + '</option>').join('') + '</select></label><span>' + filtered.length + ' recruits</span></div>' +
+    return '<main class="management-main"><div class="section-heading"><h2>RECRUITING HISTORY</h2><p>Original recruiting records</p></div>' + finances + '<div class="recruit-filters"><label>Position<select data-position-board="history" data-focus-key="history-position">' + positionOptions(comparisonPlayers, current.position) + '</select></label><label>Status<select data-history-status data-focus-key="history-status"><option value="">All recruits</option>' + [['signed', 'Signed'], ['shortlisted', 'Shortlisted'], ['available', 'Other available recruits'], ['considered', 'Other recruits with recorded activity']].map(([key, label]) => '<option value="' + key + '"' + (historyStatus === key ? ' selected' : '') + '>' + label + '</option>').join('') + '</select></label><span>' + filtered.length + ' recruits</span></div>' +
       (features().statisticalRates ? rateControls('history', comparisonPlayers) : '') + '<div class="table-scroll" tabindex="0" role="region" aria-label="Recruiting history"><table class="player-table history-table"><thead><tr>' + [{ key: 'name', label: 'Player' }, { key: 'position', label: 'Position' }, ...columns, { key: 'salary', label: 'Recruiting cost' }].map(column => sortHeader(column, 'history')).join('') + '<th scope="col">Status</th></tr></thead><tbody>' + filtered.map(player => {
         const entry = entries.find(item => item.player.id === player.id);
         return '<tr><td>' + esc(player.name) + '</td><td>' + esc(player.position) + '</td>' + columns.map(column => '<td>' + statCell(player, column) + '</td>').join('') + '<td>' + (entry.cost == null ? 'Unavailable' : formatMoney(entry.cost)) + '</td><td>' + esc(entry.status === 'available' ? entry.considered ? 'Available · recorded activity' : 'Other available' : entry.status === 'signed' ? entry.discretionary ? 'Signed · Additional spot' : 'Signed' : 'Shortlisted') + '</td></tr>';
@@ -782,14 +797,20 @@ export function createManagement({ root, session, onLogout }) {
     const eligible = slot ? state.roster.filter(player => slot.positions.includes(player.position)) : [];
     const otherStarters = decisions.filter((item, i) => i !== index).map(item => item.starterId);
     const starter = eligible.find(player => player.id === decision.starterId), alternative = eligible.find(player => player.id === decision.alternativeId);
-    const rates = starter && alternative ? sharedRates([starter, alternative]) : [];
+    const rates = starter && alternative ? sharedRates([starter, alternative],decision.rateId) : [];
+    const count = state.sportKey === 'softball' && starter?.position === 'P' ? 8 :
+      ['baseball','softball'].includes(state.sportKey) ? 7 : 6;
+    const expanded = expandedRates.has(index);
+    const visible = rates.filter((rate,i) => expanded || i < count || rate.id === decision.rateId);
     const option = (value, label, selected, disabled = false) => '<option value="' + esc(value) + '"' + (selected ? ' selected' : '') + (disabled ? ' disabled' : '') + '>' + esc(label) + '</option>';
     const select = (field, label, options) => '<label>' + label + '<select data-decision-index="' + index + '" data-decision-field="' + field + '" data-focus-key="decision-' + index + '-' + field + '"' + (blocked() ? ' disabled' : '') + '><option value="">Choose…</option>' + options + '</select></label>';
     return '<section class="management-panel decision-editor"><div class="panel-title"><h3>STARTING DECISION ' + (index + 1) + '</h3><span>Student selection</span></div><div class="decision-controls">' +
       select('slotId', 'Starting role', slots.map(item => { const count = state.roster.filter(player => item.positions.includes(player.position)).length; return option(item.id, item.label + ' · ' + count + ' eligible', item.id === decision.slotId, count < 2 || decisions.some((other, i) => i !== index && other.slotId === item.id)); }).join('')) +
       select('starterId', 'Your starter', eligible.map(player => option(player.id, player.name + ' · ' + player.position, player.id === decision.starterId, otherStarters.includes(player.id))).join('')) +
       select('alternativeId', 'Alternative considered', eligible.filter(player => player.id !== decision.starterId).map(player => option(player.id, player.name + ' · ' + player.position, player.id === decision.alternativeId)).join('')) +
-      select('rateId', 'Supporting rate', rates.map(rate => option(rate.id, rate.label, rate.id === decision.rateId)).join('')) + '</div>' +
+      select('rateId', 'Supporting rate', visible.map(rate => option(rate.id, rate.label, rate.id === decision.rateId)).join('')) + '</div>' +
+      (rates.length > count ? '<button type="button" class="text-button" data-more-rates="' + index + '" data-focus-key="more-rates-' + index +
+        '" aria-expanded="' + expanded + '"' + (blocked() ? ' disabled' : '') + '>' + (expanded ? 'Fewer supporting rates' : 'More supporting rates') + '</button>' : '') +
       (starter && alternative ? rateTable([starter, alternative], rates, decision.rateId) + '<div class="table-scroll" tabindex="0" role="region" aria-label="Eligible player totals"><table class="comparison-table"><thead><tr><th scope="col">Last season totals</th><th scope="col">' + esc(starter.name) + '</th><th scope="col">' + esc(alternative.name) + '</th></tr></thead><tbody>' + roleColumns(starter.position).filter(column => [starter, alternative].every(player => player.stats[column.key] != null)).map(column => '<tr><th scope="row">' + labelFor(column) + '</th><td>' + statCell(starter, column) + '</td><td>' + statCell(alternative, column) + '</td></tr>').join('') + '</tbody></table></div>' : '') +
       (starter && alternative && decision.rateId ? '<div class="decision-evidence">'  + [starter, alternative].map(player => { const observation = player.rateValues?.[decision.rateId]; return '<div><strong>' + esc(player.name) + '</strong><span>' + esc(observation?.display || '—') + '</span><small>' + esc(observation?.formula || 'Unavailable') + '</small></div>'; }).join('') + '</div>' : starter && alternative ? '<p class="muted">Select a supporting rate above.</p>' : '<p class="muted">Choose a role and two players to compare their evidence.</p>') + '</section>';
   }
@@ -905,7 +926,7 @@ export function createManagement({ root, session, onLogout }) {
       preview: state.simulation, review: simulationReview(state)
     });
     else if (route.page === "game-day") content = renderGameDay(state, dayView, {
-      section: route.section || "work", completedWeeks, review: simulationReview(state), readOnly: typeof session.saveGameDay !== "function", blocked: blocked(), busy
+      section: route.section || "work", completedWeeks, coachAvailable: allowed("coach") && !!state.coach, review: simulationReview(state), readOnly: typeof session.saveGameDay !== "function", blocked: blocked(), busy
     });
     else if (route.page === "coaches-poll") content = renderPoll(state, pollView, {
       completedWeeks, review: simulationReview(state), readOnly: typeof session.advancePoll !== "function" || typeof session.saveBallot !== "function",
@@ -953,7 +974,9 @@ export function createManagement({ root, session, onLogout }) {
       if (lineup) lineup.open = true;
       if (!resumeTask) focusSection(".gd-lineup");
     }
-    if (top && resumeTask?.page === route.page) focusSection(resumeTask.selector);
+    if (top && route.page === "game-day" && !route.section && resumeTask?.selector !== ".gd-lineup") {
+      root.querySelector(".game-day")?.scrollIntoView?.({ block: "start" });
+    } else if (top && resumeTask?.page === route.page) focusSection(resumeTask.selector);
     if ((top && !resumeTask || focusToRestore === "coach") && route.page === "coach")
       (root.querySelector(".c7-stage") || root.querySelector(".c7"))?.scrollIntoView?.({ block: "start", behavior: "instant" });
     if (top) resumeTask = null;
@@ -1030,7 +1053,7 @@ export function createManagement({ root, session, onLogout }) {
       "confirm-playing-time": ".season-coaching", "confirm-report": ".br-actions",
       "open-season": "[data-simulation]", "open-poll": "[data-simulation]", rank: ".cp-workspace", evidence: ".cp-select-proof",
       "review-ballot": "[data-poll-review]", prepare: ".gd-bye", matchup: ".gd-away, .gd-intro",
-      lineup: ".gd-lineup", lab: ".gd-lab", lock: ".gd-lock", results: ".gd-results"
+      lineup: ".gd-lineup", lab: ".gd-results, .gd-lab", lock: ".gd-lab", results: ".gd-results"
     };
     let selector = targets[focus];
     if (focus?.startsWith("decision-")) selector = '[data-decision-index="' + focus.slice(-1) + '"]';
@@ -1102,9 +1125,8 @@ export function createManagement({ root, session, onLogout }) {
       }, {
         selectTab: tab => navigate("game-day", null, null, tab === "history" ? (league().gameDay.history.length ? "comparison" : "elo") : null),
         save: change => void mutate(() => session.saveGameDay(change), { type: "gameDay", step: change.step }),
-        ballot: () => {
-          pollView.tab = league().gameDay.stage === "complete" ? "official" : "ballot";
-          pollView.edition = null;
+        openPoll: () => {
+          pollView = { tab: "official" };
           navigate("coaches-poll");
         }
       });
@@ -1117,9 +1139,7 @@ export function createManagement({ root, session, onLogout }) {
         advance: checkpoint => features().gameDay && !features().coachesPoll
           ? void mutate(() => session.saveGameDay({ stage: "prepare", step: "prepare" }), { type: "nightOff" })
           : void mutate(() => session.advancePoll(checkpoint), { type: checkpoint }),
-        save: (order, evidenceId, confirmed) => void mutate(() => league().gameDay?.stage === "ballot"
-          ? session.saveGameDay({ stage: "ballot", step: "ballot", order, evidenceId, confirmed })
-          : session.saveBallot(order, evidenceId, confirmed), { type: "ballot", confirmed })
+        save: (order, evidenceId, confirmed) => void mutate(() => session.saveBallot(order, evidenceId, confirmed), { type: "ballot", confirmed })
       });
     }
     root.querySelector("[data-season-start]")?.addEventListener("click", () => {
@@ -1147,7 +1167,7 @@ export function createManagement({ root, session, onLogout }) {
       mediaCleanup = () => { broadcastCleanup?.(); feedCleanup?.(); if (revealCleanup) revealCleanup(); };
 
       const view = route.page === "opening-five" ? openingView : route.page === 'playing-time' ? seasonDraft : seasonAnalysisView;
-      bindSeasonEvents(root, view || {}, () => render(), (decision, confirmed) => void mutate(() => session.savePlayingTime(decision, confirmed), { type: 'playingTime', confirmed }), league().season, route.page === 'playing-time');
+      bindSeasonEvents(root, view || {}, () => render(), (decision, confirmed) => void mutate(() => session.savePlayingTime(decision, confirmed), { type: 'playingTime', confirmed }), league().season, route.page === 'playing-time', league().sportKey);
       root.querySelectorAll('[data-season-game]').forEach(button => button.addEventListener('click', () => { selectedGame = button.dataset.seasonGame; navigate('results'); }));
       root.querySelectorAll('[data-season-player]').forEach(button => button.addEventListener('click', () => navigate('roster', button.dataset.seasonPlayer, button.dataset.playerTab || 'game-log')));
     }
@@ -1242,8 +1262,16 @@ export function createManagement({ root, session, onLogout }) {
       render();
     }));
     root.querySelector("[data-history-status]")?.addEventListener("change", event => { historyStatus = event.target.value; render(); });
+    root.querySelectorAll("[data-more-rates]").forEach(button => button.addEventListener("click", () => {
+      const index = Number(button.dataset.moreRates);
+      if (expandedRates.has(index)) expandedRates.delete(index);
+      else expandedRates.add(index);
+      focusToRestore = "decision-" + index + "-rateId";
+      render();
+    }));
     root.querySelectorAll("[data-decision-field]").forEach(select => select.addEventListener("change", () => {
       const decision = draftDecisions()[Number(select.dataset.decisionIndex)], field = select.dataset.decisionField;
+      if (field !== "rateId") expandedRates.delete(Number(select.dataset.decisionIndex));
       decision[field] = select.value;
       if (field === "slotId") Object.assign(decision, { starterId: "", alternativeId: "", rateId: "" });
       if (field === "starterId") { if (decision.starterId === decision.alternativeId) decision.alternativeId = ""; decision.rateId = ""; }
@@ -1322,7 +1350,7 @@ export function createManagement({ root, session, onLogout }) {
       dayView = {};
       pollView = {};
       message = { draft: "Game Day draft saved.", prepare: "The night off is final.", lock: "Formula and predictions locked.",
-        review: "Results reviewed. Your next ballot is ready.", simulate: "Round saved. All scores are final." }[intent.step];
+        simulate: "" }[intent.step];
       if (intent.step === "prepare" && league()?.gameDay?.stage === "first" && allowed("game-day")) {
         route = parseManagementRoute("#/game-day");
         history.replaceState(null, "", "#/game-day");
@@ -1333,7 +1361,7 @@ export function createManagement({ root, session, onLogout }) {
           route = parseManagementRoute("#/game-day");
           history.replaceState(null, "", "#/game-day");
         }
-        focusToRestore = "game-day";
+        focusToRestore = league()?.gameDay?.stage === "complete" ? "week-status" : "game-day";
       }
     }
     if (intent?.type === "opening") {

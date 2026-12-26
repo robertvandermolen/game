@@ -9,7 +9,8 @@ import {createRequire} from "node:module";
 import {reportBytes, slideBytes} from "../site/assets/board-brief.js";
 import {layoutBrief, scaleFor} from "../site/assets/board-brief-layout.js";
 const require=createRequire(import.meta.url);
-const {sample,sports,ready,save,Data}=require("./fixtures/meetings.cjs");
+const {sample,sports,ready,save,Data,pick,League}=require("./fixtures/meetings.cjs");
+const {legacy}=require("./fixtures/legacy-poll.cjs");
 const pdf=require("../site/assets/vendor/pdf-lib.min.js");
 const one="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const doc=await pdf.PDFDocument.create();
@@ -99,6 +100,37 @@ test("new meetings retain two Letter pages, four editable slides, accurate workb
       const data=c?[c.series.map(s=>s.values.map(v=>v==null?null:v/(c.format==="percent1"?100:1)))]:[];
       assert.deepEqual(slide.charts,data);
     });
+  }
+  // Check a previously submitted second vote and the replacement exhibit
+  // from a league with a standing ballot, including the exact frozen order.
+  for (const submitted of [false,true]) {
+    const f = submitted ? legacy("womens-basketball","confirmed") : ready("baseball",8);
+    if (submitted) {
+      const coach = change => { f.state = League.apply(f.state,f.org,{type:"coach",change}); };
+      coach({stage:"pregame",step:"start",starterIds:f.state.gameDay.starterIds});
+      for (let index=0;index<3;index++) coach({stage:"call",step:"choose",index,
+        optionId:f.state.coach.game.pending.options[0].id});
+      coach({stage:"finish",step:"finish"});
+      coach({stage:"review",step:"review",defend:0,reconsider:2});
+    }
+    const {bank} = save(f,8);
+    const choices = {...pick(bank),ranking:submitted?"votes":"systems",fan:"ranking"};
+    save(f,8,choices,true);
+    const original=structuredClone(f.state);
+    const confirmed=League.validate(f.state,f.org).boardReports.meeting2;
+    const report=Data.compose(confirmed.bank,confirmed.confirmed.choices,true);
+    const handout=checkPages(report), bytes=await reportBytes(report);
+    assert.equal((await pdf.PDFDocument.load(bytes)).getPageCount(),2);
+    const deck=slides(await slideBytes(report,{logo:one,fields:new Map([[3,one]])}));
+    assert.equal(deck.length,4);
+    assert.equal(deck[1].tables,1);
+    const panel=report.panels[1];
+    for (const text of [handout,deck[1].text]) {
+      included(text,panel.title);
+      for (const row of panel.tables[0].rows) for (const cell of row) included(text,String(cell));
+    }
+    for (const cue of panel.prep) included(deck[1].notes,cue.task);
+    assert.deepEqual(f.state,original);
   }
 });
 test("draft previews and extreme team names stay in bounds without publishing prep",async()=>{

@@ -115,7 +115,7 @@ export function openingCard(league, stage, { review, blocked, readOnly } = {}) {
 export function byeCard(poll, view, action, optional) {
   const preview = { teams: poll.teams, fixtures: poll.schedule.filter(g => g.round === poll.throughRound + 1) };
   return simulationCard("nightOff", { preview, readOnly: view.readOnly, action,
-    kicker: optional ? "Week 5 · Day 2 · Optional" : "Week 6 · How much is an upset worth?",
+    kicker: optional ? "Week 5 · Day 2 · Optional" : "Week 6 · Can you beat the experts?",
     title: optional ? "The night off" : "Your team has a bye",
     note: optional ? "" : "<p>After these games, review the new matchups and pick one underdog to win.</p>",
     className: optional ? "cp-night" : "gd-bye" });

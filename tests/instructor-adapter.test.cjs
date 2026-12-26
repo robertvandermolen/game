@@ -10,7 +10,7 @@ const hash = value => crypto.createHash('sha256').update(value, 'utf8').digest('
 const MASTER = 'Z'.repeat(43), CODES = ['A'.repeat(43), 'B'.repeat(43), 'C'.repeat(43)];
 const CLIENT = '123456789012-adapter_fixture.apps.googleusercontent.com';
 const SECRET = 'GOCSPX-adapter-test-only-secret';
-const MODULES = ['Week2.gs', 'News.gs', 'Season.gs', '../../site/assets/meeting-data.js',
+const MODULES = ['Week2.gs', 'News.gs', '../../site/assets/performance-options.js', 'Season.gs', '../../site/assets/meeting-data.js',
   'BoardOpening.gs', 'BoardDevelopment.gs', 'Board.gs', 'Poll.gs', '../../site/assets/rankings.js',
   'GameDay.gs', 'CoachEngine.gs', 'Coach.gs', 'League.gs', 'WeekReset.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
 const SOURCES = MODULES.map(name => [name, fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8')]);

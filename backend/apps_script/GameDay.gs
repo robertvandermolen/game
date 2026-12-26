@@ -38,19 +38,25 @@ var GameDayCore = (function () {
     });
   }
   function start(world, poll) {
-    return { version: 1, startCheckpoint: poll.checkpoint, starterIds: (poll.segments[0].starterIds || world.season.starters[0]).slice(),
-      upsetId: null, formula: null, locked: null, history: [], reviewed: false };
+    return { version: 2, startCheckpoint: poll.checkpoint, starterIds: (poll.segments[0].starterIds || world.season.starters[0]).slice(),
+      upsetId: null, formula: null, locked: null, history: [] };
   }
   function stage(day, poll) {
     if (poll.checkpoint === 'opening') return 'prepare';
     if (!day || !day.history.length) return 'first';
     if (day.history.length === 1) return day.locked ? 'second' : 'lab';
-    if (!day.reviewed) return 'results';
-    return complete(day, poll) ? 'complete' : 'ballot';
+    if (!complete(day, poll)) fail();
+    return 'complete';
   }
   function complete(day, poll) {
-    return !!(day && day.reviewed && day.history.length >= 2 && day.locked &&
-      poll.editions.some(function (e) { return e.checkpoint === 'forecast' && e.ballot.confirmed && e.ballot.evidence; }));
+    // Called after validation of the locked forecasts, starters and finals.
+    // Neither an old review flag nor a later ballot is a prerequisite.
+    if (!day || !day.upsetId || !day.formula || !day.formula.name || !day.locked ||
+        !Array.isArray(day.history) || day.history.length !== 2 || !poll ||
+        ['forecast', 'coach'].indexOf(poll.checkpoint) < 0) return false;
+    var first = day.history[0], last = day.history[1];
+    return !!(first.round === 11 && first.upsetId === day.upsetId && first.score &&
+      last.round === 12 && last.formula && last.predictions && last.predictions.length && last.score);
   }
   function snapshot(view, poll, throughRound) {
     return math().snapshot(view, poll.editions, throughRound, polls());
@@ -60,12 +66,17 @@ var GameDayCore = (function () {
     return { before: before, predictions: math().predict(before, view.schedule, formula) };
   }
   // Every managed round archives its inputs before calling the simulator.
-  // A new vote may be published later, without rewriting these predictions.
+  // The automatic poll is published after play, without rewriting the picks.
   function play(world, next, rule) {
     var day = next.gameDay;
     var frozen = rule.custom ? day.locked : forecast(season().scoreHistory(world, next.poll.segments), next.poll, rule, null);
     if (!frozen || frozen.before.throughRound !== rule.round - 1) fail();
     next.poll = polls().advance(world, next.poll, rule.checkpoint, day.starterIds);
+    if (rule.custom) {
+      // Includes an older draft or locked system resumed before round 12.
+      day.version = 2;
+      delete day.reviewed;
+    }
     var view = season().scoreHistory(world, next.poll.segments);
     day.history.push({ round: rule.round, before: frozen.before, predictions: frozen.predictions,
       formula: rule.custom ? copy(day.formula) : null, starterIds: day.starterIds.slice(),
@@ -100,12 +111,6 @@ var GameDayCore = (function () {
       if (action.step === 'lock') {
         day.locked = forecast(season().scoreHistory(world, poll.segments), poll, ROUNDS[day.history.length], day.formula);
       }
-    } else if (current === 'results' && action.step === 'review') {
-      fields(action, base);
-      day.reviewed = true;
-    } else if (current === 'ballot' && action.step === 'ballot') {
-      fields(action, base.concat(['order', 'evidenceId', 'confirmed']));
-      next.poll = polls().save(world, poll, action.order, action.evidenceId, action.confirmed);
     } else fail('Finish the current Game Day step first.');
     return next;
   }
@@ -131,11 +136,14 @@ var GameDayCore = (function () {
     // Week 6 keeps its original starters, locked picks and two results.
     // CoachCore validates any later entries against the same ranking math.
     if (poll && poll.checkpoint === 'coach') poll = polls().through(poll, 'forecast');
-    if (!day || day.version !== 1 || !polls().complete(poll) || !Array.isArray(day.history) ||
+    if (!day || [1, 2].indexOf(day.version) < 0 || !polls().complete(poll) || !Array.isArray(day.history) ||
         ['opening', 'nightOff'].indexOf(day.startCheckpoint) < 0 ||
         day.history.length > ROUNDS.length || poll.segments.length !== day.history.length + 2 ||
-        !season().validStarters(world, day.starterIds) || typeof day.reviewed !== 'boolean' ||
-        day.reviewed && day.history.length < 2 || !day.reviewed && day.history.length === 2 && poll.ballot ||
+        !season().validStarters(world, day.starterIds) ||
+        day.version === 1 && (typeof day.reviewed !== 'boolean' || day.reviewed && day.history.length < 2 ||
+          !day.reviewed && day.history.length === 2 && (poll.schemaVersion === 1 ? poll.ballot : poll.legacyDraft)) ||
+        day.version === 2 && (day.reviewed !== undefined || poll.legacyDraft !== undefined ||
+          day.history.length === 2 && poll.schemaVersion !== 2) ||
         !day.history.length && (day.formula || day.locked) || day.history.length >= 2 && !day.locked) fail();
     var view = season().scoreHistory(world, poll.segments);
     if (day.formula && !same(day.formula, checkFormula(day.formula, world.sportKey, !!day.locked))) fail();
@@ -146,9 +154,10 @@ var GameDayCore = (function () {
     day.history.forEach(function (entry, i) {
       var rule = ROUNDS[i], part = poll.segments[i + 2];
       var frozen = rule.custom ? day.locked : forecast(view, poll, rule, null);
-      // The final vote can change the poll after the round. Preserve the
-      // exact edition at the final whistle when checking that snapshot.
-      var then = { editions: poll.editions.filter(function (e) { return e.round < rule.round || e.checkpoint === 'upset' && e.round === rule.round; }) };
+      // v1 recorded round 12 before the poll. Never retrofit a later
+      // publication into that snapshot, even on an upgraded legacy save.
+      var then = day.version === 1 && rule.custom ?
+        { editions: poll.editions.filter(function (e) { return e.round < rule.round; }) } : poll;
       if (!same(entry, { round: rule.round, before: frozen.before, predictions: frozen.predictions,
           formula: rule.custom ? day.formula : null, starterIds: part.starterIds, upsetId: rule.custom ? null : day.upsetId,
           score: math().score(frozen.predictions, view.games), after: snapshot(view, then, rule.round) })) fail();

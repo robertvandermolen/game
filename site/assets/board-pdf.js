@@ -1,6 +1,6 @@
 // All rendering is local. Load the bundled MIT pdf-lib only for report users.
 import { renderLogo } from "./branding.js?v=20261220-leagues";
-import { layoutReport } from "./board-layout.js?v=20261225-analytics";
+import { layoutReport } from "./board-layout.js?v=20261225-experts";
 
 const previews = new WeakMap();
 const cssFont = (size,bold,italic) => (italic?"italic ":"")+(bold?"bold ":"")+size+(italic?"px 'Times New Roman', serif":"px Arial, sans-serif");

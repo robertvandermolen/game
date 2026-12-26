@@ -1,23 +1,23 @@
-import { renderMeeting, bindMeeting } from "./meeting.js?v=20261225-depth";
-import { bindStatHelp } from "./stat-help.js?v=20261225-board2";
-import { renderCoach, bindCoach } from "./coach.js?v=20261225-depth";
-import { renderGameDay, bindGameDay } from "./game-day.js?v=20261225-scores";
+import { renderMeeting, bindMeeting } from "./meeting.js?v=20261225-experts";
+import { bindStatHelp } from "./stat-help.js?v=20261225-experts";
+import { renderCoach, bindCoach } from "./coach.js?v=20261225-experts";
+import { renderGameDay, bindGameDay } from "./game-day.js?v=20261225-experts";
 import { SPORT_IDS, sportLabel } from "./catalog.js?v=20261224-poll";
-import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261225-depth";
+import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261225-experts";
 import { workingButton, workingNotice } from "./working.js?v=20261224-poll";
 import { escapeText as esc } from "./athletic-type.js?v=20261224-poll";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261224-poll";
 import { createPortraitObserver } from "./player-portraits.js?v=20261225-analytics";
-import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261225-scores";
-import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261225-board2";
+import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261225-experts";
+import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261225-experts";
 import { meeting1 } from "./board-data.js?v=20261224-poll";
-import { activeReport } from "./board-report.js?v=20261225-depth";
+import { activeReport } from "./board-report.js?v=20261225-experts";
 
-import { renderOpeningFive, renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents, currentLeague } from "./season.js?v=20261225-depth";
-import { renderPoll, renderPollEvidence, bindPoll } from "./poll.js?v=20261225-depth";
+import { renderOpeningFive, renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents, currentLeague } from "./season.js?v=20261225-experts";
+import { renderPoll, renderPollEvidence, bindPoll } from "./poll.js?v=20261225-experts";
 
-import { bindSportsCentral } from "./broadcast.js?v=20261225-depth";
-import { renderPressRow, bindPressRow } from "./press-row.js?v=20261225-depth";
+import { bindSportsCentral } from "./broadcast.js?v=20261225-experts";
+import { renderPressRow, bindPressRow } from "./press-row.js?v=20261225-experts";
 
 const NAV = [["dashboard", "Dashboard", "▦"], ["accounts", "Accounts", "▤"], ["activity", "Activity History", "◷"], ["controls", "Game Controls", "⚑"], ["backups", "Backups", "▱"], ["settings", "Settings", "⚙"]];
 const FEATURES = [{ key: "recruiting", label: "Recruiting" }, { key: "teamStats", label: "Team statistics" }, { key: "advancedAnalytics", label: "Advanced analytics" }, { key: "gameLog", label: "Game log" }];
@@ -27,7 +27,7 @@ const WEEKS = [
   { key: "week3", label: "Week 3 · Boom or Bust?", description: "Student-initiated opening games, current-season performance, league news and ongoing playing-time decisions.", implemented: true },
   { key: "week4", label: "Week 4 · The Board Meeting", description: "Select evidence from Weeks 1–3 and confirm a two-page report for Board Meeting 1.", implemented: true },
   { key: "week5", label: "Week 5 · Who's Number One?", description: "Compare the teams, rank the full league and confirm a Coaches Poll ballot with evidence for the top choice. The night off is optional.", implemented: true },
-  { key: "week6", label: "Week 6 · How Much Is an Upset Worth?", description: "Play two rounds, lock in rankings, review forecasts and submit an updated poll ballot.", implemented: true },
+  { key: "week6", label: "Week 6 · Can You Beat the Experts?", description: "Pick an upset, build and lock a ranking system, then finish the second round to compare predictions.", implemented: true },
   { key: "week7", label: "Week 7 · Do You Play It Safe?", description: "Coach a scheduled game and save a Coaching Review.", implemented: true },
   { key: "week8", label: "Week 8 · Board Meeting 2", description: "Investigate rankings, team development and the two calls in the saved Coaching Review.", implemented: true },
 ];
@@ -209,7 +209,7 @@ function activityPage() {
 }
 function controlsPage() {
   const weeks = weekFlags(controls), catalog = weekCatalog();
-  return '<section class="panel"><div class="panel-heading"><h2>Weekly progression</h2></div><p>Class unlocks are set independently. Students finish earlier weeks before using the next week’s tools. Locking preserves saved progress and decisions.</p><p class="table-note">Always available: login, sport selection, team creation and customization, team home and basic roster access.</p><div class="feature-grid">' + catalog.map(week => '<div class="feature-row"><div><strong>' + esc(week.label) + '</strong><p>' + esc(week.description) + '</p><small>Class default: ' + (weeks[week.key] ? 'Unlocked' : 'Locked') + '</small></div>' + button('Unlock', 'data-global-week="' + esc(week.key) + '" data-enabled="true" aria-label="Unlock ' + esc(week.label) + '"', 'small') + button('Lock', 'data-global-week="' + esc(week.key) + '" data-enabled="false" aria-label="Lock ' + esc(week.label) + '"', 'small') + '</div>').join('') + '</div><p class="table-note">Week 4 starts locked. A student needs completed recruiting, a confirmed lineup and a confirmed playing-time decision to open the report. Week 5 starts locked and requires all four earlier assignments, including a confirmed Board Report. Week 6 starts locked and requires a confirmed first ballot. Week 7 requires the updated ballot. Week 8 starts locked and requires a saved Coaching Review. Weeks 9–16 remain locked until their features are implemented.</p></section><section class="panel"><div class="panel-heading"><h2>Individual league overrides</h2></div><div class="table-toolbar"><label class="field grow">League or selected group<select id="override-target"><option value="selected">Selected accounts (' + selected.size + ')</option>' + accounts.map(account => '<option value="' + esc(account.gameId) + '">' + esc(account.gameId + ' · ' + (account.teamName || account.status)) + '</option>').join('') + '</select></label><label class="field">Week<select id="override-week">' + catalog.map(week => '<option value="' + esc(week.key) + '">' + esc(week.label) + '</option>').join('') + '</select></label><label class="field">Availability<select id="override-value"><option value="true">Unlocked</option><option value="false">Locked</option><option value="default">Use class default</option></select></label>' + button('Apply override', 'data-override', 'primary') + '</div><div class="table-wrap"><table class="admin-table"><thead><tr><th>League</th>' + catalog.map(week => '<th>' + esc(week.label) + '</th>').join('') + '</tr></thead><tbody>' + accounts.map(account => '<tr><td>' + esc(account.gameId) + '</td>' + catalog.map(week => { const flags = account.effectiveWeeks || weeks, overrides = account.weekOverrides || {}; return '<td>' + (flags[week.key] ? 'Unlocked' : 'Locked') + '<br><small>' + (Object.hasOwn(overrides, week.key) ? 'Individual override' : week.key === 'week1' && Object.hasOwn(account.featureOverrides || {}, 'recruiting') ? 'Preserved recruiting override' : 'Class default') + '</small>' + (flags[week.key] && account.availableWeeks?.[week.key] === false ? '<br><small>Waiting for earlier work</small>' : '') + '</td>'; }).join('') + '</tr>').join('') + '</tbody></table></div></section>';
+  return '<section class="panel"><div class="panel-heading"><h2>Weekly progression</h2></div><p>Class unlocks are set independently. Students finish earlier weeks before using the next week’s tools. Locking preserves saved progress and decisions.</p><p class="table-note">Always available: login, sport selection, team creation and customization, team home and basic roster access.</p><div class="feature-grid">' + catalog.map(week => '<div class="feature-row"><div><strong>' + esc(week.label) + '</strong><p>' + esc(week.description) + '</p><small>Class default: ' + (weeks[week.key] ? 'Unlocked' : 'Locked') + '</small></div>' + button('Unlock', 'data-global-week="' + esc(week.key) + '" data-enabled="true" aria-label="Unlock ' + esc(week.label) + '"', 'small') + button('Lock', 'data-global-week="' + esc(week.key) + '" data-enabled="false" aria-label="Lock ' + esc(week.label) + '"', 'small') + '</div>').join('') + '</div><p class="table-note">Week 4 starts locked. A student needs completed recruiting, a confirmed lineup and a confirmed playing-time decision to open the report. Week 5 starts locked and requires all four earlier assignments, including a confirmed Board Report. Week 6 starts locked and requires a confirmed first ballot. Week 7 requires both managed rounds and the locked ranking system. Week 8 starts locked and requires a saved Coaching Review. Weeks 9–16 remain locked until their features are implemented.</p></section><section class="panel"><div class="panel-heading"><h2>Individual league overrides</h2></div><div class="table-toolbar"><label class="field grow">League or selected group<select id="override-target"><option value="selected">Selected accounts (' + selected.size + ')</option>' + accounts.map(account => '<option value="' + esc(account.gameId) + '">' + esc(account.gameId + ' · ' + (account.teamName || account.status)) + '</option>').join('') + '</select></label><label class="field">Week<select id="override-week">' + catalog.map(week => '<option value="' + esc(week.key) + '">' + esc(week.label) + '</option>').join('') + '</select></label><label class="field">Availability<select id="override-value"><option value="true">Unlocked</option><option value="false">Locked</option><option value="default">Use class default</option></select></label>' + button('Apply override', 'data-override', 'primary') + '</div><div class="table-wrap"><table class="admin-table"><thead><tr><th>League</th>' + catalog.map(week => '<th>' + esc(week.label) + '</th>').join('') + '</tr></thead><tbody>' + accounts.map(account => '<tr><td>' + esc(account.gameId) + '</td>' + catalog.map(week => { const flags = account.effectiveWeeks || weeks, overrides = account.weekOverrides || {}; return '<td>' + (flags[week.key] ? 'Unlocked' : 'Locked') + '<br><small>' + (Object.hasOwn(overrides, week.key) ? 'Individual override' : week.key === 'week1' && Object.hasOwn(account.featureOverrides || {}, 'recruiting') ? 'Preserved recruiting override' : 'Class default') + '</small>' + (flags[week.key] && account.availableWeeks?.[week.key] === false ? '<br><small>Waiting for earlier work</small>' : '') + '</td>'; }).join('') + '</tr>').join('') + '</tbody></table></div></section>';
 }
 
 function backupsPage() {
@@ -236,7 +236,10 @@ function accountDetail() {
   if (playerId && league) {
     const player = [...league.roster, ...inspectCandidates].find(item => item.id === playerId);
     body = player ? inspectedPlayer(player, league) : unavailable("This player is no longer in the current projection.");
-  } else if (["roster", "recruiting"].includes(detailTab)) body = league ? inspectedPlayers(detailTab === "roster" ? league.roster : inspectCandidates, league) : unavailable("No league has been initialized. Instructor inspection does not initialize or advance it.");
+  } else if (["roster", "recruiting"].includes(detailTab)) body = league ?
+    (detailTab === "recruiting" ? recruitingFinances(league) : "") +
+    inspectedPlayers(detailTab === "roster" ? league.roster : inspectCandidates, league) :
+    unavailable("No league has been initialized. Instructor inspection does not initialize or advance it.");
   else if (detailTab === "board-report" || detailTab === "board-meeting-2") body = meetingInspection(detail.progress?.boardReports);
   else if (detailTab === "coach") body = league?.coach
     ? seasonPresentation(renderCoach(league.coach, coachView, { readOnly: true, inspect: true }))
@@ -266,17 +269,19 @@ function currentResults(league) {
 function dayInspection(league, account) {
   const d = league?.gameDay;
   if (!d || !account.gameDayStarted) return unavailable("No Game Day decisions have been saved.");
-  const f = d.formula, b = league.poll.checkpoint === "forecast" && league.poll.ballot;
+  const f = d.formula, edition = league.poll.editions.find(e => e.checkpoint === "forecast");
+  const b = edition?.ballot;
   const team = id => esc(league.poll.teams.find(t => t.id === id)?.name || "No pick");
-  const heading = '<section class="panel"><h2>Week 6 · How Much Is an Upset Worth?</h2><p>' +
+  const heading = '<section class="panel"><h2>Week 6 · Can You Beat the Experts?</h2><p>' +
     (account.gameDayComplete ? 'Complete' : 'In progress') + ' · Read only</p>';
   const model = f ? '<h3>' + esc(f.name || 'Untitled') + (d.stage === "lab" ? ' · Draft' : ' · Locked') +
     '</h3><p>Win % ' + f.winPct + ' · Margin ' + f.margin + ' · Schedule ' + f.sos + ' · Elo ' + f.elo +
     ' · Cap ' + f.cap + ' ' + globalThis.RankingCore.limits(league.sportKey).unit + '</p>' : '';
-  const vote = b ? '<h3>Updated ballot · ' + (b.confirmed ? 'Submitted' : 'Draft') + '</h3><p>' +
-    b.order.map(team).join(' → ') + '</p>' + renderPollEvidence(league.poll, b) : '';
+  const vote = b ? '<h3>' + (edition.carriedFrom ? 'Standing ballot · Carried from Poll ' + esc(edition.carriedFrom) :
+    'Historical Week 6 ballot · Submitted') + '</h3><p>' +
+    b.order.map(team).join(' → ') + '</p>' + renderPollEvidence(league.poll, b, edition) : '';
   return heading + '<p>Upset prediction · ' + team(d.upsetId) + '</p>' + model + vote + '</section>' +
-    seasonPresentation(renderGameDay(league, dayView, { readOnly: true }));
+    seasonPresentation(renderGameDay(league, dayView, { readOnly: true, completedWeeks: account.progression?.completedWeeks }));
 }
 function pollInspection(poll, complete) {
   const heading = '<div class="panel-heading"><div><h2>Week 5 · Who’s Number One?</h2><p class="table-note">ASPN Coaches Poll · Read only</p></div>' +
@@ -510,8 +515,8 @@ function studentPreview(record) {
   if (locked) content = '<section class="panel"><h2>Unlocks later in the semester</h2><p>This section is currently locked.</p></section>';
   else if (page === "press-row") content = seasonPresentation(renderPressRow(current, pressRowView));
   else if (page === "coach") content = seasonPresentation(renderCoach(league.coach, coachView, { readOnly: true, preview: league.simulation }));
-  else if (page === "game-day") content = seasonPresentation(renderGameDay(league, dayView, { readOnly: true }));
-  else if (page === "coaches-poll") content = seasonPresentation(renderPoll(league, pollView, { readOnly: true }));
+  else if (page === "game-day") content = seasonPresentation(renderGameDay(league, dayView, { readOnly: true, completedWeeks: record.progression?.completedWeeks }));
+  else if (page === "coaches-poll") content = seasonPresentation(renderPoll(league, pollView, { readOnly: true, completedWeeks: record.progression?.completedWeeks }));
   else if (page === "board-report" || page === "board-meeting-2") content = meetingInspection(league.boardReports);
   else if (page === "lineup") content = lineupProgress(league);
   else if (page === "opening-five") content = seasonPresentation(renderOpeningFive(league, seasonView, { completedWeeks: record.progression?.completedWeeks }));
@@ -526,8 +531,8 @@ function studentPreview(record) {
     const roles = [...new Set(players.map(player => player.position))];
     const filters = '<div class="table-toolbar"><label class="field">Position<select data-preview-position="' + board + '">' + selectOptions(roles, state.position, "All positions") + '</select></label><label class="field">Sort by<select data-preview-sort="' + board + '"><option value="">Original order</option>' + columns.map(column => '<option value="' + esc(column.key) + '"' + (state.sortKey === column.key ? ' selected' : '') + '>' + esc(column.label) + '</option>').join('') + '</select></label>' + button(state.direction === 'asc' ? 'Ascending ↑' : 'Descending ↓', 'data-preview-direction="' + board + '"') + '</div>';
     const filtered = filterAndSortPlayers(players, state);
-    const needs = board === "recruiting" ? '<p class="table-note">' +
-      esc(money(league.budget, league.config.currency) + " left · " + rosterOpenings(league)) + '</p>' : "";
+    const needs = board !== "recruiting" ? "" : league.complete ? recruitingFinances(league) :
+      '<p class="table-note">' + esc(money(league.budget, league.config.currency) + " left · " + rosterOpenings(league)) + '</p>';
     content = needs + filters + inspectedPlayers(filtered, league) + (board === 'recruiting' ? '<p class="table-note">Signing and shortlist changes are unavailable in read-only preview. Current shortlist: ' + esc(league.candidates.filter(player => league.shortlistIds.includes(player.id)).map(player => player.name).join(', ') || 'None') + '</p>' : '');
   } else {
     const last = league.lastSeasonRecord;
@@ -559,11 +564,18 @@ function studentPreview(record) {
       (league.poll ? '' : 'The student must choose Simulate 2 Games before voting. ') + 'Rank all five teams, choose one piece of evidence for your No. 1 and submit your ballot.</p>' + button('View Coaches Poll', 'data-detail-tab="coaches-poll"') + '</section>';
     else if (studentFeatures.boardFollowUp && currentWeek === 'week8') assignment = '<section class="panel preview-assignment" data-week-assignment="week8"><h2>Board Meeting 2</h2>' + button('View report', 'data-detail-tab="board-meeting-2"') + '</section>';
     else if (studentFeatures.coach && currentWeek === 'week7') assignment = '<section class="panel preview-assignment" data-week-assignment="week7"><p>Week 7 · Game Day</p><h2>Do You Play It Safe?</h2>' + button('View game', 'data-detail-tab="coach"') + '</section>';
-    else if (studentFeatures.gameDay && currentWeek === 'week6') assignment = '<section class="panel preview-assignment" data-week-assignment="week6"><p class="table-note">Week 6 · Game Day</p><h2>How Much Is an Upset Worth?</h2>' + button('Open Game Day', 'data-detail-tab="game-day"') + '</section>';
+    else if (studentFeatures.gameDay && currentWeek === 'week6') assignment = '<section class="panel preview-assignment" data-week-assignment="week6"><p class="table-note">Week 6 · Game Day</p><h2>Can You Beat the Experts?</h2>' + button('Open Game Day', 'data-detail-tab="game-day"') + '</section>';
     else assignment = '<section class="panel" role="status"><h2>' + (behind ? 'Assignment waiting' : week1Done ? 'You’re up to date' : 'Your team is ready') + '</h2><p>' + (!week1Done && !week1Open && week2Open ? 'Ask your instructor to reopen Week 1 so you can finish recruiting.' : !behind && week1Done && week2Open && week2Done ? 'All currently available assignments are complete.' : 'Your next assignment will appear here when it opens.') + '</p></section>';
-    content = week3Open && league.season ? notice + seasonPresentation(renderSeasonHome(current, assignment)) : notice + assignment + '<section class="panel"><h2>Team overview</h2><dl class="detail-grid">' + [["Last season", last.wins + "–" + last.losses + (last.draws != null ? "–" + last.draws : "")], ["Roster", league.roster.length + " / " + league.totalSpots], ["Recruiting funds", money(league.budget, league.config.currency)], ["Existing annual payroll", money(league.payroll, league.config.currency)]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + esc(value) + '</dd></div>').join('') + '</dl>' + button('View your roster', 'data-detail-tab="roster"') + '</section>';
+    content = week3Open && league.season ? notice + seasonPresentation(renderSeasonHome(current, assignment)) : notice + assignment + '<section class="panel"><h2>Team overview</h2><dl class="detail-grid">' + [["Last season", last.wins + "–" + last.losses + (last.draws != null ? "–" + last.draws : "")], ["Roster", league.roster.length + " / " + league.totalSpots], ...(!week1Done ? [["Recruiting funds", money(league.budget, league.config.currency)]] : []), ["Existing annual payroll", money(league.payroll, league.config.currency)]].map(([key, value]) => '<div><dt>' + key + '</dt><dd>' + esc(value) + '</dd></div>').join('') + '</dl>' + button('View your roster', 'data-detail-tab="roster"') + '</section>';
   }
   return intro + tabs + content + footer;
+}
+function recruitingFinances(league) {
+  const entries = [["Original recruiting budget", league.startingBudget],
+    ["Total recruiting expenditures", league.startingBudget - league.budget], ["Unspent recruiting funds", league.budget]];
+  return '<section class="panel"><h2>Recruiting history</h2><dl class="detail-grid">' +
+    entries.map(([label, value]) => '<div><dt>' + label + '</dt><dd>' +
+      (Number.isFinite(value) ? esc(money(value, league.config.currency)) : 'Unavailable') + '</dd></div>').join('') + '</dl></section>';
 }
 function studentPlayer(player, league, features, recruit) {
   const tabs = [["overview", "Overview"], ["statistics", "Statistics"], ["scouting", "Scouting report"], ["game-log", "Game log"], ["advanced", "Advanced analytics"]];
@@ -793,7 +805,9 @@ function bind() {
     coachCleanup = bindCoach(root, shownLeague.coach, coachView, () => render(), { readOnly: true, inspect: !preview });
   }
   if (detailTab === 'game-day' && shownLeague?.gameDay) {
-    bindGameDay(root, dayView, () => render(), { ballot: () => { detailTab = 'coaches-poll'; render(); } });
+    bindGameDay(root, dayView, () => render(), {
+      openPoll: () => { pollView = { tab: "official" }; detailTab = "coaches-poll"; render(); }
+    });
   }
   if (preview && detailTab === 'coaches-poll' && shownLeague?.poll && (detail.record.features?.coachesPoll || detail.record.features?.gameDay)) {
     mediaCleanup = bindPoll(root, pollView, () => render());

@@ -125,7 +125,7 @@ var BoardCore = (function () {
       lowest: summary.lowest, highest: summary.highest, range: summary.range, sampleSD: summary.sampleSD,
       values: summary.values, opportunities: opportunities.slice(), participated: participated.slice(), rate: rate };
   }
-  function decisionEvidence(sportKey, decision, rates, stats) {
+  function decisionEvidence(sportKey, decision, rates, stats, previousSamples) {
     var a = decision.snapshot.starter, b = decision.snapshot.reserve, comparisons = [];
     // Use only the two saved decision logs. Never simulate or accumulate
     // observations from games played after this assignment.
@@ -133,7 +133,7 @@ var BoardCore = (function () {
       var logs = player.logs.map(function (log) { return { stats: log.statistics, participated: log.participated }; });
       return function (stat) {
         return stat.id === decision.statisticId ? player.analysis :
-          season().analysis({ position: player.position, logs: logs }, stat, sportKey);
+          season().analysis({ position: player.position, logs: logs }, stat, sportKey, false, rates, previousSamples);
       };
     }
     function extract(player, data) {
@@ -180,7 +180,7 @@ var BoardCore = (function () {
       currency: league.config.currency, startingBudget: league.startingBudget,
       recruits: recruitingEvidence(league), lineups: lineupEvidence(league, rates, stats),
       decision: decisionEvidence(league.sportKey, state.season.currentPlan ?
-        (view || season().project(state.season, league, true)).activeDecision : state.season.decision, rates, stats) };
+        (view || season().project(state.season, league, true)).activeDecision : state.season.decision, rates, stats, state.season.profileVersion !== 1) };
   }
 
   var FIRST_KEYS = ['recruitId', 'recruiting', 'alternativeId', 'slotId', 'rateId', 'statisticId', 'playingTime', 'target'];

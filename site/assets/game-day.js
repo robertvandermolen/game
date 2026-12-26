@@ -1,9 +1,10 @@
-import { simulationCard, byeCard } from "./simulation.js?v=20261225-depth";
-import { statTerm } from "./stat-help.js?v=20261225-analytics";
-import "./rankings.js?v=20261224-game6";
+import { renderLogo } from "./branding.js?v=20261221-week2";
+import { simulationCard, byeCard } from "./simulation.js?v=20261225-experts";
+import { statTerm } from "./stat-help.js?v=20261225-experts";
+import "./rankings.js?v=20261225-experts";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261225-depth";
+import { aspnMark } from "./broadcast.js?v=20261225-experts";
 
 // Only edits and navigation live here. Submitted predictions come back from
 // the server. The live exercise uses the same pure rules on a pregame snapshot.
@@ -40,28 +41,17 @@ function saveButton(view, step, label, inactive = false) {
   if (view.readOnly) return "";
   return `<button type="button" data-day-save="${step}" data-focus-key="gd-${step}"${step === "draft" ? "" : ' class="cp-primary"'}${disabled(view.blocked || inactive)}>${label}</button>`;
 }
-function ballotButton(view) {
-  const text = view.stage === "complete" ? "See published poll" : view.readOnly ? "View ballot" : "Update my Coaches Poll ballot";
-  return `<button type="button" class="cp-primary" data-day-ballot${disabled(view.blocked)}>${text} →</button>`;
-}
+const stages = ["Pick an Upset", "Build Your Rankings", "Put Your System to the Test"];
 function progress(view) {
-  const steps = ["Review your matchup", "Predict one upset", "Simulate the first round", "Build your ranking system",
-    "Lock in your rankings", "Simulate the second round", "Review the results", "Submit a new Coaches Poll ballot"];
-  const { stage, day } = view;
-  const done = { prepare: 0, first: day.upsetId ? 2 : 0, lab: day.formula ? 4 : 3, second: 5, results: 6, ballot: 7, complete: 8 }[stage];
-  const next = {
-    prepare: "Your team has a bye before the next matchup.",
-    first: view.upsetId ? "Check your starters, then play the round." : "Review both matchups and pick an underdog to win.",
-    lab: "Test a formula and lock it in before the next round.",
-    second: "Review the three predictions and play the round.",
-    results: "Compare the forecasts and confirm your review.",
-    ballot: "Submit an updated Coaches Poll ballot.",
-    complete: "All eight steps are complete."
-  }[stage];
-  return `<details class="gd-steps"><summary>Week 6 checklist · ${done}/8 saved <span>${next}</span></summary>
-    <ol>${steps.map((text, i) => `<li${i < done ? ' class="cp-up"' : ""}><b>${i < done ? "✓" : i + 1}</b> ${text}</li>`).join("")}</ol>
-    <p>Complete the steps regardless of wins or prediction accuracy. Save a draft before leaving to keep unfinished choices.</p></details>`;
+  const index = view.stage === "lab" ? (view.labOpen ? 1 : 0) :
+    ["first", "prepare"].includes(view.stage) ? 0 : 2;
+  return `<div class="gd-steps">
+    <strong>Stage ${index + 1} of 3</strong>
+    <ol>${stages.map((label, i) => `<li${index === i ? ' aria-current="step"' : ""}>
+      <b>${i < index || view.stage === "complete" ? "✓" : i + 1}</b><span>${label}</span></li>`).join("")}</ol>
+  </div>`;
 }
+
 export function renderMatchupStart(view) {
   return byeCard(view.poll, view, saveButton(view, "prepare", "Simulate League Games &amp; View Matchups →"), false);
 }
@@ -91,11 +81,7 @@ function awayRecap(view) {
     <button type="button" data-route="coaches-poll" data-bye-poll="${after.number}">View updated Coaches Poll →</button>
   </details>`;
 }
-function headToHead(view, game) {
-  const previous = view.poll.schedule.filter(g => g.status === "final" && g.round < game.round &&
-    teamsIn(g).every(id => teamsIn(game).includes(id))).at(-1);
-  return previous ? `<p class="gd-last">Last meeting · ${scoreLine(view, previous)}</p>` : "";
-}
+
 function probabilityBar(g) {
   return `<svg class="gd-odds" aria-hidden="true" viewBox="0 0 100 2" preserveAspectRatio="none">
     <rect width="${100 * g.awayWin}" height="2" fill="#8ed5ff"/>
@@ -114,6 +100,7 @@ function underdogs(view, game) {
 function matchup(view, g, custom) {
   const { snapshot } = view.day;
   const [a, b] = teamsIn(g).map(id => row(snapshot.teams, id));
+  const term = (label, key) => statTerm(label, key, snapshot.sportKey);
   const value = (r, display, pick) => pick === r.teamId ?
     `<b class="cp-up"><span aria-hidden="true">✓ </span><span class="sr-only">Pick </span>${display(r)}</b>` : `<b>${display(r)}</b>`;
   const line = (label, display, pick) => `<div class="gd-stat">${value(a, display, pick)}
@@ -122,21 +109,32 @@ function matchup(view, g, custom) {
     <strong>${name(view, r.teamId)}</strong></div>`;
   const split = new Set(Object.values(g.picks).filter(Boolean)).size > 1;
   const soccer = /soccer$/.test(snapshot.sportKey);
+  const prior = view.poll.schedule.filter(game => game.status === "final" && game.round < g.round &&
+    teamsIn(game).every(id => teamsIn(g).includes(id)));
   return `<section class="gd-match cp-panel">
-    <p class="cp-tag">${own(g) ? "Your matchup" : "Around the league"}${split ? ' <span class="cp-diff">Split picks</span>' : ""}</p>
+    <p class="cp-tag">${own(g) ? "Your matchup" : "Around the league"}${split ?
+      `<span class="cp-diff">${custom ? "Split picks" : "Poll and Elo disagree"}</span>` : ""}</p>
     <div class="gd-clubs">${club(a, "Away")}<i>AT</i>${club(b, "Home")}</div>
-    ${line(statTerm("Record", "record", snapshot.sportKey), r => record(r, soccer))}
-    ${line(systemTerm("poll", null, snapshot.sportKey), r => rank(r.pollRank), g.picks.poll)}
-    ${line(systemTerm("elo", null, snapshot.sportKey), r => `${rank(r.eloRank)} · ${r.elo.toFixed(1)}`, g.picks.elo)}
+    ${line(term("Record", "record"), r => record(r, soccer))}
+    ${line(term("Coaches Poll", "poll"), r => rank(r.pollRank), g.picks.poll)}
+    ${line(term("Elo rank", "eloRank"), r => rank(r.eloRank), g.picks.elo)}
     ${custom ? line(systemTerm("custom", view.formula, snapshot.sportKey), r => rank(row(custom, r.teamId).rank), g.picks.custom) : ""}
-    <div class="gd-chance"><strong>${percent(g.awayWin)}${soccer ? `<small> ${statTerm("win", "eloWin", snapshot.sportKey)}</small>` : ""}</strong>
-      <span>${soccer ? statTerm(percent(g.draw) + " draw", "drawChance", snapshot.sportKey) : statTerm("Win chance", "eloWin", snapshot.sportKey)}</span><strong>${percent(g.homeWin)}${soccer ? `<small> ${statTerm("win", "eloWin", snapshot.sportKey)}</small>` : ""}</strong></div>
+    <div class="gd-chance"><strong>${percent(g.awayWin)}</strong>
+      <span>${term("Elo win estimate", "eloWin")}${soccer ? `<br>${term(percent(g.draw) + " draw", "drawChance")}` : ""}</span>
+      <strong>${percent(g.homeWin)}</strong></div>
     ${probabilityBar(g)}
-    ${soccer ? line(statTerm("Elo expectation", "expectation", snapshot.sportKey), r => percent(r === a ? 1 - g.expected : g.expected)) : ""}
-    ${headToHead(view, g)}
     ${!custom ? `<div class="gd-picks">${underdogs(view, g)}</div>` : ""}
+    <details><summary>Matchup details &amp; head-to-head</summary>
+      ${line(term("Elo rating", "elo"), r => r.elo.toFixed(1))}
+      ${line(term("Strength of schedule", "sos"), r => percent(r.sos))}
+      ${soccer ? line(term("Elo expectation", "expectation"), r => percent(r === a ? 1 - g.expected : g.expected)) : ""}
+      <p>Home expectation = 1 ÷ (1 + 10<sup>((away Elo − home Elo) ÷ 400)</sup>).
+      ${soccer ? "Each team’s win estimate subtracts half the estimated draw chance from its expectation." : ""}</p>
+      ${prior.map(game => `<p>Round ${game.round} · ${scoreLine(view, game)}</p>`).join("") || "<p>No earlier meetings this season.</p>"}
+    </details>
   </section>`;
 }
+
 function lineup(view) {
   const starters = view.starterIds.map(id => view.roster.find(p => p.id === id));
   const counts = {};
@@ -160,25 +158,22 @@ function gameDay(view) {
   const { predictions, snapshot } = view.day;
   const custom = first ? null : ranking.rank(snapshot, view.formula);
   const games = [...predictions].sort((a, b) => Number(own(b)) - Number(own(a)));
-  const soccer = /soccer$/.test(snapshot.sportKey);
-  return `${first ? awayRecap(view) : ""}<section class="gd-intro"><div><h3>Round ${games[0].round} · ${first ? "Pick an upset" : "Predictions locked"}</h3>
-    <p>${first ? "Choose one underdog across both games. When the systems disagree, either team can be your upset pick." :
-      "Each system picks its higher-ranked team. The predictions are saved, even if you change starters."}</p></div>
-    <span>Poll ${snapshot.pollNumber} · Pregame</span></section>
+  return `${first ? awayRecap(view) : ""}<section class="gd-intro">
+    <div><h3>${first ? "Pick one underdog you believe will win this round." : esc(view.formula.name) + " · Predictions locked"}</h3>
+    <p>${first ? "When the experts disagree, you can pick either team." : "Each system picks its higher-ranked team. Equal ranks mean no pick."}</p></div>
+    <span>Round ${games[0].round} · <b class="cp-up">✓</b> Predicted winner</span></section>
     <div class="gd-pair">${games.map(g => matchup(view, g, custom)).join("")}</div>
-    <p class="gd-hint"><b class="cp-up">✓</b> marks each system’s pick. ${soccer ?
-      "Win chances split out draws using the league draw rate. Elo expectation counts half the draw chance." :
-      "Win chances come from pregame Elo ratings."} Lineup changes affect the simulation. Elo uses past results.</p>
-    ${custom ? formulaSummary(view.formula, snapshot.sportKey) : ""}
+    ${custom ? `<details class="cp-panel gd-fold"><summary>Locked formula &amp; calculations</summary>
+      ${lockedRankings(view, snapshot, view.formula)}</details>` : ""}
     ${lineup(view)}
     ${simulationCard(view.stage, {
       kicker: "Week 6 · Round " + games[0].round, roster: view.roster, starterIds: view.starterIds,
       preview: view.preview || { teams: view.poll.teams, fixtures: games },
       review: view.review, blocked: view.blocked, readOnly: view.readOnly,
-      note: `<p><strong>${first ? view.upsetId ? "Your pick · " + name(view, view.upsetId) : "Select one underdog above" :
-        "Your forecasts are on file."}</strong> ${view.dirty ? "You have unsaved changes." : "Using your saved lineup."}</p>`,
+      title: first ? view.upsetId ? "Your pick · " + team(view, view.upsetId).name : "Select one underdog above" : "Ready to play?",
+      note: view.dirty ? "<p class=\"sim-alert\">Unsaved changes</p>" : "",
       action: saveButton(view, "draft", "Save draft", !view.dirty) +
-        saveButton(view, "simulate", "Simulate Next Round", first && !view.upsetId)
+        saveButton(view, "simulate", "Simulate Round", first && !view.upsetId)
     })}`;
 }
 
@@ -194,7 +189,7 @@ function totalsPanel(totals, formula, sport) {
       <small>${t.upsets} upset${t.upsets === 1 ? "" : "s"} · ${t.skipped} skipped</small></section>`;
   }).join("")}</div>`;
 }
-function resultsByGame(view, score, formula) {
+function resultsByGame(view, score, formula, showBox = true) {
   const keys = systems(formula);
   return `<div class="gd-finals">${score.games.map(g => {
     const correct = keys.filter(key => g.winnerId && g.picks[key] === g.winnerId);
@@ -202,7 +197,7 @@ function resultsByGame(view, score, formula) {
     return `<section>
       <p class="cp-tag">${g.disagree ? '<span class="cp-diff">Split picks</span>' : "Final"}${g.winnerId ? "" : " · Draw"}</p>
       <h4>${scoreLine(view, g)}${/volleyball$/.test(view.poll.sportKey) ? " · Sets" : ""}</h4>
-      ${view.poll.games?.some(game => game.id === g.id) ? `<button class="cp-link" type="button" data-season-game="${esc(g.id)}">Box score →</button>` : ""}
+      ${showBox && view.poll.games?.some(game => game.id === g.id) ? `<button class="cp-link" type="button" data-season-game="${esc(g.id)}">Box score →</button>` : ""}
       ${keys.map(key => {
         const id = g.picks[key], skip = !id || !g.winnerId, hit = id === g.winnerId;
         return `<div class="gd-call"><span>${systemTerm(key, formula, view.poll.sportKey)}</span><b>${id ? name(view, id) : "No pick"}</b>
@@ -221,22 +216,7 @@ function upsetResult(view, entry) {
   return `<section class="gd-outcome">${logo(view, id)}<div><b>${outcome} · ${scoreLine(view, g)}</b>
     <p>You backed ${name(view, id)} against ${against.map(k => systemTerm(k, null, view.poll.sportKey)).join(" and ")}. The team’s ${statTerm("Elo", "eloChange", view.poll.sportKey)} changed by ${change(row(entry.after.teams, id).elo - row(entry.before.teams, id).elo)}.</p></div></section>`;
 }
-function surprised(view, entry) {
-  const odds = g => g.winnerId === g.homeId ? g.homeWin : g.awayWin;
-  const surprise = entry.score.games.filter(g => g.winnerId && g.picks.elo && g.winnerId !== g.picks.elo)
-    .sort((a, b) => odds(a) - odds(b))[0];
-  if (!surprise) {
-    const gap = g => Math.abs(row(entry.before.teams, g.homeId).pollRank - row(entry.before.teams, g.awayId).pollRank);
-    const pollUpset = entry.score.games.filter(g => g.winnerId && g.picks.poll && g.winnerId !== g.picks.poll)
-      .sort((a, b) => gap(b) - gap(a))[0];
-    if (!pollUpset) return "<p>No underdog by Elo or the Coaches Poll won this round.</p>";
-    const label = id => `${rank(row(entry.before.teams, id).pollRank)} ${name(view, id)}`;
-    return `<p><b>Coaches Poll upset</b> · ${label(pollUpset.winnerId)} beat ${label(pollUpset.picks.poll)}.</p>`;
-  }
-  const id = surprise.winnerId;
-  return `<p><b>Biggest Elo upset · ${name(view, id)}</b> won with a ${percent(odds(surprise))} ${statTerm("pregame win chance", "eloWin", view.poll.sportKey)}.
-    ${statTerm("Elo change", "eloChange", view.poll.sportKey)} ${change(row(entry.after.teams, id).elo - row(entry.before.teams, id).elo)}.</p>`;
-}
+
 function headline(entries, formula, sport) {
   const { totals, winners } = ranking.compare(entries);
   const games = totals.poll.attempts;
@@ -248,32 +228,81 @@ function headline(entries, formula, sport) {
       "No game had both a winner and three picks."}</p>
     <p>Only decisive games with all three picks count here. One round is a small sample.</p></div>`;
 }
-function roundChange(view, entry) {
-  const before = row(entry.before.teams, "student"), after = row(entry.after.teams, "student");
-  const sport = view.poll.sportKey;
-  const updated = entry.after.pollNumber !== entry.before.pollNumber;
-  return `<p class="gd-change">${name(view, "student")} · ${statTerm("Record", "record", sport)} ${record(after, /soccer$/.test(sport))}
-    · ${statTerm("Elo", "elo", sport)} ${Math.round(after.elo)} (${change(after.elo - before.elo)})
-    · ${statTerm("Coaches Poll", "poll", sport)} ${rank(before.pollRank)}${updated ? " → " + rank(after.pollRank) : " · Before the next vote"}</p>`;
+function finalCards(view, entry) {
+  const { before, after, score, formula } = entry;
+  const sport = before.sportKey, soccer = /soccer$/.test(sport);
+  const sorted = [...score.games].sort((a, b) => Number(own(b)) - Number(own(a)));
+  return `<div class="gd-finals">${sorted.map(g => {
+    const pick = teamsIn(g).includes(entry.upsetId) && entry.upsetId;
+    const upset = systems(false).filter(k => g.winnerId && g.picks[k] && g.picks[k] !== g.winnerId);
+    const final = id => `<div class="gd-team-final${id === g.winnerId ? " gd-winner" : ""}">
+      ${logo(view, id)}<strong>${name(view, id)}${id === pick ? ' <small class="cp-diff">Your pick</small>' : ""}</strong>
+      <span>${record(row(after.teams, id), soccer)}</span><b>${id === g.homeId ? g.homeScore : g.awayScore}</b></div>`;
+    return `<section${own(g) ? ' class="gd-own-game"' : ""}>
+      <p class="cp-tag">${own(g) ? "Your matchup" : "Around the league"} · Final${!g.winnerId ? " · Draw" : /volleyball$/.test(sport) ? " · Sets" : ""}
+        ${view.poll.games?.some(game => game.id === g.id) ? `<button class="cp-link" type="button" data-season-game="${esc(g.id)}">Box score →</button>` : ""}</p>
+      ${teamsIn(g).map(final).join("")}
+      ${upset.length ? `<p class="cp-diff">${upset.map(k => systemName(k)).join(" and ")} upset</p>` : ""}
+      ${formula ? systems(true).map(k => {
+        const id = g.picks[k], scored = g.winnerId && id, hit = id === g.winnerId;
+        return `<div class="gd-call"><span>${systemTerm(k, formula, sport)}</span>
+          <b>${id ? name(view, id) : "No pick"}</b><small class="${!scored ? "" : hit ? "cp-up" : "cp-down"}">${!scored ? "Skipped" : hit ? "✓ Correct" : "Missed"}</small></div>`;
+      }).join("") : changes(view, entry, g, pick || (own(g) ? "student" : g.winnerId || g.awayId))}
+    </section>`;
+  }).join("")}</div>`;
 }
+
+function changes(view, entry, g, focus) {
+  const { before, after } = entry;
+  const [rematch] = ranking.predict(after, [{ ...g, round: after.throughRound + 1 }], null);
+  const sport = before.sportKey;
+  function table(id) {
+    const a = row(before.teams, id), b = row(after.teams, id);
+    const odds = id === g.homeId ? "homeWin" : "awayWin";
+    const fields = [
+      ["Coaches Poll", "poll", rank(a.pollRank), rank(b.pollRank)],
+      ["Elo rank", "eloRank", rank(a.eloRank), rank(b.eloRank)],
+      ["Elo rating", "elo", a.elo.toFixed(1), b.elo.toFixed(1)],
+      ["Win estimate", "eloWin", percent(g[odds]), percent(rematch[odds])]
+    ];
+    return `<table class="gd-delta"><thead><tr><th>${name(view, id)}</th><th>Before</th><th>After</th></tr></thead>
+      <tbody>${fields.map(([label, key, from, to]) =>
+        `<tr><th scope="row">${statTerm(label, key, sport)}</th><td>${from}</td><td${to !== from ? ' class="gd-moved"' : ""}>${to}</td></tr>`).join("")}</tbody></table>`;
+  }
+  const other = teamsIn(g).find(id => id !== focus);
+  return `${table(focus)}<details><summary>${name(view, other)} · Before &amp; after</summary>${table(other)}</details>`;
+}
+
+function firstResults(view) {
+  const first = view.day.history[0], pick = first.upsetId;
+  const g = first.score.games.find(game => teamsIn(game).includes(pick));
+  const outcome = !g.winnerId ? "Draw · no win" : g.winnerId === pick ? "You called the upset!" : "Pick missed";
+  return `<section class="cp-panel gd-results" tabindex="-1">
+    <p class="cp-tag">Round ${first.round} · Final scores</p>
+    <div class="cp-line"><h3>${outcome}</h3><strong class="cp-diff">Your upset pick · ${name(view, pick)}</strong></div>
+    ${finalCards(view, first)}
+    <p class="gd-hint">Win estimates compare the pregame odds with a hypothetical rematch using the new Elo ratings.</p>
+    <div class="cp-actions"><button type="button" data-day-build class="cp-primary"${disabled(view.blocked)}>${view.readOnly ? "View Ranking Lab" : "Build My Ranking System"} →</button></div>
+  </section>`;
+}
+
 function results(view) {
   // The coached game has its own review. Keep the two managed rounds distinct.
-  const entry = view.day.history[1];
-  const { score, formula } = entry;
-  return `<section class="cp-panel gd-results"><div class="cp-line">
-    <div><p class="cp-tag">Round ${entry.round} · Predictions saved before play</p><h3>Which system won?</h3></div>
-    ${view.stage === "results" ? "" : ballotButton(view)}</div>
-    ${roundChange(view, entry)}
-    ${resultsByGame(view, score, formula)}
-    ${surprised(view, entry)}
-    ${headline([score], formula, view.poll.sportKey)}
-    <h4>All picks this round</h4>
-    ${totalsPanel(score.totals, formula, view.poll.sportKey)}
-    ${predictionRules(view.poll.sportKey)}
-    <div class="cp-actions">
-      ${historyLink(view)}
-      ${view.stage === "results" ? saveButton(view, "review", "I’ve reviewed the results →") : ballotButton(view)}
-    </div>
+  const entry = view.day.history[1], { score, formula } = entry;
+  const { totals, winners } = ranking.compare([score]);
+  const same = score.games.every(g => g.picks.custom && g.picks.custom === g.picks.poll && g.picks.poll === g.picks.elo);
+  const title = !winners.length ? "No shared decisions" : winners.length > 1 ?
+    `Tie · ${winners.map(k => esc(systemName(k, formula))).join(" / ")}` : `${esc(systemName(winners[0], formula))} wins this round`;
+  return `<section class="cp-panel gd-results">
+    <p class="cp-tag">Final results · Round ${entry.round} · Predictions saved before play</p>
+    <h3>${title}</h3>
+    <div class="gd-tally">${["custom", "poll", "elo"].map(k =>
+      `<div>${systemTerm(k, formula, view.poll.sportKey)}<strong>${totals[k].attempts ? totals[k].correct + "/" + totals[k].attempts : "—"}</strong></div>`).join("")}</div>
+    <p>${same ? "All three systems made the same picks. " : ""}Only decisive games with three picks count. Draws and tied rankings are excluded. One round is a small sample.</p>
+    ${finalCards(view, entry)}
+    <details><summary>My personal upset pick · Round ${view.day.history[0].round}</summary>${upsetResult(view, view.day.history[0])}</details>
+    <div class="cp-actions"><button type="button" data-day-poll${disabled(view.blocked)}>See published poll →</button>
+      ${historyLink(view)}${view.coachAvailable && !view.readOnly ? `<button type="button" data-route="coach" class="cp-primary">Week 7 · Coaching →</button>` : ""}</div>
   </section>`;
 }
 
@@ -304,63 +333,117 @@ function labModel(view) {
   const predictions = ranking.predict(before, score.games, view.formula);
   const trial = ranking.score(predictions, score.games);
   const rows = ranking.rank(snapshot, view.formula);
-  const baseline = ranking.rank(snapshot, ranking.defaults(snapshot.sportKey));
-  return { rows, baseline, trial };
+  const baseline = ranking.rank(snapshot, { ...ranking.defaults(snapshot.sportKey), cap: view.formula.cap });
+  return { rows, baseline, trial, upcoming: ranking.predict(snapshot, view.day.predictions, view.formula) };
 }
 function liveSummary(view, model) {
   if (!model) return "Raise at least one weight above zero to compare rankings.";
-  const { trial, rows } = model;
-  const count = key => trial.totals[key].attempts ? `${trial.totals[key].correct}/${trial.totals[key].attempts}` : "—";
-  return `<b>Your team ${rank(row(rows, "student").rank)}</b><span>Round ${view.day.history[0].round} trial · ${statTerm("Correct picks", "accuracy", view.poll.sportKey)}</span>
-    <span>Poll ${count("poll")}</span><span>Elo ${count("elo")}</span><strong>Yours ${count("custom")}</strong>`;
+  return `Your team ${rank(row(model.rows, "student").rank)} · Preview picks · ${model.upcoming.map(g => g.picks.custom ? name(view, g.picks.custom) : "No pick").join(" / ")}`;
 }
-function explanation(current, baseline) {
-  const changeFor = key => current.contributions[key] - baseline.contributions[key];
-  const key = [...factors].sort((a, b) => Math.abs(changeFor(b)) - Math.abs(changeFor(a)))[0];
-  const delta = changeFor(key);
-  const largest = Math.abs(delta) >= .05 ? ` Largest change · ${metrics[key]} ${change(delta)} points.` : "";
-  return `<p>Default rank ${rank(baseline.rank)} · Default score ${baseline.score.toFixed(1)}.${largest}</p>`;
+
+// Find a close contest with competing signals. This choice is local to the
+// preview and never becomes part of a forecast or a save request.
+export function matchupPair(snapshot, initial) {
+  const formula = ranking.valid(initial, snapshot.sportKey) ? initial : ranking.defaults(snapshot.sportKey);
+  const rows = ranking.rank(snapshot, formula);
+  const variants = factors.flatMap(key => [-25, -10, 10, 25].map(delta =>
+    ({ ...formula, [key]: Math.min(100, Math.max(0, formula[key] + delta)) })))
+    .filter(f => ranking.valid(f, snapshot.sportKey)).map(f => ranking.rank(snapshot, f));
+  let best = null;
+  for (const [i, a] of rows.entries()) for (const b of rows.slice(i + 1)) {
+    const flip = a.rank !== b.rank && variants.some(v => row(v, b.teamId).rank < row(v, a.teamId).rank);
+    const split = factors.some(k => b.normalized[k] > a.normalized[k]) && factors.some(k => a.normalized[k] > b.normalized[k]);
+    const priority = (flip ? 2 : split ? 1 : 0) * 101 - (a.score - b.score);
+    if (!best || priority > best.priority) best = { priority, pair: [a.teamId, b.teamId] };
+  }
+  return best.pair;
 }
-function rankBoard(view, model) {
-  if (!model) return '<p class="cp-diff">No teams ranked</p>';
-  const { rows, baseline } = model;
+function previewCalls(view, games, hypothetical = false) {
+  const sport = view.day.snapshot.sportKey;
+  const label = key => systemTerm(key, key === "custom" ? { name: "Your system" } : null, sport);
+  return `<div class="gd-predictions${hypothetical ? " gd-hypothetical" : ""}">
+    <div class="gd-pred-head">${hypothetical ? "" : "<span>Matchup</span>"}${systems(true).map(k => `<span>${label(k)}</span>`).join("")}</div>
+    ${games.map(g => `<div class="gd-pred-row">${hypothetical ? "" :
+      `<div class="gd-opponents">${teamsIn(g).map(id => `<span>${logo(view, id)}${name(view, id)}</span>`).join("<i>at</i>")}</div>`}
+      ${systems(true).map(k => {
+        const id = g.picks[k];
+        return `<div class="gd-choice"${k === "custom" ? ` data-day-call="${esc(g.id)}" data-winner="${esc(id || "")}"` : ""}>
+          <small>${label(k)}</small><strong>${id ? logo(view, id) + name(view, id) : "No pick"}</strong></div>`;
+      }).join("")}</div>`).join("")}
+  </div>`;
+}
+function experiment(view, model) {
+  const [awayId, homeId] = view.pair;
   const { snapshot } = view.day;
-  return `<div class="cp-line"><h4>My rankings · Round ${snapshot.throughRound}</h4>
-    <b>${statTerm("Score / 100", "weightedScore", snapshot.sportKey)}</b></div>
-    <p class="gd-hint">Arrows show who gains or loses places against the default settings. Open a team for its scoring breakdown.</p>
-    ${rows.map(r => `<details class="gd-rank" data-day-rank="${esc(r.teamId)}"${view.details?.includes(r.teamId) ? " open" : ""}>
-      <summary><span>${rank(r.rank)}</span><span><b>${name(view, r.teamId)}${r.teamId === "student" ? ' <span class="cp-own">You</span>' : ""}</b>
-        <small>Poll ${rank(r.pollRank)} · Elo ${rank(r.eloRank)}</small>${formulaBar(r)}</span>
-        <span>${move(row(baseline, r.teamId).rank - r.rank)}</span><strong>${r.score.toFixed(1)}</strong></summary>
-      <div class="gd-breakdown"><div><span></span>Factor<span>${statTerm("Raw", "rawFactor", snapshot.sportKey)}</span><span>${statTerm("Scaled", "scaledFactor", snapshot.sportKey)}</span><span>${statTerm("Points", "factorPoints", snapshot.sportKey)}</span></div>${breakdown(r, snapshot.sportKey)}</div>
-      ${explanation(r, row(baseline, r.teamId))}
-    </details>`).join("")}
-    <p class="gd-hint">Each bar adds up to the weighted score out of 100. Full precision decides ties.</p>`;
+  const games = ranking.predict(snapshot, [{ id: "trial", awayId, homeId, round: snapshot.throughRound + 1 }], model && view.formula);
+  return `<div class="gd-duel">${view.pair.map(id => {
+    const r = row(snapshot.teams, id);
+    return `<div>${logo(view, id)}<strong>${name(view, id)}</strong>
+      <small>${record(r, /soccer$/.test(snapshot.sportKey))} · Poll ${rank(r.pollRank)} · Elo ${rank(r.eloRank)} · Yours ${model ? rank(row(model.rows, id).rank) : "—"}</small></div>`;
+  }).join("")}</div>${previewCalls(view, games, true)}`;
 }
+function whatIf(view, model) {
+  const selector = i => `<select aria-label="Team ${i + 1}" data-day-team="${i}"${disabled(view.blocked || view.readOnly)}>
+    ${view.poll.teams.map(t => `<option value="${esc(t.id)}"${view.pair[i] === t.id ? " selected" : ""}>${esc(t.name)}</option>`).join("")}</select>`;
+  return `<section class="gd-what">
+    <div class="cp-line"><h3>What if they played tonight?</h3><span>Hypothetical only</span></div>
+    <div class="gd-versus">${selector(0)}<b>vs.</b>${selector(1)}</div>
+    <div data-day-experiment>${experiment(view, model)}</div>
+  </section>`;
+}
+function rankBoard(view, model, title = "Live rankings") {
+  if (!model) return '<p class="cp-diff">No teams ranked</p>';
+  const { rows, baseline } = model, sport = view.poll.sportKey;
+  return `<div class="cp-line"><h4>${title}</h4><span>Change vs. equal weights · ${statTerm("Score / 100", "weightedScore", sport)}</span></div>
+    ${rows.map(r => `<details class="gd-rank${r.teamId === "student" ? " gd-mine" : ""}" data-day-rank="${esc(r.teamId)}"${view.details?.includes(r.teamId) ? " open" : ""}>
+      <summary><span>${rank(r.rank)}</span><span>${logo(view, r.teamId)}
+        <b>${name(view, r.teamId)}${r.teamId === "student" ? ' <span class="cp-own">You</span>' : ""}</b>${formulaBar(r)}</span>
+        <span>${move(row(baseline, r.teamId).rank - r.rank)}</span><strong>${r.score.toFixed(1)}</strong></summary>
+      <p>Poll ${rank(r.pollRank)} · Elo ${rank(r.eloRank)}</p>
+      <div class="gd-breakdown"><div><span></span>Factor<span>${statTerm("Raw", "rawFactor", sport)}</span><span>${statTerm("Scaled", "scaledFactor", sport)}</span><span>${statTerm("Points", "factorPoints", sport)}</span></div>${breakdown(r, sport)}</div>
+      <p>Game margins · ${r.margins.map(n => n > 0 ? "+" + n : n).join(", ")} ${ranking.limits(sport).unit}</p>
+    </details>`).join("")}`;
+}
+function mathDetails(sport) {
+  return `<details class="gd-math"><summary>How the scores work</summary>
+    <p>Clip each win and loss at the margin cap before averaging. A loss is negative and a draw adds zero.
+    ${/soccer$/.test(sport) ? "A draw counts as half a win in the winning percentage." : ""}
+    Schedule strength pools opponents’ records excluding games against that team.</p>
+    <p>Each factor scales from 0 to 100 using (value − league minimum) ÷ (league maximum − league minimum) × 100.
+    If all teams tie or a value is missing, use 50.</p>
+    <p>Multiply each scaled value by its share of the total weight, then add the points.
+    Each bar shows those contributions. Equal scores share a rank. Picks use unrounded scores. Open a team for its calculation.</p>
+  </details>`;
+}
+function lockedRankings(view, snapshot, formula) {
+  return `${formulaSummary(formula, snapshot.sportKey)}
+    <div class="gd-board">${rankBoard(view, { rows: ranking.rank(snapshot, formula),
+      baseline: ranking.rank(snapshot, { ...ranking.defaults(snapshot.sportKey), cap: formula.cap }) }, "Round " + snapshot.throughRound + " rankings")}</div>
+    ${mathDetails(snapshot.sportKey)}`;
+}
+
 function replay(view, model) {
   if (!model) return "";
   const { before, round } = view.day.history[0];
   return `<p class="cp-tag">Retrospective test · Round ${round}</p><h3>Would you have called it?</h3>
     <p>Move the sliders to test the same games again. Every pick uses only information through round ${before.throughRound}. Your trial picks stay out of season accuracy.</p>
     ${totalsPanel(model.trial.totals, view.formula, view.poll.sportKey)}
-    ${resultsByGame(view, model.trial, view.formula)}
+    ${resultsByGame(view, model.trial, view.formula, false)}
     ${predictionRules(view.poll.sportKey)}`;
 }
-function slider(view, key) {
-  const limit = ranking.limits(view.day.snapshot.sportKey);
-  const value = view.formula[key];
-  const descriptions = {
-    winPct: "Reward a better record." + (/soccer$/.test(view.poll.sportKey) ? " A draw counts as half a win." : ""),
-    margin: `Average scoring difference in ${limit.unit} per game, after the cap.`,
-    sos: "Reward tougher opponents, excluding games against the team.",
-    elo: "Reward results that beat pregame expectations.",
-    cap: "Limit the size of each win and loss before averaging."
-  };
-  return `<div class="gd-slider"><span><i class="gd-chip gd-${key}"></i>${statTerm(metrics[key] || "Margin cap", key, view.poll.sportKey)}
-    <b data-day-value="${key}">${key === "cap" ? units(view.day.snapshot.sportKey, value) : value}</b></span>
-    <input type="range" min="${key === "cap" ? 1 : 0}" max="${key === "cap" ? limit.max : 100}" step="1" value="${value}" data-day-weight="${key}" aria-label="${metrics[key] || "Margin cap"}" aria-describedby="gd-${key}-description"${disabled(view.blocked || view.readOnly)}>
-    <small id="gd-${key}-description">${descriptions[key]}</small></div>`;
+function share(view, key) {
+  const sum = factors.reduce((n, k) => n + view.formula[k], 0);
+  return `${view.formula[key]} · ${sum ? percent(view.formula[key] / sum) : "—"}`;
 }
+function slider(view, key) {
+  const sport = view.day.snapshot.sportKey, limit = ranking.limits(sport);
+  const value = view.formula[key], cap = key === "cap";
+  const title = key === "margin" ? `${limit.unit.slice(0, -1)} differential`.replace(/^./, c => c.toUpperCase()) : metrics[key] || "Margin cap";
+  return `<div class="gd-slider"><span><i class="gd-chip gd-${key}"></i>${statTerm(title, key, sport)}
+    <b data-day-value="${key}">${cap ? units(sport, value) : share(view, key)}</b></span>
+    <input type="range" min="${cap ? 1 : 0}" max="${cap ? limit.max : 100}" step="1" value="${value}" data-day-weight="${key}" aria-label="${title}"${disabled(view.blocked || view.readOnly)}></div>`;
+}
+
 function canSave(view) {
   const label = view.formula.name.trim();
   const validName = /^[a-zA-Z .’'&-]{2,40}$/.test(label) && /[a-zA-Z]/.test(label);
@@ -371,37 +454,36 @@ function canSave(view) {
       view.dirty ? "Unsaved changes" : view.day.formula ? "Draft saved" : "" };
 }
 function lab(view) {
-  const check = canSave(view);
-  const model = labModel(view);
-  const first = view.day.history[0];
-  return `<section class="cp-panel gd-results">
-      <p class="cp-tag">Round ${first.round} · Final</p>
-      ${roundChange(view, first)}
-      ${resultsByGame(view, first.score, null)}
-      ${upsetResult(view, first)}
-      ${surprised(view, first)}
-    </section>
-    <section class="cp-panel gd-lab">
-      <div class="cp-line"><div><p class="cp-tag">Ranking lab</p><h3>Build your own rankings</h3></div>
-      ${view.readOnly ? "" : `<button type="button" data-day-reset${disabled(view.blocked)}>Reset to defaults</button>`}</div>
-      <p>Give each factor a ${statTerm("weight", "factorWeight", view.poll.sportKey)} from 0 to 100. Higher weights count more. They don’t have to add up to 100.</p>
-      <div class="gd-live" role="status" data-day-live>${liveSummary(view, model)}</div>
-      <div class="gd-tools"><div>${[...factors, "cap"].map(k => slider(view, k)).join("")}</div>
-        <div class="gd-board" data-day-board>${rankBoard(view, model)}</div></div>
-      <details><summary>How the scores work</summary>
-        <p>Cap each game’s margin before averaging it. A loss lowers the average and a draw adds zero. Each factor runs from 0 for the lowest team to 100 for the highest. A tie across the league or a missing value gets 50.</p>
-        <p>Multiply each scaled value by its share of the total weight, then add the points. For example, a scaled value of 80 with one quarter of the weight adds 20 points. Teams with equal scores share a rank.</p></details>
-    </section>
-    <section class="cp-panel gd-replay" data-day-replay>${replay(view, model)}</section>
-    <section class="cp-panel gd-lock">
-      <div><p class="cp-tag">Next · A real forecast</p><h3>Name your system</h3>
-      <p>Locking saves your formula and its predictions for the upcoming round. You can still change starters. You cannot edit the formula afterward.</p></div>
-      <label>Ranking system name
-        <input type="text" maxlength="40" data-day-name placeholder="The Woods Index" autocomplete="off" value="${esc(view.formula.name)}"${disabled(view.blocked || view.readOnly)}>
-        <small>Choose a fictional name, 2–40 letters with spaces or simple punctuation. Leave out personal information.</small></label>
-      <div class="cp-actions"><span class="cp-diff" data-day-notice role="status">${check.notice}</span>
-        ${saveButton(view, "draft", "Save draft", !check.draft)}${saveButton(view, "lock", "Lock In My Rankings", !check.lock)}</div>
-    </section>`;
+  const check = canSave(view), model = labModel(view);
+  const { snapshot } = view.day;
+  view.pair ||= matchupPair(snapshot, view.formula);
+  return `<section class="cp-panel gd-lab" tabindex="-1">
+    <div class="cp-line"><h3>Ranking Lab</h3>
+      ${view.readOnly ? "" : `<button type="button" class="cp-link" data-day-reset${disabled(view.blocked)}>Reset weights &amp; cap</button>`}</div>
+    <div class="gd-live${model ? " sr-only" : ""}" role="status" data-day-live>${liveSummary(view, model)}</div>
+    <div class="gd-tools">
+      <div class="gd-inputs"><div class="cp-line"><h4>Set the weights</h4>
+        <span>${statTerm("Weight", "factorWeight", snapshot.sportKey)} · % of total</span></div>
+        ${factors.map(k => slider(view, k)).join("")}
+        <details><summary>Advanced · margin cap</summary>${slider(view, "cap")}</details>
+      </div>
+      <div class="gd-board" data-day-board>${rankBoard(view, model)}</div>
+    </div>
+    <div class="gd-upcoming"><div class="cp-line"><h4>Upcoming predictions</h4><span>Round ${snapshot.throughRound + 1} · Preview</span></div>
+      <div data-day-preview>${previewCalls(view, model?.upcoming || view.day.predictions)}</div></div>
+    ${whatIf(view, model)}
+    ${mathDetails(snapshot.sportKey)}
+    <details><summary>Retrospective test · Round ${view.day.history[0].round}</summary><div data-day-replay>${replay(view, model)}</div></details>
+  </section>
+  <section class="cp-panel gd-lock">
+    <div><h3>Name your system</h3>
+      <p>Locking saves your formula and its upcoming picks permanently. You can still change starters.</p></div>
+    <label>Ranking system name
+      <input type="text" maxlength="40" data-day-name placeholder="The Woods Index" autocomplete="off" value="${esc(view.formula.name)}"${disabled(view.blocked || view.readOnly)}>
+      <small>Use a fictional name, 2–40 letters with spaces or simple punctuation.</small></label>
+    <div class="cp-actions"><span class="cp-diff" data-day-notice role="status">${check.notice}</span>
+      ${saveButton(view, "draft", "Save draft", !check.draft)}${saveButton(view, "lock", "Lock In My Rankings →", !check.lock)}</div>
+  </section>`;
 }
 
 function rankingTable(view, snapshot, formula, before = null) {
@@ -417,7 +499,7 @@ function rankingTable(view, snapshot, formula, before = null) {
     <h3>Elo rankings</h3>
     ${custom ? formulaSummary(formula, snapshot.sportKey) : ""}
     <div class="cp-grid cp-rankings">
-      <div class="cp-row cp-hd"><span>${statTerm("Elo rank / Team", "elo", snapshot.sportKey)}</span>${Object.keys(labels).map(key => `<span>${term(key)}</span>`).join("")}</div>
+      <div class="cp-row cp-hd"><span>${statTerm("Elo rank / Team", "eloRank", snapshot.sportKey)}</span>${Object.keys(labels).map(key => `<span>${term(key)}</span>`).join("")}</div>
       ${order.map(t => {
         const id = t.teamId, myRank = custom && row(custom, id).rank;
         return `<div class="cp-row">
@@ -461,8 +543,8 @@ function history(view) {
   const edition = selected ? selected.after : snapshot;
   const active = selected ? selected.formula : locked;
   const before = selected ? selected.before : formula ? archive.at(-1).before : null;
-  return `<section class="cp-panel"><p class="cp-tag">Season accuracy · Advance predictions only</p><h3>Ranking comparison</h3>
-    ${totalsPanel(ranking.aggregate(entries), formula, view.poll.sportKey)}
+  return `<section class="cp-panel"><p class="cp-tag">Season accuracy · ${formula ? "Shared " : ""}advance predictions only</p><h3>Ranking comparison</h3>
+    ${totalsPanel(formula ? ranking.compare(entries).totals : ranking.aggregate(entries), formula, view.poll.sportKey)}
     <p>The poll and Elo start in round ${archive[0].round}. ${formula ? `Your system joins in round ${archive.find(e => e.formula).round}.` :
       "Your system joins once it has predicted a future round."} The retrospective trial stays separate.</p>
     ${predictionRules(view.poll.sportKey)}
@@ -476,15 +558,16 @@ function history(view) {
   ${rankingTable(view, edition, active, before)}
   ${selected ? `<section class="cp-panel"><p class="cp-tag">Round ${selected.round} · Pregame poll ${selected.before.pollNumber}</p>
     <h3>Forecasts and finals</h3>${upsetResult(view, selected)}
-    ${totalsPanel(selected.score.totals, selected.formula, view.poll.sportKey)}
+    ${totalsPanel(selected.formula ? ranking.compare([selected.score]).totals : selected.score.totals, selected.formula, view.poll.sportKey)}
     ${resultsByGame(view, selected.score, selected.formula)}
     ${expectation(view, selected)}
+    ${selected.formula ? `<details><summary>Original formula &amp; pregame inputs</summary>${lockedRankings(view, selected.before, selected.formula)}</details>` : ""}
     <details><summary>Rankings before play</summary>${rankingTable(view, selected.before, selected.formula)}</details>
     </section>` : ""}
   <div class="cp-actions">${historyLink(view)}</div>`;
 }
 
-export function renderGameDay(league, view = {}, { section, completedWeeks, review, readOnly = false, blocked = false, busy = false } = {}) {
+export function renderGameDay(league, view = {}, { section, completedWeeks, review, coachAvailable = false, readOnly = false, blocked = false, busy = false } = {}) {
   const day = league.gameDay;
   if (!day || !league.poll) return "";
   const { stage, snapshot } = day;
@@ -492,43 +575,49 @@ export function renderGameDay(league, view = {}, { section, completedWeeks, revi
     view.starterIds = day.starterIds.slice();
     view.upsetId = day.upsetId;
     view.formula = { ...(day.formula || ranking.defaults(snapshot.sportKey)) };
-    view.lineupOpen = day.starterIds.length <= 9;
+    view.labOpen = !!day.formula;
+    view.pair = null;
+    view.lineupOpen = false;
     view.dirty = false;
   }
-  Object.assign(view, { day, stage, preview: league.simulation, review, poll: league.poll, roster: league.roster, slots: league.lineupConfig?.slots, readOnly, blocked: blocked || busy });
+  Object.assign(view, { day, stage, preview: league.simulation, review, poll: league.poll, roster: league.roster,
+    slots: league.lineupConfig?.slots, readOnly, blocked: blocked || busy, coachAvailable });
+  if (section === "custom" && stage === "lab") view.labOpen = true;
   if (section) {
     view.tab = section === "comparison" ? "history" : section === "elo" ? "elo" :
       section === "custom" && stage !== "lab" ? "custom" : "work";
   }
   const status = renderWeekStatus(6, { completedWeeks, confirmed: stage === "complete",
     draft: !["prepare", "first"].includes(stage) || !!day.upsetId,
-    detail: "Your ranking system and ballot are final. Revisit Game Day to compare the saved predictions and results.",
-    nextStep: { first: "Your upset pick is saved. Check your starters before simulating.",
-      lab: "The first round is final. Test your system before locking it in.",
-      second: "Your formula is locked. Review the next round before you simulate.",
-      results: "Both rounds are final. Review the forecast results.",
-      ballot: "Results reviewed. Submit your new Coaches Poll ballot to finish Week 6." }[stage] });
-  const page = { prepare: renderMatchupStart, first: gameDay, lab, second: gameDay, results, ballot: results, complete: results }[stage];
+    detail: "Your formula and advance picks are locked. Revisit My Rankings as the season continues. " +
+      (coachAvailable ? "Week 7 coaching is available on Game Day." : "Check Team Home for the next assignment."),
+    nextStep: { first: "Your saved upset pick can change until you simulate.",
+      lab: day.formula ? "Draft saved. You can change the formula until you lock it." : "Your first round is final.",
+      second: "Predictions saved. You can still adjust your lineup.",
+      results: "Both rounds are saved. Refresh to load your current progress.",
+      ballot: "Both rounds are saved. Refresh to load your current progress." }[stage] });
   function content() {
     if (view.tab === "history") return history(view);
     if (view.tab === "elo") return rankingTable(view, snapshot, null);
     if (view.tab === "custom" && day.formula && ["second", "results", "ballot", "complete"].includes(stage)) {
-      const rows = ranking.rank(snapshot, day.formula);
-      const baseline = ranking.rank(snapshot, ranking.defaults(snapshot.sportKey));
-      return `<section class="cp-panel gd-board">${formulaSummary(day.formula, snapshot.sportKey)}
-        ${rankBoard(view, { rows, baseline })}</section>`;
+      return `<section class="cp-panel"><h3>My rankings</h3>${lockedRankings(view, snapshot, day.formula)}
+        <div class="cp-actions">${historyLink(view)}</div></section>`;
     }
-    return page(view);
+    if (stage === "lab") return view.labOpen ? lab(view) : firstResults(view);
+    if (stage === "prepare") return renderMatchupStart(view);
+    if (stage === "first" || stage === "second") return gameDay(view);
+    return results(view);
   }
   return `<main class="management-main coaches-poll game-day">
     ${status}
-    <header class="cp-header"><div class="cp-mast">${aspnMark()}<h2>Game Day</h2>
+    <header class="cp-header"><div class="cp-mast">${aspnMark()}<h2>Can You Beat the Experts?</h2>
       <span>${readOnly ? "Read-only preview · " : ""}Week 6 · How Much Is an Upset Worth?</span></div>
-      <div class="gd-menu">${progress(view)}${historyLink(view)}</div>
+      ${view.tab && view.tab !== "work" ? `<div class="gd-menu">${historyLink(view)}</div>` : progress(view)}
     </header>
     ${content()}
   </main>`;
 }
+
 function action(view, step) {
   const data = { stage: view.stage, step };
   if (view.stage === "lab") data.formula = { ...view.formula, name: view.formula.name.trim() };
@@ -541,25 +630,45 @@ function action(view, step) {
 // only rows whose order changed. No polling, timeouts or document listeners.
 function redrawLab(area, view) {
   const board = area.querySelector("[data-day-board]");
-  const positions = new Map();
-  if (globalThis.matchMedia?.("(prefers-reduced-motion: no-preference)").matches) {
-    for (const el of board.querySelectorAll("[data-day-rank]")) positions.set(el.dataset.dayRank, el.offsetTop);
-  }
-  const model = labModel(view);
+  const motion = globalThis.matchMedia?.("(prefers-reduced-motion: no-preference)").matches;
+  const positions = new Map(), calls = new Map(), logos = new Map();
+  // Reuse the approved rendered SVGs. A roster can include the same mascot
+  // twice, so the cache key includes both colors.
+  const badgeKey = el => [el.dataset.logoId, el.dataset.logoPrimary, el.dataset.logoSecondary].join("|");
+  for (const el of area.querySelectorAll("[data-logo-id]")) if (el.innerHTML) logos.set(badgeKey(el), el.innerHTML);
+  for (const el of area.querySelectorAll("[data-day-call]")) calls.set(el.dataset.dayCall, el.dataset.winner);
+  if (motion) for (const el of board.querySelectorAll("[data-day-rank]")) positions.set(el.dataset.dayRank, el.getBoundingClientRect().top);
+  const model = labModel(view), live = area.querySelector("[data-day-live]");
   view.details = [...board.querySelectorAll("[data-day-rank][open]")].map(el => el.dataset.dayRank);
-  area.querySelector("[data-day-live]").innerHTML = liveSummary(view, model);
+  live.innerHTML = liveSummary(view, model);
+  live.classList?.toggle("sr-only", !!model);
   board.innerHTML = rankBoard(view, model);
-  if (positions.size) for (const el of board.querySelectorAll("[data-day-rank]")) {
-    const dy = positions.get(el.dataset.dayRank) - el.offsetTop;
-    if (dy) el.animate?.([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 200, easing: "ease-out" });
-  }
+  area.querySelector("[data-day-preview]").innerHTML = previewCalls(view, model?.upcoming || view.day.predictions);
+  area.querySelector("[data-day-experiment]").innerHTML = experiment(view, model);
   area.querySelector("[data-day-replay]").innerHTML = replay(view, model);
+  for (const el of area.querySelectorAll("[data-logo-id]")) {
+    if (el.innerHTML) continue;
+    const cached = logos.get(badgeKey(el));
+    if (cached) el.innerHTML = cached;
+    else renderLogo(el.dataset.logoId, { primaryColor: el.dataset.logoPrimary, secondaryColor: el.dataset.logoSecondary })
+      .then(svg => { if (el.isConnected) el.innerHTML = svg; }).catch(() => {});
+  }
+  if (positions.size) for (const el of board.querySelectorAll("[data-day-rank]")) {
+    const dy = positions.get(el.dataset.dayRank) - el.getBoundingClientRect().top;
+    if (dy) el.animate?.([{ transform: `translateY(${dy}px)`, backgroundColor: "#326080" }, { transform: "none" }],
+      { duration: 240, easing: "ease-out" });
+  }
+  if (motion) for (const el of area.querySelectorAll("[data-day-call]")) {
+    if (calls.get(el.dataset.dayCall) !== el.dataset.winner) el.animate?.(
+      [{ backgroundColor: "#37664e" }, { backgroundColor: "#193958" }], { duration: 600, easing: "ease-out" });
+  }
+  for (const k of factors) area.querySelector(`[data-day-value="${k}"]`).textContent = share(view, k);
   const status = canSave(view);
   area.querySelector("[data-day-notice]").textContent = status.notice;
   for (const key of ["draft", "lock"]) area.querySelector(`[data-day-save="${key}"]`).disabled = !status[key];
 }
 
-export function bindGameDay(root, view, render, { save, ballot, selectTab } = {}) {
+export function bindGameDay(root, view, render, { save, openPoll, selectTab } = {}) {
   const area = root.querySelector(".game-day");
   if (!area) return;
   const on = (selector, event, fn) => area.querySelectorAll(selector).forEach(el => el.addEventListener(event, () => fn(el)));
@@ -578,7 +687,14 @@ export function bindGameDay(root, view, render, { save, ballot, selectTab } = {}
     lineup.scrollIntoView?.({ block: "start" });
   });
   on("[data-day-round]", "change", el => { view.round = Number(el.value); render(); });
-  on("[data-day-ballot]", "click", () => ballot());
+  on("[data-day-build]", "click", () => {
+    if (view.blocked) return;
+    view.labOpen = true;
+    render();
+    root.querySelector(".gd-lab")?.focus?.({ preventScroll: true });
+    root.querySelector(".game-day")?.scrollIntoView?.({ block: "start" });
+  });
+  if (openPoll) on("[data-day-poll]", "click", openPoll);
   if (view.readOnly || view.blocked) return;
   on("[data-day-pick]", "click", el => {
     view.upsetId = el.dataset.dayPick;
@@ -592,11 +708,20 @@ export function bindGameDay(root, view, render, { save, ballot, selectTab } = {}
     view.lineupOpen = true;
     render();
   });
+  on("[data-day-team]", "change", el => {
+    const index = Number(el.dataset.dayTeam), other = 1 - index;
+    if (el.value === view.pair[other]) {
+      view.pair[other] = view.pair[index];
+      area.querySelector('[data-day-team="' + other + '"]').value = view.pair[other];
+    }
+    view.pair[index] = el.value;
+    redrawLab(area, view);
+  });
   on("[data-day-weight]", "input", el => {
     const key = el.dataset.dayWeight;
     view.formula[key] = Number(el.value);
     view.dirty = true;
-    area.querySelector(`[data-day-value="${key}"]`).textContent = key === "cap" ? units(view.day.snapshot.sportKey, Number(el.value)) : el.value;
+    if (key === "cap") area.querySelector('[data-day-value="cap"]').textContent = units(view.day.snapshot.sportKey, Number(el.value));
     redrawLab(area, view);
   });
   on("[data-day-name]", "input", el => {

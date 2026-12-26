@@ -64,8 +64,8 @@ var WeekResetCore = (function () {
       clear: function (league) { delete league.poll; }
     },
     week6: {
-      label: 'Week 6 · How Much Is an Upset Worth?',
-      description: 'Clear Game Day lineups, simulations, upset pick, formula, predictions, results, review and updated polls. Restore the prior Week 5 checkpoint.',
+      label: 'Week 6 · Can You Beat the Experts?',
+      description: 'Clear Game Day lineups, simulations, upset pick, formula, predictions, results, later poll editions and any historical Week 6 ballot or draft. Restore the prior Week 5 checkpoint.',
       hasProgress: function (league) { return !!league.gameDay; },
       clear: function (league) {
         if (!league.gameDay) return;

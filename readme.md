@@ -25,26 +25,33 @@ access checks. The existing nine-sport fixtures cover reopening and relocking.
 **Week 8 — Board Meeting 2** opens after the coached final, saved Coaching
 Review and Week 8 unlock. Students show what changed since the opening five,
 investigate one poll or prediction story and revisit both calls they chose to
-defend and reconsider. The report separates what they knew at the time from
-the result. See [the follow-up report](docs/week8-architecture.md).
+defend and reconsider. They can compare their Week 5 vote with their locked
+rankings, the poll and Elo even if all four agree. The report separates what
+they knew at the time from the result. See [the follow-up report](docs/week8-architecture.md).
 
-**Week 7 — Do You Play It Safe?** opens after the second confirmed ballot
+**Week 7 — Do You Play It Safe?** opens after the second managed round
 and the Week 7 unlock. Students scout the next scheduled opponent, set a
 lineup and make three coaching calls during an overhead ASPN broadcast.
 They can compare conditional win estimates with recorded outcomes, replay
 each call and save a Coaching Review for Week 8. See the
 [coached game architecture](docs/week7-architecture.md).
 
-**Week 6 — How Much Is an Upset Worth?** opens Game Day after the first
-published ballot and the Week 6 unlock. Students call an upset, manage two
-league rounds, test and lock a ranking system, compare advance forecasts
-and vote again. The ranking archive retains historical Elo and picks.
-See the [Game Day architecture](docs/week6-architecture.md).
+**Week 6 — Can You Beat the Experts?** opens Game Day after the first
+published ballot and the Week 6 unlock. Students pick an upset, play round 11
+and build their rankings. The Ranking Lab previews how changing the weights
+affects team order, upcoming picks and hypothetical matchups. Students lock
+a named formula and test its advance predictions against the Coaches Poll
+and Elo. Saving round 12 completes Week 6 automatically. The poll carries
+forward the student's vote. No second ballot or review acknowledgment is
+required. My Rankings retains the formula, inputs and prediction history.
+See the [Game Day architecture](docs/week6-architecture.md) and
+[nine-sport calibration results](docs/week6-calibration.md).
 
 **Week 5 — Who’s Number One?** opens after Board Meeting 1 confirmation and
 the Week 5 unlock. Students compare teams through seven games, rank their
 entire league and choose supporting evidence. The optional night off updates
-the ASPN Coaches Poll while the student's team sits out. See the
+the ASPN Coaches Poll while the student's team sits out. Overall and recent
+records use a colon before the calculation, as in `5–2: 5 ÷ 7 = 71.4%`. See the
 [poll, schedule and storage architecture](docs/week5-architecture.md).
 
 **Week 4 — Board Meeting 1** opens after recruiting, lineup confirmation,
@@ -64,8 +71,11 @@ Revisions preserve the previous confirmation. Neither meeting advances play.
 include five permanent opening-season games, a results summary, ASPN sports
 news, game logs, variability comparisons and ongoing playing-time decisions.
 Week 3 starts locked and requires full recruiting and a confirmed Week 2 lineup.
-Permanent recruiting history, position-aware rates and lineup tools are retained. Team creation, team home
-and basic roster access remain available regardless of weekly locks. The
+Playing Time shows up to six measures suited to the position and each player's
+recorded opportunities. **More statistics** lists additional valid comparisons.
+Two-observation samples are flagged. Earlier saved evidence stays intact.
+Team creation, team home and basic roster access remain available regardless
+of weekly locks. The
 [instructor dashboard](https://robertvandermolen.github.io/game/admin/) retains
 Google-only authorization, anonymous account management and read-only progress
 inspection. Private instructor documentation is maintained under ignored
@@ -74,7 +84,12 @@ inspection. Private instructor documentation is maintained under ignored
 Existing leagues keep their teams, rosters, statistics, portraits, budgets,
 recruiting decisions and access codes. Generator versions preserve historical
 data. Fresh leagues use [generator 4](docs/league-configuration.md). They add one
-any-position signing beyond the required roles. Students can sign in any order. Roster, profile and
+any-position signing beyond the required roles. Students can sign in any order.
+The banner shows remaining funds and spots until the roster is full.
+Recruiting History shows original funds, spending, unspent funds and individual
+costs while available. Student recruiting and history close when recruiting
+is complete and Week 2 is unlocked. The original records remain available for
+instructor inspection and relevant Board Report evidence. Roster, profile and
 assignment comparisons use role-specific raw totals and eligibility. The
 shared glossary explains statistics on hover, focus or tap. Reports preserve
 the actual samples, including the separate components of OPS.
@@ -125,6 +140,9 @@ constraints.
 | --- | --- |
 | `site/index.html`, `site/assets/app.js` | Login, onboarding, team home and recruiting screens |
 | `site/assets/season.js`, `season.css` | Current-season dashboard, news, box scores, performance comparisons and playing-time assignment |
+| `site/assets/performance-options.js` | Shared selection rules for role-specific measures and observed samples |
+| `site/assets/game-day.js`, `game-day.css`, `rankings.js` | Managed rounds, Ranking Lab, shared forecast calculations and ranking history |
+| `backend/apps_script/Poll.gs`, `GameDay.gs` | Poll publication, managed simulations, locked formulas, forecasts and legacy ballot handling |
 | `backend/apps_script/Board*.gs` | Meeting evidence, story ordering, validation and versioned archives |
 | `site/assets/meeting.js`, `meeting-data.js` | Report choices, shared selection rules and private preparation |
 | `site/assets/board-*.js`, `board-*.css` | Shared page layout, PDF, duplex printing, editable PowerPoint downloads and original-format reports |

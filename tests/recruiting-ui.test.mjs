@@ -103,6 +103,16 @@ for (const sport of sports) test(sport + " filters by real openings, confirms th
     env.navigate("#/recruiting-history");
     assert.equal(find(".history-table").querySelector("tbody").querySelectorAll("tr").length, first.candidates.length);
     assert.match(find(".history-table").textContent, /Signed · Additional spot/);
+    const finances = () => find(".history-finances").querySelectorAll("dd").map(n => n.textContent);
+    const amounts = () => [first.startingBudget, first.startingBudget - record.league.budget, record.league.budget].map(n => money(n));
+    assert.deepEqual(finances(), amounts());
+    while (!record.league.complete) fixture.sign(record.league.candidates.find(p => p.recruitable).id);
+    env.navigate("#/home");
+    assert.doesNotMatch(env.root.textContent, /recruiting (budget|funds)|budget left/i);
+    assert.equal(find(".banner-numbers").querySelectorAll("dt").length, 2);
+    env.navigate("#/recruiting-history");
+    assert.deepEqual(finances(), amounts());
+    assert.match(find(".history-finances").textContent, /Original recruiting budget.*Total recruiting expenditures.*Unspent recruiting funds/s);
     assert.equal(find(".rate-calculation"), null);
   } finally { env.controller.dispose(); }
 });

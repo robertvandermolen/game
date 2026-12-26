@@ -1,8 +1,8 @@
-import { openingCard, byeCard } from "./simulation.js?v=20261225-depth";
-import { evidenceTerm, metricNumber, statTerm } from "./stat-help.js?v=20261225-analytics";
+import { openingCard, byeCard } from "./simulation.js?v=20261225-experts";
+import { evidenceTerm, metricNumber, statTerm } from "./stat-help.js?v=20261225-experts";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261225-depth";
+import { aspnMark } from "./broadcast.js?v=20261225-experts";
 
 // Archive, evidence and statistics are all server-derived. Only navigation
 // and edits to an unpublished ballot live in this view.
@@ -173,9 +173,11 @@ function scheduleRow(p, id, g) {
 }
 function scheduleCard(p, id) {
   const games = finals(p, id);
+  const partial = p.schedule.at(-1)?.round === 11;
   return `<section><h4>${name(p, id)}</h4><p>${term(p, "Recent results", "recent")}</p>
     <ul>${games.slice(-3).reverse().map(g => scheduleRow(p, id, g)).join("")}</ul>
-    <details><summary>Full schedule · ${schedule(p, id).length} ${contests(p)}</summary>
+    <details><summary>${partial ? "Published" : "Full"} schedule · ${schedule(p, id).length} ${contests(p)}</summary>
+    ${partial ? "<p>Round 12 opponents are announced after round 11.</p>" : ""}
     <p>Opponent records are current through round ${p.throughRound}.</p>
     <ul>${schedule(p, id).map(g => scheduleRow(p, id, g)).join("")}</ul></details>
   </section>`;
@@ -238,9 +240,15 @@ function evidenceLabel(p, e) {
   const key = evidenceKey(e);
   return e.label + (key === "recent" ? " " + contests(p) : "");
 }
+function evidenceDetail(e) {
+  // Older ballots retain their exact recorded string. A score and its
+  // game date, or the factors inside a calculation, keep their separators.
+  if (!["record", "recent"].includes(evidenceKey(e))) return e.detail;
+  return e.detail.replace(/^(\d+–\d+(?:–\d+)?) · (?=[(\d].* ÷ )/, "$1: ");
+}
 function evidenceOption(p, e) {
-  // Keep the select short. The full recorded calculation wraps below it.
-  const summary = e.detail.replace(/^(.*? · )?[^·]+ = (\d+\.\d+%)$/, "$1$2");
+  const summary = ["sos", "qow"].includes(evidenceKey(e)) ?
+    e.detail.replace(/^.* = (\d+\.\d+%)$/, "$1") : evidenceDetail(e);
   return `${esc(evidenceLabel(p, e))} · ${esc(summary)}`;
 }
 export function renderPollEvidence(p, choice, edition) {
@@ -252,9 +260,9 @@ export function renderPollEvidence(p, choice, edition) {
   // A carried ballot retains the original server snapshot, even if an
   // opponent's record changed on the night off or in a later round.
   const vote = choice.confirmed && p.editions.findLast(item => item.round <= (edition?.round ?? p.throughRound) &&
-    ["opening", "forecast"].includes(item.checkpoint));
+    !item.carriedFrom && ["opening", "forecast"].includes(item.checkpoint));
   const asOf = vote && vote.round < p.throughRound ? ` · Through round ${esc(vote.round)}` : "";
-  const order = !soccer(p) ? "W–L" : /^\d+–\d+ · /.test(e.detail) ? "W–L (0 draws)" : "W–L–D";
+  const order = !soccer(p) ? "W–L" : /^\d+–\d+: /.test(evidenceDetail(e)) ? "W–L (0 draws)" : "W–L–D";
   const context = isRecord ? " · " + term(p, order, "record") : pooled ? "" : " · " + term(p, "Final score in " + scoreUnit(p), "headToHead");
   const math = isRecord || pooled ? formula(p, key, e.teamId) : `<p>The first score belongs to ${name(p, e.teamId)}.</p>`;
   // The projection contains opponent rows only for the current round.
@@ -263,7 +271,7 @@ export function renderPollEvidence(p, choice, edition) {
       <ul>${opponentRows(p, key, standing(p, e.teamId)[key])}</ul></details>` : "";
   const title = isRecord || pooled ? term(p, evidenceLabel(p, e), key) : esc(evidenceLabel(p, e));
   return `<section class="cp-evidence"><b>${title}${context}${asOf}</b>
-    <p><strong>${esc(e.detail)}</strong></p>${math}${breakdown}</section>`;
+    <p><strong>${esc(evidenceDetail(e))}</strong></p>${math}${breakdown}</section>`;
 }
 function firstPick(p, id) {
   const s = standing(p, id);
@@ -277,9 +285,6 @@ function ballotCard(p, choice, edition) {
 }
 function ballot(p, view) {
   const { order, review, readOnly, blocked } = view;
-  if (view.waitForReview) return `<section class="cp-panel"><h3>Review the forecasts first</h3>
-    <p>Your next ballot opens after the Game Day results review.</p>
-    <button type="button" class="cp-primary" data-route="game-day">Review results →</button></section>`;
   const leader = order[0];
   const options = p.evidence.filter(item => item.teamId === leader);
   const evidence = options.find(item => item.id === view.evidenceId);
@@ -292,7 +297,7 @@ function ballot(p, view) {
   }
   if (review && valid) return `<section class="cp-panel" tabindex="-1" data-ballot-review>
     <p class="cp-tag">Final check</p><h3>Review my ballot</h3>
-    <p>Submitting locks this ballot, finishes Week ${view.week} and reveals the ASPN Coaches Poll.</p>
+    <p>Submitting locks this ballot, finishes Week 5 and reveals the ASPN Coaches Poll.</p>
     ${ballotCard(p, { order, evidence })}
     <div class="cp-actions"><button type="button" data-poll-edit${disabled(blocked)}>Edit ballot</button>
       <button type="button" class="cp-primary" data-save-ballot="confirm"${disabled(blocked)}>Confirm and submit ballot →</button></div>
@@ -355,7 +360,7 @@ function official(p, view) {
     </div>
     <p class="cp-hint">Gold marks a difference from your ballot. Select a team to compare it with your pick at that rank using current results. Change shows movement since the previous poll.</p>
     <details><summary>How ties work</summary><p>Tied points go to the team with more first-place votes, then more second-place votes, and so on. A fixed team ID breaks an exact tie.</p></details>
-    <details><summary>My ballot and evidence for Poll ${edition.number}</summary>${ballotCard(p, choice, edition)}</details>
+    <details><summary>My ballot and evidence for Poll ${edition.number}${edition.carriedFrom ? " · Carried from Poll " + esc(edition.carriedFrom) : ""}</summary>${ballotCard(p, choice, edition)}</details>
   </section>${nightOff(p, view, edition)}`;
 }
 function nightOff(p, view, edition) {
@@ -401,9 +406,7 @@ export function renderPoll(league, view = {}, { completedWeeks, review, readOnly
   view.blocked = blocked || busy;
   if (!p) return openingCard(league, "opening", { review, readOnly, blocked: view.blocked });
   view.ids = alphabetical(p).map(t => t.id);
-  view.week = ["forecast", "coach"].includes(p.checkpoint) ? 6 : 5;
-  view.waitForReview = league.gameDay?.stage === "results";
-  view.canEdit = !view.waitForReview && !readOnly && !blocked && !p.ballot?.confirmed;
+  view.canEdit = p.checkpoint === "opening" && !readOnly && !view.blocked && !p.ballot?.confirmed;
   if (!view.order || p.ballot?.confirmed) {
     view.order = [...(p.ballot?.order || [])];
     view.evidenceId = p.ballot?.evidence?.id ?? null;
@@ -411,14 +414,9 @@ export function renderPoll(league, view = {}, { completedWeeks, review, readOnly
   view.pair ??= ["student", view.ids.find(id => id !== "student")];
   view.tab ??= p.ballot?.confirmed ? "official" : p.ballot ? "ballot" : "standings";
   const published = p.editions.length > 0;
-  const voting = !view.waitForReview && !p.ballot?.confirmed;
+  const voting = p.checkpoint === "opening" && !p.ballot?.confirmed;
   const recap = p.checkpoint === "opening" && view.tab === "standings" && !published;
-  const status = view.week === 6 ? renderWeekStatus(6, {
-    completedWeeks, confirmed: league.gameDay?.stage === "complete", draft: true,
-    detail: "Your new ballot and ranking system are final. You can revisit your forecasts on Game Day.",
-    nextStep: view.waitForReview ? "Review the prediction results on Game Day before voting." :
-      "Submit a new ballot with evidence for No. 1. Your computer rankings stay separate."
-  }) : renderWeekStatus(5, {
+  const status = renderWeekStatus(5, {
     completedWeeks, confirmed: published && p.ballot?.confirmed, draft: p.ballot?.confirmed === false,
     detail: p.checkpoint === "opening" ? "Your ballot is final. Day 2, the night off, is optional." :
       "Your ballot is final. No further action is required.",
@@ -433,14 +431,14 @@ export function renderPoll(league, view = {}, { completedWeeks, review, readOnly
     ${status}
     <header class="cp-header">
       <div class="cp-mast">${aspnMark()}<h2>Coaches Poll</h2>
-        <span>${readOnly ? "Read-only preview · " : ""}${view.week === 6 ? "Week 6 · How Much Is an Upset Worth?" : "Week 5 · Who’s Number One?"}</span>
+        <span>${readOnly ? "Read-only preview · " : ""}Week 5 · Who’s Number One?</span>
       </div>
       ${recap ? openingResults(p) : ""}
       <div class="cp-line"><div><b>If everybody played tomorrow, who would you pick to win?</b>
         <p>${voting ? `Rank all ${p.teams.length} teams including yours, choose one fact for No. 1 and submit. There’s no single right ballot.` :
           "League standings reflect results. The poll reflects how all five coaches voted."}</p></div>
         ${voting && view.tab !== "ballot" ? tabButton("ballot", view.order.length ? "Continue ballot →" : "Build my ballot →", true) : ""}
-        ${league.gameDay ? '<button type="button" data-route="game-day">' + (view.waitForReview ? 'Review Game Day results' : 'Game Day') + ' →</button>' : ""}
+        ${league.gameDay ? '<button type="button" data-route="game-day">Game Day →</button>' : ""}
         ${!voting && ["opening", "nightOff"].includes(p.checkpoint) && view.tab === "official" && (!view.edition || view.edition === p.editions.at(-1)?.number) ? '<button type="button" data-jump-night>Day 2 · The night off ↓</button>' : ""}
       </div>
     </header>

@@ -139,6 +139,13 @@ shortlisted and other available recruits. Availability does not mean a student
 considered that player. Preserve original statistics, reports, costs and any
 recorded interview history; mark earlier unrecorded activity unavailable.
 
+Use actual recruiting completion to control the team banner. Keep remaining
+funds and open spots visible while recruiting, even if later weeks are open.
+Once the roster is full, remove the budget and unrelated spending reminders.
+Show the original budget, total spent and unspent funds in Recruiting History
+whenever that tool is available. Preserve individual signing costs, financial
+calculations, Board Report evidence and instructor access.
+
 Each Week 2 lineup requires exactly three student decisions, each with a unique
 eligible starter, an eligible alternative and a supporting rate. Snapshot both
 players' raw statistics, denominators and rates on the server. Automatically
@@ -189,8 +196,9 @@ its authoritative completion fact in `LeagueCore.completion`. Week 1 completes w
 completes with saved lineup confirmation; Week 3 completes with a saved, confirmed
 playing-time decision. Week 4 completes when Board Meeting 1 has a saved
 confirmation. Week 5 completes with the first confirmed ballot and its evidence.
-Week 6 completes on publication of the updated ballot after the second managed
-round and results review. Week 7 completes on a saved Coaching Review after
+Week 6 completes automatically when both managed rounds, the upset pick,
+named locked formula, advance forecasts and results are saved.
+Week 7 completes on a saved Coaching Review after
 the coached final is posted. Week 8 completes when Board Meeting 2 has a saved
 confirmation. Later weeks require every earlier
 completion, even if the instructor opens several weeks ahead. Unimplemented
@@ -250,6 +258,15 @@ eligible reserve. Show observations and opportunities, shared-scale dot plots,
 stack repeated observations, and target frequencies for either preference
 direction. Historical frequency is not a guaranteed future probability.
 
+For new Playing Time choices use the shared performance-options.js rules
+on the server and in the interface. Require at least two valid observations
+per player. Omit duplicate measures, identical flat series and comparisons
+without meaningful opportunities. Keep a real zero when the other player
+produced a different result. Show up to six relevant statistics first,
+favoring three or more observations each. Flag two-observation samples and
+put remaining eligible measures under **More statistics**. Retain saved
+choices and original evidence even when they no longer pass a new filter.
+
 The first confirmed Week 3 coaching decision permanently completes the
 assignment until an explicit reset. Retain the original player histories,
 roles and comparison. Keep Playing Time editable whenever the student has
@@ -281,9 +298,11 @@ private fields. Week 1 restores recruiting choices and its original budget;
 Week 2 clears lineup decisions and dependent season records; Week 3 clears its
 season games, news and coaching decisions. Week 4 clears the draft and confirmed
 report, including its archive. Week 5 clears the extension segments, ballots and
-poll history. Week 6 removes the managed rounds, ranking work and updated
-ballot and restores the original Week 5 checkpoint. Week 7 clears the coached
-game, dependent results and review and restores the Week 6 checkpoint.
+poll history. Week 6 removes the managed rounds, schedule draw, ranking work,
+forecasts, dependent poll editions and any legacy Week 6 ballot or draft.
+Restore the exact Week 5 checkpoint, including whether the bye was played.
+Week 7 clears the coached game, dependent results and review and restores
+the Week 6 checkpoint.
 Week 8 clears only Board Meeting 2 and any later dependent work.
 A subsequent eligible student visit uses the retained seed and lineup, so an
 unchanged setup reproduces the same opening results. Only an explicit reset
@@ -366,17 +385,48 @@ calculations, head-to-head comparisons and media. Never force movement.
 Keep poll access independent of earlier relocks while withholding detailed
 game logs and media when currentSeason is locked.
 
+Use a colon between a record and its calculation in overall and recent
+evidence, including soccer draws. Accept the original separator on older
+records. Preserve saved evidence, arithmetic and unrelated separators.
+
 Keep additional season and poll history in bounded versioned segments under
 the shared transaction journal. Preserve legacy rows, private columns and
 complete backup and reset behavior. See docs/week5-architecture.md.
 
-## Week 6 — How Much Is an Upset Worth?
+## Week 6 — Can You Beat the Experts?
 
-Require the Week 6 unlock and five earlier completions. Preserve the upset
-pick, managed lineups, rounds 11 and 12, locked ranking formula, forecasts
-and results review. The updated ballot requires its own evidence. Later poll
-editions must preserve both earlier ballot confirmations. Keep advance picks
-separate from retrospective comparisons. See docs/week6-architecture.md.
+Keep “How Much Is an Upset Worth?” as the course topic. Require the Week 6
+unlock and five earlier completions. Play a pending night off only on the
+student's explicit action. Reuse a completed bye and show its recorded recap.
+Keep the assignment to three stages across all nine sports.
+
+1. **Pick an Upset** requires one team ranked lower by the Coaches Poll or
+   Elo. Save the actual starters, applicable Playing Time plan, advance picks
+   and round 11 finals. Show the outcome and ranking changes.
+2. **Build Your Rankings** lets the student preview relative factor weights,
+   a sport-specific margin cap, current rankings and upcoming picks. Keep
+   hypothetical matchups and retrospective tests separate from official
+   accuracy. Lock a valid named formula and its round 12 forecasts before play.
+3. **Put Your System to the Test** saves the second managed lineup, round 12
+   finals and forecast comparison. Complete Week 6 on that successful save.
+   Never require another ballot, evidence choice, review acknowledgment,
+   reflection or accuracy threshold. Recognize equivalent legacy progress.
+
+Carry the actual Week 5 vote forward while simulated coaches vote again.
+Identify automatic carryovers and preserve authentic historical second
+ballots. Keep unsubmitted legacy drafts private and out of the tally.
+Preserve the locked formula, inputs and forecast history for later games.
+Score only decisive games with unique picks. Compare systems head to head
+only on common decisions. A disagreement alone does not establish an upset.
+
+Version form, participation and scheduling changes for new leagues. Use only
+completed evidence to schedule unannounced opponents after round 11. Preserve
+existing schedules, balanced rotations and the round 13 coached fixture.
+Never let a personal prediction or formula affect play. Keep lineup and
+playing-time consequences, genuine uncertainty and mathematical integrity.
+Measure variety across fictional leagues without forcing a result, retrying
+a simulation or exposing private scenarios. See docs/week6-architecture.md
+and docs/week6-calibration.md.
 
 ## Week 7 — Do You Play It Safe?
 
@@ -408,6 +458,11 @@ Freeze the reporting window at the coached final. Preserve recorded poll
 editions, locked forecasts, eligible results and the exact Defend and
 Reconsider calls. Separate pre-call evidence, observed outcomes and the
 student’s current view. Keep both reports independent of season advancement.
+
+Build new Week 8 evidence from the original vote, saved ranking system and
+actual forecasts and results. No second ballot or change of opinion is
+required. Preserve authentic earlier votes and all started and confirmed
+reports with their own frozen evidence.
 
 Assign evidence order only on explicit start, using anonymous counts and
 seeded ties. Save the choices, alternatives and private preparation sources

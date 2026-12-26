@@ -17,7 +17,7 @@ var PollCore = (function () {
     { key: 'opening', round: 9, mode: 'vote' },
     { key: 'nightOff', round: 10, mode: 'automatic' },
     { key: 'upset', round: 11, mode: 'automatic', managed: true },
-    { key: 'forecast', round: 12, mode: 'vote', managed: true },
+    { key: 'forecast', round: 12, mode: 'automatic', managed: true },
     { key: 'coach', afterRound: 12, mode: 'automatic', managed: true, coached: true }
   ];
   function roundOf(rule) { return rule.coached ? season().nextStudentFixture(rule.afterRound).round : rule.round; }
@@ -29,7 +29,12 @@ var PollCore = (function () {
   }
   function complete(saved) {
     var first = saved && saved.editions && saved.editions[0];
-    return !!(first && first.checkpoint === 'opening' && first.ballot && first.ballot.confirmed === true);
+    return !!(first && first.checkpoint === 'opening' && first.ballot && first.ballot.confirmed === true && first.ballot.evidence);
+  }
+  // Only v1 could publish a second student ballot. Comparing vote orders
+  // alone would mistake an unchanged second vote for an automatic carry.
+  function voteNumber(saved, edition) {
+    return saved.schemaVersion === 1 && edition.round >= 12 ? checkpointIndex('forecast') + 1 : 1;
   }
   function forTeam(games, id) {
     return games.filter(function (g) { return g.homeId === id || g.awayId === id; });
@@ -108,10 +113,10 @@ var PollCore = (function () {
       function offer(key, label, detail) {
         evidence.push({ id: id + ':' + key, teamId: id, label: label, detail: detail });
       }
-      offer('record', 'Overall record', recordText(r) + ' · ' + calculation(r));
+      offer('record', 'Overall record', recordText(r) + ': ' + calculation(r));
       if (r.sos.value !== null) offer('sos', 'Strength of schedule', calculation(r.sos));
       if (r.qow.value !== null) offer('qow', 'Quality of wins', calculation(r.qow));
-      offer('recent', 'Last ' + recent.played, recordText(recent) + ' · ' + calculation(recent));
+      offer('recent', 'Last ' + recent.played, recordText(recent) + ': ' + calculation(recent));
       own.slice().reverse().forEach(function (g) {
         var other = table.find(function (t) { return t.teamId === opponent(g, id); });
         var diff = margin(g, id), home = g.homeId === id;
@@ -128,13 +133,19 @@ var PollCore = (function () {
     for (var i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
     return h;
   }
-  function philosophies(seed, ids) {
+  function philosophies(seed, ids, profileVersion) {
     var styles = ['record', 'schedule', 'wins', 'series', 'form'];
     styles.sort(function (a, b) { return hash(seed + '|style|' + a) - hash(seed + '|style|' + b); });
+    // New leagues give different coaches a persistent emphasis on schedule,
+    // strength of defeated opponents and margin. The fourth emphasis varies
+    // by league. The old style order and weights remain reproducible.
+    if (profileVersion === 1) {
+      styles = ['schedule','wins','margin'].concat(styles.filter(function (k) { return k !== 'schedule' && k !== 'wins'; }));
+    }
     return ids.filter(function (id) { return id !== 'student'; }).map(function (id, i) {
       var weights = {};
       styles.forEach(function (style, j) {
-        weights[style] = (i === j ? 7 : 1) + hash(seed + '|' + id + '|' + style) % 3;
+        weights[style] = (i === j ? (profileVersion === 1 ? 10 : 7) : 1) + hash(seed + '|' + id + '|' + style) % 3;
       });
       return { teamId: id, weights: weights };
     });
@@ -153,6 +164,7 @@ var PollCore = (function () {
         var preference = w.record * compare(r.winPct, other.winPct) +
           w.schedule * compare(r.sos.value, other.sos.value) + w.wins * compare(r.qow.value, other.qow.value) +
           w.series * compare(series.wins, series.losses) + w.form * compare(recent, percentage(last));
+        if (w.margin) preference += w.margin * compare((r.for-r.against)/r.played, (other.for-other.against)/other.played);
         if (preference > 0) ahead++;
         if (preference === 0) tied++;
       });
@@ -192,7 +204,7 @@ var PollCore = (function () {
   }
   function publish(league, saved, view) {
     var votes = [{ teamId: 'student', order: saved.ballot.order.slice() }];
-    philosophies(league.season.seed, saved.teamIds).forEach(function (coach) {
+    philosophies(league.season.seed, saved.teamIds, league.season.profileVersion).forEach(function (coach) {
       votes.push({ teamId: coach.teamId, order: coachOrder(coach, view.standings, view.games) });
     });
     var count = saved.editions.length;
@@ -215,8 +227,7 @@ var PollCore = (function () {
     if (step < 0) fail('Choose a scheduled poll checkpoint.');
     if (saved) validate(saved);
     if (step <= current) return copy(saved);
-    if (step !== current + 1 || current >= 0 && CHECKPOINTS[current].mode === 'vote' &&
-        !(saved.ballot && saved.ballot.confirmed)) fail('Submit your ballot before advancing.');
+    if (step !== current + 1 || saved && !(saved.ballot && saved.ballot.confirmed)) fail('Submit your ballot before advancing.');
     if (!league.season || !league.season.decision || !league.season.decision.confirmed) fail('Confirm your playing-time decision first.');
     var rule = CHECKPOINTS[step];
     if (!!rule.managed !== Array.isArray(starterIds)) fail('Use Game Day for managed games.');
@@ -224,9 +235,11 @@ var PollCore = (function () {
     var next = saved ? copy(saved) : { schemaVersion: 1, modelVersion: 1,
       teamIds: ['student'].concat(league.opponents.map(function (t) { return t.id; })), segments: [], editions: [] };
     next.checkpoint = checkpoint;
+    if (checkpoint === 'forecast') next.schemaVersion = 2;
     next.segments.push(season().playSegment(league, next.segments, roundOf(rule), starterIds, coached));
     if (rule.mode === 'vote') next.ballot = null;
     if (rule.mode === 'automatic') publish(league, next, facts(league, next));
+    if (checkpoint === 'upset' && league.season.profileVersion === 1) season().scheduleNext(league, next);
     return validate(next);
   }
   function save(league, saved, order, evidenceId, confirmed) {
@@ -268,17 +281,25 @@ var PollCore = (function () {
       var e = b.evidence;
       if (!e || !b.order.length || e.teamId !== b.order[0] || typeof e.id !== 'string' ||
           typeof e.label !== 'string' || typeof e.detail !== 'string' || Object.keys(e).length !== 4 ||
-          options && !options.some(function (entry) { return same(e, entry); })) fail();
+          options && !options.some(function (entry) {
+            if (same(e, entry)) return true;
+            // An older separator is the only presentation variation allowed.
+            return /:(record|recent)$/.test(e.id) && same(e, Object.assign({}, entry, {
+              detail: entry.detail.replace(': ', ' · ')
+            }));
+          })) fail();
     }
   }
   // Read validation can reconcile an archive using its stored ballots and
   // final scores alone. Never regenerate a historical coach's vote.
   function validate(saved, league) {
-    if (!saved || saved.schemaVersion !== 1 || saved.modelVersion !== 1 ||
+    if (!saved || [1, 2].indexOf(saved.schemaVersion) < 0 || saved.modelVersion !== 1 ||
         !Array.isArray(saved.teamIds) || saved.teamIds.length !== 5 || saved.teamIds[0] !== 'student' ||
         !validOrder(saved.teamIds, saved.teamIds, true) || !Array.isArray(saved.editions)) fail();
     var ids = saved.teamIds, current = checkpointIndex(saved.checkpoint);
     if (current < 0 || !Array.isArray(saved.segments) || saved.segments.length !== current + 1) fail();
+    if (saved.schemaVersion === 2 && current < checkpointIndex('forecast') ||
+        saved.legacyDraft !== undefined && saved.schemaVersion !== 2) fail();
     season().validateSegments(saved.segments, league);
     var history;
     if (league) {
@@ -299,7 +320,11 @@ var PollCore = (function () {
         table = standings(history.teams, games, history.sportKey);
       }
       var edition = saved.editions[count];
-      if (rule.mode === 'vote') {
+      if (rule.key === 'forecast' && saved.legacyDraft !== undefined) {
+        checkBallot(ids, saved.legacyDraft, history && choices(table, games));
+        if (saved.legacyDraft.confirmed) fail();
+      }
+      if (rule.mode === 'vote' || rule.key === 'forecast' && saved.schemaVersion === 1) {
         active = edition ? edition.ballot : saved.ballot;
         if (!edition && i !== current) fail();
         if (active !== null) checkBallot(ids, active, history && choices(table, games));
@@ -320,22 +345,42 @@ var PollCore = (function () {
     if (saved.editions.length !== count || !same(saved.ballot, active)) fail();
     return saved;
   }
+  // A legacy student could stop after both finals, before voting. Normalize
+  // only that unpublished checkpoint, on a copy of the validated archive.
+  // Earlier published votes, the historical draft and all scores stay exact.
+  function standingVote(league, saved) {
+    if (saved.checkpoint !== 'forecast' || saved.schemaVersion !== 1 || saved.editions.length !== checkpointIndex('forecast')) return saved;
+    var next = copy(saved);
+    if (next.ballot) next.legacyDraft = next.ballot;
+    next.schemaVersion = 2;
+    next.ballot = copy(next.editions[0].ballot);
+    publish(league, next, facts(league, next));
+    return validate(next, league);
+  }
   // Each reset or relock restores the corresponding already-published
   // checkpoint and its actual ballot, without recasting a vote.
   function through(saved, key) {
     var count = checkpointIndex(key) + 1;
     if (['opening', 'nightOff', 'forecast'].indexOf(key) < 0 || !saved.editions[count - 1] ||
         saved.editions[count - 1].checkpoint !== key) fail();
-    return Object.assign({}, saved, { checkpoint: key, segments: saved.segments.slice(0, count),
+    var prior = Object.assign({}, saved, { checkpoint: key, segments: saved.segments.slice(0, count),
       editions: saved.editions.slice(0, count), ballot: copy(saved.editions[count - 1].ballot) });
+    if (key !== 'forecast') {
+      prior.schemaVersion = 1;
+      delete prior.legacyDraft;
+    }
+    return prior;
   }
   function project(league, saved, history) {
     if (!saved) return null;
     validate(saved);
     var view = facts(league, saved);
     var editions = saved.editions.map(function (e) {
-      return { number: e.number, checkpoint: e.checkpoint, round: e.round,
+      var entry = { number: e.number, checkpoint: e.checkpoint, round: e.round,
         ballot: copy(e.ballot), rankings: copy(e.rankings) };
+      var source = voteNumber(saved, e);
+      if (source !== e.number) entry.carriedFrom = source;
+      return entry;
     });
     return { schemaVersion: 1, sportKey: view.sportKey, checkpoint: saved.checkpoint,
       completedGames: view.completedGames, throughRound: view.throughRound, teams: view.teams,
@@ -345,6 +390,6 @@ var PollCore = (function () {
       media: history && history.length ? news().gameDayEdition(view, history, saved.editions) : news().pollEdition(view, saved.editions) };
   }
   return { through: through, nextRound: nextRound, advance: advance, save: save, project: project, complete: complete, validate: validate,
-    standings: standings, tally: tally, philosophies: philosophies };
+    standingVote: standingVote, voteNumber: voteNumber, standings: standings, tally: tally, philosophies: philosophies };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = PollCore;

@@ -56,6 +56,12 @@ for (const sport of sports) test(sport + ' · Meeting 2 reads the right forecast
       }
     }
     assert.ok(byId(ranking,'upset').panel.prep[0].tables.includes('edition' + upset.before.pollNumber));
+    assert.equal(byId(ranking,'votes'), undefined);
+    assert.match(evidence.sources.edition4.title, /Our vote carried from edition 1/);
+    assert.doesNotMatch(encoded, /updated ballots|How our ballot changed/);
+    const formulaRows = Rank.rank(locked.before,locked.formula);
+    assert.deepEqual(byId(ranking,'systems').panel.tables[0].rows.map(row => row.slice(1).map(Number)),
+      formulaRows.map(r => [state.poll.editions[0].ballot.order.indexOf(r.teamId) + 1, r.pollRank, r.eloRank, r.rank]));
     assert.match(evidence.sources.picks11.title, /no locked system/);
     for (const g of locked.score.games) {
       const story = byId(ranking,'picks-' + g.id);
@@ -126,8 +132,6 @@ test('soccer · tied ranks, a draw, one eligible game and a single weighted fact
   const formula = {...Rank.defaults(league.sportKey),name:'Test System',winPct:100,margin:0,elo:0,sos:0};
   apply('lab','lock',{formula});
   apply('second','simulate',{starterIds});
-  apply('results','review');
-  apply('ballot','ballot',{order:opening.teamIds,evidenceId:'student:record',confirmed:true});
   Coach.apply(world,state,{stage:'pregame',step:'start',starterIds});
   for (let index=0;index<3;index++) {
     Coach.apply(world,state,{stage:'call',step:'choose',index,optionId:state.coach.game.pending.options[0].id});

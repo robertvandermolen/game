@@ -10,7 +10,11 @@ Continue Week, navigation and direct routes follow the same progression.
 Inspection and View as Student are read-only.
 
 `CoachCore` in `backend/apps_script/Coach.gs` uses the Week 6 checkpoint
-through round 12. `SeasonCore.nextStudentFixture` skips byes and returns the
+through round 12. The second managed final completes Week 6 once the upset
+pick, locked system and advance predictions are saved. There is no additional
+vote, results acknowledgment or accuracy requirement. The pregame forecast
+uses the published round 12 poll and the unchanged locked ranking formula.
+`SeasonCore.nextStudentFixture` skips byes and returns the
 next scheduled matchup, currently in round 13. Scouting uses only prior
 results, including form, points or runs scored and allowed, sport-specific
 team totals, Elo, the published poll and the student's locked ranking system.
@@ -104,7 +108,9 @@ segment stores its fixture ID and format version. Validation compares the
 posted vector with the archived event totals. Coached diamond vectors add
 steals and sacrifice hits without changing the length of older vectors.
 Football scoring includes successful two-point tries. `PollCore` publishes
-an automatic edition with the previous ballot. The separate round history
+an automatic edition with the previous ballot. This is normally the original
+Week 5 vote. Older leagues that submitted a second vote retain that vote.
+The separate round history
 preserves the original forecast, final scores and updated ranking snapshot.
 Standings, logs and news use the same season results.
 

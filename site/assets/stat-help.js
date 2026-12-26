@@ -32,6 +32,7 @@ const COMMON = Object.freeze({
   margin: ["Capped margin of victory", "Subtract the opponent’s score from yours in each game and limit both wins and losses to the chosen cap. Average those differences. Higher indicates a stronger scoring margin."],
   cap: ["Margin cap", "Largest absolute score difference counted per game. A smaller cap reduces the influence of blowouts."],
   elo: ["Elo rating", "Teams start at 1,500. Add 20 times the difference between result and expectation. A win counts as 1 and a draw as ½. Higher ratings imply stronger past results adjusted for opposition."],
+  eloRank: ["Elo rank", "One plus the number of teams with a higher Elo rating. No. 1 is highest. Teams with the same rating share a place."],
   expectation: ["Elo expectation", "1 ÷ (1 + 10 raised to the rating gap divided by 400). The gap is opponent minus team rating. A draw counts half."],
   poll: ["Coaches Poll rank", "The position based on points awarded by all submitted ballots. A smaller rank number is a higher place."],
   pollPoints: ["Coaches Poll points", "Each coach gives five points to the team ranked first, then four, three, two and one. Add the points from every ballot. Higher totals rank first."],
@@ -463,6 +464,7 @@ export function reportTerm(value, sport, context = "", rates = []) {
   if (/^(points|goals|runs|sets) (allowed|lost)$/i.test(label)) return statTerm(label,"against",sport);
   if (/^our vote/i.test(label)) return statTerm(label,"ballotRank",sport);
   if (/^poll( |$)/i.test(label)) return statTerm(label,"poll",sport);
+  if (name === "elorank" || name === "elo" && /pregame ranks/i.test(context)) return statTerm(label,"eloRank",sport);
   if (/^elo win/i.test(label)) return statTerm(label,"eloWin",sport);
   if (/^(model|locked|trial) score$/i.test(label)) return statTerm(label,"weightedScore",sport);
   if (/^(locked|trial) rank$/i.test(label)) return statTerm(label,"custom",sport);

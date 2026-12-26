@@ -207,7 +207,7 @@ test("My Team retains filters, Game Day links to recorded results and Front Offi
   });
 });
 
-test("Week 6 rankings open at the authorized stage, followed by the new ballot, completion and a reopened lineup", () => {
+test("Week 6 rankings open at the authorized stage, followed by automatic completion and a reopened lineup", () => {
   const { org, state, evidence } = fixture("womens-soccer");
   let saved = state;
   const apply = action => { saved = LeagueCore.apply(saved, org, { ...action, recordedAt: at }); };
@@ -244,7 +244,7 @@ test("Week 6 rankings open at the authorized stage, followed by the new ballot, 
   const upsetId = game.picks.poll === game.homeId ? game.awayId : game.homeId;
   day("first", "simulate", { starterIds, upsetId });
   const lab = project(org, saved);
-  resume(lab, 6, "game-day", "[data-day-weight]");
+  resume(lab, 6, "game-day", "[data-day-build]");
   browse(lab, ({ find, press, location }) => {
     for (const key of ["elo", "custom", "comparison"]) {
       press('[data-route="front-office"]');
@@ -258,14 +258,17 @@ test("Week 6 rankings open at the authorized stage, followed by the new ballot, 
     find("[data-logout]").trigger("click");
     assert.equal(location.hash, "");
   });
-  resume(lab, 6, "game-day", "[data-day-weight]");
+  resume(lab, 6, "game-day", "[data-day-build]");
   day("lab", "lock", { formula: { ...ranking.defaults(org.sport), name: "Coastal Index" } });
   resume(project(org, saved), 6, "game-day", '[data-day-save="simulate"]');
   day("second", "simulate", { starterIds });
-  resume(project(org, saved), 6, "game-day", '[data-day-save="review"]');
-  day("results", "review");
-  resume(project(org, saved, [6]), 6, "coaches-poll", "[data-poll-add]");
-  day("ballot", "ballot", { order, evidenceId, confirmed: true });
+  const relocked = project(org, saved, [6]);
+  assert.equal(relocked.progression.completedWeeks.week6, true);
+  browse(relocked, ({ find }) => {
+    assert.ok(find('[data-week-complete="6"]'));
+    assert.equal(find("[data-day-save]"), null);
+    assert.ok(find(".gd-tally"));
+  }, "#/game-day");
   const complete = project(org, saved);
   browse(complete, ({ find }) => {
     assert.equal(find("[data-continue]"), null);

@@ -22,9 +22,6 @@ function coachFixture(sport, options) {
   const formula = { ...Rank.defaults(sport), name: 'Sycamore Index' };
   Day.apply(world, state, { stage: 'lab', step: 'lock', formula });
   Day.apply(world, state, { stage: 'second', step: 'simulate', starterIds });
-  Day.apply(world, state, { stage: 'results', step: 'review' });
-  const order = first.teamIds.slice().reverse();
-  Day.apply(world, state, { stage: 'ballot', step: 'ballot', order, evidenceId: order[0] + ':record', confirmed: true });
   return { org, league, state: League.validate(state, org), world };
 }
 module.exports = { coachFixture, sports };

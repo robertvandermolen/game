@@ -503,16 +503,20 @@ test('recruiting closure preview hides retired routes while instructor inspectio
   const rosterPlayer = { id: 'r-1', name: 'Fixture Starter', position: 'PG', age: 22, number: '1', salary: 50000, stats: { gp: 10 } };
   const candidate = { ...rosterPlayer, id: 'c-1', name: 'RETAINED-PRIVATE-RECRUIT' };
   const record = { stage: 'team-home', sport: 'basketball', organization: { homeCity: 'Fixture City', nickname: 'Foxes' }, weeks: { week2: true },
-    features: { recruiting: true, recruitingHistory: true, startingLineup: true }, league: { complete: true, roster: [rosterPlayer], candidates: [], shortlistIds: [], totalSpots: 1, budget: 100000, payroll: 50000, openings: [], config: { currency: 'USD', rosterColumns: [], statColumns: [] }, lastSeasonRecord: { wins: 10, losses: 20 } } };
+    features: { recruiting: true, recruitingHistory: true, startingLineup: true }, league: { complete: true, roster: [rosterPlayer], candidates: [], shortlistIds: [], totalSpots: 1, startingBudget: 420000, budget: 100000, payroll: 50000, openings: [], config: { currency: 'USD', rosterColumns: [], statColumns: [] }, lastSeasonRecord: { wins: 10, losses: 20 } } };
   const before = structuredClone(record);
   const context = vm.createContext({ featuresForProgress, SPORT_IDS, document: { getElementById: () => root, activeElement: null }, createAssetLoader: () => () => {}, createPortraitObserver: () => () => {}, esc: escapeText, statValue, money, heightLabel, filterAndSortPlayers, localDate, ADMIN_URL, ADMIN_TIME_ZONE: 'America/Indiana/Indianapolis', Date, Intl, URL, setTimeout: () => 1, clearTimeout() {}, record, candidate, calls });
   vm.runInContext(source.slice(0, bootstrap) + '\nsession={authenticated:true,expiresAt:Date.now()+45000,hasPending:false,call:(...args)=>calls.push(args)};detail={account:{gameId:"league-001",teamName:"Fixture City Foxes"},record,progress:{recruitingHistory:[{status:"available",player:candidate}]}};section="account";globalThis.previewFixture=tab=>{preview=true;detailTab=tab;playerId="c-1";render();};globalThis.inspectFixture=()=>{preview=false;detailTab="recruiting";playerId=null;render();};', context);
   for (const tab of ['overview', 'roster', 'recruiting', 'recruiting-history']) {
     context.previewFixture(tab);
+    assert.doesNotMatch(root.innerHTML, /Recruiting funds|Unspent recruiting funds/);
     assert.doesNotMatch(root.innerHTML, /data-detail-tab="recruiting"|data-detail-tab="recruiting-history"|RETAINED-PRIVATE-RECRUIT/);
     assert.match(root.innerHTML, /Instructor preview · Read only/);
   }
   context.inspectFixture();
+  assert.match(root.innerHTML, /Original recruiting budget<\/dt><dd>\$420,000/);
+  assert.match(root.innerHTML, /Total recruiting expenditures<\/dt><dd>\$320,000/);
+  assert.match(root.innerHTML, /Unspent recruiting funds<\/dt><dd>\$100,000/);
   assert.match(root.innerHTML, /RETAINED-PRIVATE-RECRUIT/);
   assert.deepEqual(record, before);
   assert.deepEqual(calls, []);

@@ -1,12 +1,12 @@
 // Keep new output versioned independently of the original meeting renderer.
 // The heavy chart package and portrait kit are only needed for a slide export.
 import { layoutBrief, meetingTitle } from "./board-brief-layout.js?v=20261225-board2";
-import * as paper from "./board-pdf.js?v=20261225-board2";
+import * as paper from "./board-pdf.js?v=20261225-experts";
 
 export const previewReport = (container, report, page=1) => paper.previewReport(container,report,page,layoutBrief);
 export const reportBytes = report => paper.reportBytes(report,layoutBrief);
 export const printReport = (report, isCurrent) => paper.printReport(report,layoutBrief,isCurrent);
-const slides = () => import("./board-brief-slides.js?v=20261225-board2");
+const slides = () => import("./board-brief-slides.js?v=20261225-experts");
 export const slideBytes = async (report, art) => (await slides()).slideBytes(report,art);
 export const slideArtwork = async report => (await slides()).slideArtwork(report);
 

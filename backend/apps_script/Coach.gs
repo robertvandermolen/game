@@ -111,7 +111,7 @@ var CoachCore = (function () {
   function context(world, state, starterIds, includeScouting) {
     var prior = throughWeek6(state);
     if (!prior.poll || prior.poll.checkpoint !== 'forecast' || !day().complete(prior.gameDay, prior.poll)) {
-      fail('Publish the Week 6 Coaches Poll ballot before coaching this game.');
+      fail('Finish both Week 6 rounds with your locked rankings before coaching this game.');
     }
     var view = includeScouting ? season().extendedHistory(world, prior.poll.segments) : season().scoreHistory(world, prior.poll.segments);
     var fixture = season().nextStudentFixture(view.throughRound);

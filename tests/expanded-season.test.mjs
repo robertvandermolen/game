@@ -120,6 +120,11 @@ for (const [i,sport] of sports.entries()) test(sport + " expanded roster, both b
   f.apply({type:"pollAdvance",checkpoint:"opening"});
   const week5 = f.read(), pollHtml = renderPoll(week5);
   assert.match(pollHtml,/cp-new-results/);
+  assert.equal(week5.poll.schedule.at(-1).round,11);
+  const partial = renderPoll(week5,{tab:"compare"});
+  assert.match(partial,/Published schedule/);
+  assert.match(partial,/Round 12 opponents are announced after round 11/);
+  assert.doesNotMatch(partial,/Full schedule/);
   for (const g of week5.poll.games.filter(mine)) {
     assert.ok(pollHtml.includes('data-season-game="'+g.id+'"'));
     const scores = g.homeId==="student"?[g.homeScore,g.awayScore]:[g.awayScore,g.homeScore];
@@ -148,15 +153,31 @@ for (const [i,sport] of sports.entries()) test(sport + " expanded roster, both b
   const {starterIds,predictions:[game]} = first.gameDay;
   day("first","simulate",{starterIds,upsetId:game.picks.poll===game.homeId?game.awayId:game.homeId});
   const lab = f.read();
+  assert.equal(lab.poll.schedule.length,60);
+  assert.match(renderPoll(lab,{tab:"compare"}),/Full schedule/);
+  assert.equal(lab.gameDay.predictions.length,2);
+  assert.deepEqual(lab.gameDay.predictions.map(p=>p.id),lab.poll.schedule.filter(g=>g.round===12).map(g=>g.id));
+  assert.deepEqual(lab.poll.schedule.filter(g=>g.round<=10),first.poll.schedule.filter(g=>g.round<=10));
+  const prior = League.projectPoll(f.state,f.view(),true);
+  assert.equal(prior.schedule.at(-1).round,11);
+  assert.equal(prior.editions.length,2);
   day("lab","lock",{formula:{...Ranking.defaults(sport),name:"Lakeside"}});
   day("second","simulate",{starterIds});
   const reviewed=f.read();
+  assert.equal(reviewed.gameDay.stage, "complete");
+  assert.equal(League.completion(f.state).week6, true);
+  assert.deepEqual(reviewed.poll.ballot, first.poll.editions[0].ballot);
   for(const entry of reviewed.gameDay.history) {
     const markup=renderGameDay(entry.round===11?lab:reviewed);
-    for (const g of entry.score.games) assert.ok(markup.includes(g.awayScore+"–"+g.homeScore));
+    for (const g of entry.score.games) {
+      const card = markup.split('data-season-game="'+g.id+'"')[1]?.split('</section>')[0];
+      assert.ok(card,"A saved final must link to its own box score");
+      const lines = [...card.matchAll(/class="gd-team-final[^"]*">.*?<strong>([^<]+).*?<b>(\d+)<\/b>/gs)];
+      assert.deepEqual(lines.map(m=>[m[1].trim(),Number(m[2])]),["away","home"].map(side=>[
+        reviewed.poll.teams.find(t=>t.id===g[side+'Id']).name,g[side+'Score']
+      ]));
+    }
   }
-  day("results","review");
-  day("ballot","ballot",{...vote,confirmed:true});
   const coach = change=>f.apply({type:"coach",change});
   coach({stage:"pregame",step:"start",starterIds});
   for(let index=0; index<3; index++) {
@@ -184,8 +205,9 @@ for (const [i,sport] of sports.entries()) test(sport + " expanded roster, both b
   assert.equal(reset.season,undefined);
 });
 
-test("a newly signed punter takes the specialist slot and every recorded punt",()=>{
+test("legacy expanded roster · a newly signed punter takes the specialist slot and every recorded punt",()=>{
   const f=recruited("football","P");
+  delete f.state.seasonProfileVersion;
   lineup(f,true);
   const season = f.read().season;
   const punters = season.players.filter(p=>p.position==="P");
@@ -193,4 +215,25 @@ test("a newly signed punter takes the specialist slot and every recorded punt",(
   for(const player of punters) {
     for(const log of player.logs) assert.equal(log.participated && log.stats.punts>0, player.id===f.extra.id);
   }
+});
+
+for (const role of ["K","P"]) test("new football season · both " + role + " specialists share recorded kicks",()=>{
+  const f=recruited("football",role);
+  lineup(f,true);
+  const {season} = f.read();
+  const specialists = season.players.filter(p=>p.position===role);
+  assert.equal(specialists.length,2);
+  assert.equal(specialists.find(p=>p.starter).id,f.extra.id);
+  for (const player of specialists) {
+    const observed = player.logs.filter(log=>log.participated);
+    assert.ok(observed.length>=2);
+    for (const {stats:s} of observed) {
+      assert.ok(s.snaps>0);
+      assert.equal(s.snaps,role==="P" ? s.punts : s.extraPointAttempts+s.fgAttempts);
+    }
+    for (const log of player.logs.filter(log=>!log.participated)) assert.ok(!log.stats?.snaps);
+  }
+  const pair=season.pairs.find(p=>p.starterId===f.extra.id);
+  assert.ok(pair?.statisticIds.length);
+  assert.equal(pair.reserveId,specialists.find(p=>!p.starter).id);
 });

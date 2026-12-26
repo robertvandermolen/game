@@ -658,3 +658,19 @@ body[data-screen="management"]::before, body[data-screen="management"]::after { 
 .role-more { margin: 8px 0 18px; font-size: .9rem; }
 .role-more summary { padding-block: 9px; color: #badfff; cursor: pointer; }
 .rate-term { flex-basis: 100%; align-self: end; font-size: .83rem; }
+
+/* A full roster leaves just the record and head count. */
+.banner-numbers > div:nth-child(2):last-child { flex: 1; }
+.team-banner:has(.banner-numbers > div:nth-child(2):last-child) .banner-identity { flex-grow: 1.5; }
+.history-finances {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px; margin: 0 0 20px; padding: 18px 22px;
+  border-radius: 10px; background: #122f4d; border: 1px solid #38526c;
+}
+.history-finances dt { color: var(--light); }
+.history-finances dd { margin: 4px 0 0; font: 700 1.65em/1.1 SM400Condensed, sans-serif; }
+@media (max-width: 720px) {
+  .history-finances { grid-template-columns: 1fr; padding: 15px; font-size: 14px; }
+  .history-finances > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .history-finances dd { font-size: 1.4em; margin: 0; }
+}

@@ -64,7 +64,7 @@ function event(view, kind, data, value = "", options = {}) {
   return change;
 }
 
-for (const sport of sports) test(sport + " Game Day from the optional bye to saved ballot and archived comparisons", () => {
+for (const sport of sports) test(sport + " Game Day from the optional bye to the locked forecast and automatic completion", () => {
   const { save, project } = pregame(sport);
   const show = (stage, view = {}, options = {}) => {
     const league = project();
@@ -111,10 +111,22 @@ for (const sport of sports) test(sport + " Game Day from the optional bye to sav
   assert.equal(resumed.upsetId, picks[0]);
   assert.equal(resumed.starterIds[slot], sub.id);
   assert.match(ready, /aria-pressed="true"/);
-  assert.match(ready, /data-day-save="simulate"[^>]*>Simulate Next Round/);
+  assert.match(ready, /data-day-save="simulate"[^>]*>Simulate Round/);
   save(event(resumed, "Save", "simulate"));
 
-  const lab = {}, editor = show("lab", lab);
+  const lab = {}, firstResults = show("lab", lab);
+  assert.match(firstResults, /Build My Ranking System/);
+  assert.doesNotMatch(firstResults, /data-day-weight/);
+  assert.equal((firstResults.match(/class="gd-delta"/g) || []).length, 4);
+  assert.match(firstResults, /hypothetical rematch/);
+  event(lab, "Build");
+  const editor = show("lab", lab);
+  assert.match(editor, /Upcoming predictions/);
+  assert.match(editor, /What if they played tonight/);
+  assert.equal((editor.match(/data-day-team=/g) || []).length, 2);
+  assert.equal((editor.match(/data-day-call=/g) || []).length, 3);
+  assert.equal(new Set(lab.pair).size, 2);
+  assert.doesNotMatch(editor, /data-day-build|Week 6 checklist/);
   assert.equal((editor.match(/type="range"/g) || []).length, 5);
   assert.match(editor, /Retrospective test · Round 11/);
   for (const label of ["Factor weight", "Scaled value", "Weighted points", "Prediction accuracy", "Strength of schedule", "Capped margin of victory"]) {
@@ -140,8 +152,14 @@ for (const sport of sports) test(sport + " Game Day from the optional bye to sav
   assert.equal(widgets.get('[data-day-save="lock"]').disabled, false);
   const firstRound = lab.day.history[0], finals = firstRound.score.games;
   const trial = ranking.score(ranking.predict(firstRound.before, finals, lab.formula), finals);
-  assert.ok(widgets.get("[data-day-live]").innerHTML.includes(trial.totals.custom.attempts ?
-    `Yours ${trial.totals.custom.correct}/${trial.totals.custom.attempts}` : "Yours —"));
+  const preview = ranking.predict(lab.day.snapshot, lab.day.predictions, lab.formula);
+  const live = widgets.get("[data-day-preview]").innerHTML;
+  for (const g of preview) assert.ok(live.includes(`data-day-call="${g.id}" data-winner="${g.picks.custom || ""}"`));
+  const before = structuredClone(lab.pair);
+  assert.equal(event(lab, "Team", "0", before[1], options), null);
+  assert.deepEqual(lab.pair, before.reverse());
+  assert.equal(widgets.get("[data-day-preview]").innerHTML, live);
+  assert.deepEqual(Object.keys(event(lab, "Save", "lock")).sort(), ["formula", "stage", "step"]);
   const replay = widgets.get("[data-day-replay]").innerHTML;
   assert.ok(replay.includes(trial.totals.custom.attempts ?
     `${trial.totals.custom.correct} / ${trial.totals.custom.attempts} correct` : "No scored picks"));
@@ -160,24 +178,19 @@ for (const sport of sports) test(sport + " Game Day from the optional bye to sav
   assert.deepEqual(Object.keys(roundTwo).sort(), ["stage", "step", "starterIds"].sort());
   save(roundTwo);
 
-  const reviewed = {};
-  const results = show("results", reviewed);
-  assert.match(results, /Which system won/);
-  assert.match(results, /Predictions saved before play/);
-  assert.doesNotMatch(results, /data-day-ballot|data-day-weight|data-day-save="simulate"/);
-  const waiting = renderPoll(project(), { tab: "ballot" });
-  assert.match(waiting, /Review the forecasts first/);
-  assert.doesNotMatch(waiting, /data-poll-add|data-save-ballot/);
-  save(event(reviewed, "Save", "review"));
-  const final = {};
-  assert.match(show("ballot", final), /data-day-ballot/);
-  const order = final.poll.teams.map(t => t.id).reverse();
-  assert.match(renderPoll(project(), { tab: "ballot" }), /0 of 5 ranked/);
-  assert.match(renderPoll(project(), { tab: "ballot", order, review: true, evidenceId: order[0] + ":record" }), /finishes Week 6/);
-  save({ stage: "ballot", step: "ballot", order, confirmed: true, evidenceId: order[0] + ":record" });
   const status = { completedWeeks: { week6: true } };
-  assert.match(show("complete", {}, status), /data-week-complete="6"/);
-  assert.match(renderPoll(project(), {}, status), /data-week-complete="6"/);
+  const results = show("complete", {}, status);
+  assert.match(results, /Final results/);
+  assert.match(results, /Predictions saved before play/);
+  assert.match(results, /data-week-complete="6"/);
+  assert.match(results, /Field &amp; Court/);
+  assert.doesNotMatch(results, /data-day-ballot|data-day-weight|data-day-save|reviewed the results/i);
+  const published = renderPoll(project(), { tab: "ballot" }, status);
+  assert.doesNotMatch(published, /data-poll-add|data-save-ballot/);
+  assert.deepEqual(project().poll.ballot, project().poll.editions[0].ballot);
+  const bad = project();
+  bad.gameDay.history[1].formula.margin = 0;
+  assert.throws(() => validateGameDay(bad.gameDay, bad.poll, bad.roster));
   for (const round of [0, 11, 12]) {
     const history = show("complete", { tab: "history", round }, status);
     assert.match(history, /Season accuracy/);

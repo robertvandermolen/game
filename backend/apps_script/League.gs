@@ -886,6 +886,7 @@ var LeagueCore = (function () {
   }
   function validate(state, organization) {
     if (!object(state) || state.schemaVersion !== 1 || ([1,2,3,4].indexOf(state.generatorVersion) === -1) ||
+        (state.seasonProfileVersion !== undefined && (state.seasonProfileVersion !== 1 || state.generatorVersion !== 4)) ||
         typeof state.seed !== 'string' || state.seed.length < 16 || state.seed.length > 200 ||
         typeof state.leagueId !== 'string' || state.leagueId.length < 8 || state.leagueId.length > 100 ||
         !Object.prototype.hasOwnProperty.call(CONFIGS, state.sportKey) ||
@@ -909,6 +910,8 @@ var LeagueCore = (function () {
       week2Rules().validateSaved({ sportKey: state.sportKey, roster: savedRoster }, state.week2);
     }
     if (state.season !== undefined) {
+      if (!state.season || state.season.profileVersion !== state.seasonProfileVersion)
+        fail('VALIDATION', 'The saved season profile does not match its league.');
       var seasonRoster = generated.roster.concat(state.signedIds.map(function (id) { return generated.candidates.filter(function (p) { return p.id === id; })[0]; }));
       seasonRules().validate(state.season, { sportKey: state.sportKey, roster: seasonRoster, opponents: generated.opponents, lineup: state.week2 || null });
     }
@@ -918,7 +921,11 @@ var LeagueCore = (function () {
       var world = { sportKey: state.sportKey, season: state.season, roster: seasonRoster,
         opponents: generated.opponents, lineup: state.week2 || null };
       pollRules().validate(state.poll, world);
-      if (state.gameDay !== undefined) dayRules().validate(world, state.poll, state.gameDay);
+      if (state.gameDay !== undefined) {
+        dayRules().validate(world, state.poll, state.gameDay);
+        var normalizedPoll = pollRules().standingVote(world, state.poll);
+        if (normalizedPoll !== state.poll) state = Object.assign({}, state, { poll: normalizedPoll });
+      }
       else if (state.poll.segments.length > 2) fail('VALIDATION', 'The saved ranking history is missing.');
     } else if (state.gameDay !== undefined) fail('VALIDATION', 'The saved Game Day needs a Coaches Poll.');
     if (state.coach !== undefined || (state.poll && state.poll.checkpoint === 'coach')) {
@@ -931,7 +938,7 @@ var LeagueCore = (function () {
   }
   function create(options) {
     if (!object(options)) fail('VALIDATION', 'League setup is incomplete.');
-    var state = { schemaVersion: 1, generatorVersion: 4, seed: options.seed, leagueId: options.leagueId, sportKey: sportKeyFor(options.sport), signedIds: [], shortlistIds: [], portraitAssignments: {}, recruitingEvents: [], recruitingHistoryComplete: true };
+    var state = { schemaVersion: 1, generatorVersion: 4, seasonProfileVersion: 1, seed: options.seed, leagueId: options.leagueId, sportKey: sportKeyFor(options.sport), signedIds: [], shortlistIds: [], portraitAssignments: {}, recruitingEvents: [], recruitingHistoryComplete: true };
     checkOrganization(options.organization, state.sportKey);
     if (typeof state.seed !== 'string' || state.seed.length < 16 || state.seed.length > 200 || typeof state.leagueId !== 'string' || state.leagueId.length < 8 || state.leagueId.length > 100) fail('VALIDATION', 'A private league seed and league ID are required.');
     var generated = generate(state, options.organization);
@@ -986,7 +993,7 @@ var LeagueCore = (function () {
       return validate(coachRules().apply(coachWorld, state, action.change), organization);
     }
     if (object(action) && action.type === 'gameDay') {
-      if (state.coach) fail('VALIDATION', 'Your Week 6 ballot is already recorded.');
+      if (state.coach) fail('VALIDATION', 'Both Week 6 rounds are already final.');
       var prior = completion(state);
       if (!prior.week1 || !prior.week2 || !prior.week3 || !prior.week4 || !prior.week5)
         fail('VALIDATION', 'Finish all five earlier assignments before Game Day.');
@@ -1026,7 +1033,7 @@ var LeagueCore = (function () {
       var seasonNext = copy(state), seasonLeague = project(state, organization);
       if (action.type === 'seasonAdvance') {
         if (!state.season) {
-          seasonNext.season = seasonRules().start(seasonLeague, state.seed + '|season|1');
+          seasonNext.season = seasonRules().start(seasonLeague, state.seed + '|season|1', state.seasonProfileVersion);
           // Copy on first edit. While the existing Week 2 snapshot remains
           // unchanged, avoid duplicating it in compact opening records.
           seasonNext.season.boardLineupCurrent = true;

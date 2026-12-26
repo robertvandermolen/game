@@ -1,10 +1,10 @@
-import { statTerm } from "./stat-help.js?v=20261225-analytics";
-import { simulationCard } from "./simulation.js?v=20261225-depth";
+import { statTerm } from "./stat-help.js?v=20261225-experts";
+import { simulationCard } from "./simulation.js?v=20261225-experts";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261225-depth";
+import { aspnMark } from "./broadcast.js?v=20261225-experts";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
-import { bindBroadcast, broadcast, box, probabilityChart, likelihood, player, percent, breakdown } from "./coach-broadcast.js?v=20261225-depth";
+import { bindBroadcast, broadcast, box, probabilityChart, likelihood, player, percent, breakdown } from "./coach-broadcast.js?v=20261225-experts";
 
 const logo = t => `<span class="c7-mark" data-logo-id="${esc(t.logoId)}" data-logo-primary="${esc(t.primaryColor)}" data-logo-secondary="${esc(t.secondaryColor)}"></span>`;
 const button = (step, label, blocked) => `<button type="button" data-coach-save="${step}"${blocked ? " disabled" : ""}>${label}</button>`;

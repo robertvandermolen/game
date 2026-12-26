@@ -1,5 +1,5 @@
-import {} from "./meeting-data.js?v=20261225-board2";
-import {} from "./rankings.js?v=20261224-game6";
+import {} from "./meeting-data.js?v=20261225-experts";
+import {} from "./rankings.js?v=20261225-experts";
 import { meeting1, reportSelection, selectedEvidence } from "./board-data.js?v=20261223-board";
 import { SPORT_IDS } from "./catalog.js?v=20261221-week2";
 import portraits from "./portraits/catalog.mjs?v=20261225-analytics";
@@ -309,7 +309,18 @@ export function validateSeason(value) {
     players: list(value.players, 80, player => { object(player); object(player.analyses); const analyses = {}; if (Object.keys(player.analyses).length > 200) projectionError(); for (const [id, analysis] of Object.entries(player.analyses)) { if (!/^[a-zA-Z0-9_:-]{1,100}$/.test(id)) projectionError(); analyses[id] = seasonAnalysis(analysis); }
       return { id: text(player.id, 100), name: text(player.name, 150), position: text(player.position, 20), starter: boolean(player.starter), role: text(player.role, 100), analyses, totals: seasonStatistics(player.totals), logs: list(player.logs, 5, log => { object(log); return { gameId: text(log.gameId, 100), round: number(log.round, true), date: text(log.date, 100), opponentId: text(log.opponentId, 100), participated: boolean(log.participated), stats: seasonStatistics(log.stats) }; }) }; }),
     statistics: list(value.statistics, 200, seasonStatistic),
-    pairs: list(value.pairs, 1000, pair => { object(pair); return { starterId: text(pair.starterId, 100), reserveId: text(pair.reserveId, 100), position: text(pair.position, 20), statisticIds: list(pair.statisticIds, 200, id => text(id, 100)), opportunityLabel: text(pair.opportunityLabel, 100) }; }),
+    pairs: list(value.pairs, 1000, pair => {
+      object(pair);
+      const ids = list(pair.statisticIds, 200, id => text(id, 100));
+      const subset = (values, limit) => list(values, limit, id => {
+        if (!ids.includes(id)) projectionError();
+        return id;
+      });
+      return { starterId: text(pair.starterId, 100), reserveId: text(pair.reserveId, 100), position: text(pair.position, 20),
+        statisticIds: ids, opportunityLabel: text(pair.opportunityLabel, 100),
+        ...(pair.primaryStatisticIds == null ? {} : { primaryStatisticIds: subset(pair.primaryStatisticIds, 6) }),
+        ...(pair.savedStatisticIds == null ? {} : { savedStatisticIds: subset(pair.savedStatisticIds, 3) }) };
+    }),
     news: list(value.news, 100, story => { object(story); object(story.outlet); if (!/^#[a-f0-9]{6}$/i.test(story.outlet.color)) projectionError(); return { id: text(story.id, 100), outlet: { id: text(story.outlet.id, 80), name: text(story.outlet.name, 100), color: story.outlet.color, tagline: text(story.outlet.tagline, 250) }, date: text(story.date, 100), round: number(story.round, true), category: text(story.category, 100), headline: text(story.headline, 500), preview: text(story.preview, 1000), paragraphs: list(story.paragraphs, 20, paragraph => text(paragraph, 3000)), ...(story.gameId == null ? {} : { gameId: text(story.gameId, 100) }), ...(story.playerId == null ? {} : { playerId: text(story.playerId, 100) }), ...(story.teamId == null ? {} : { teamId: text(story.teamId, 100) }) }; }),
     decision: value.decision == null ? null : seasonDecision(value.decision), teamTotals: seasonStatistics(value.teamTotals) };
   if (!result.teams.some(team => team.id === 'student') || result.players.some(player => player.logs.length !== 5) || result.games.some(game => !result.teams.some(team => team.id === game.homeId) || !result.teams.some(team => team.id === game.awayId))) projectionError();
@@ -509,8 +520,16 @@ export function validatePoll(value, sportKey = value?.sportKey, opening = null) 
     });
     if (rankings.reduce((n, row) => n + row.firstPlaceVotes, 0) !== teams.length ||
         rankings.reduce((n, row) => n + row.points, 0) !== teams.length ** 2 * (teams.length + 1) / 2) projectionError();
-    return { number: edition.number, checkpoint: text(edition.checkpoint, 80), round: edition.round, ballot: submitted, rankings };
+    const result = { number: edition.number, checkpoint: text(edition.checkpoint, 80), round: edition.round, ballot: submitted, rankings };
+    if (edition.carriedFrom != null) {
+      result.carriedFrom = count(edition.carriedFrom);
+      if (!result.carriedFrom || result.carriedFrom >= edition.number) projectionError();
+    }
+    return result;
   });
+  for (const edition of editions) {
+    if (edition.carriedFrom && JSON.stringify(edition.ballot) !== JSON.stringify(editions[edition.carriedFrom - 1].ballot)) projectionError();
+  }
   const info = object(value.impact);
   if (!["more", "less", "same"].includes(info.adjustment)) projectionError();
   const impact = { ...(info.applies === undefined ? {} : { applies: boolean(info.applies) }), ...(info.statisticId ? {statisticId: text(info.statisticId, 100)} : {}), ...(info.formula ? {formula: text(info.formula, 500)} : {}), ...(typeof info.lowerIsBetter === "boolean" ? { lowerIsBetter: info.lowerIsBetter } : {}), adjustment: info.adjustment, statisticLabel: text(info.statisticLabel, 150),
@@ -596,6 +615,11 @@ export function validateGameDay(value, poll, roster) {
   });
   if (history.length !== Math.max(0, round - 10)) projectionError();
   const today = snapshot(value.snapshot, round), formula = settings(value.formula);
+  if (history.length && (!value.upsetId || history[0].upsetId !== value.upsetId || history[0].formula ||
+      !history[0].predictions.some(g => [g.homeId, g.awayId].includes(value.upsetId) &&
+        [g.picks.elo, g.picks.poll].some(id => id && id !== value.upsetId)))) projectionError();
+  if ((stage === "second" || history.length >= 2) && (!formula?.name.trim() ||
+      history.slice(1).some(e => e.upsetId !== null || JSON.stringify(e.formula) !== JSON.stringify(formula)))) projectionError();
   return { stage, history, starterIds: starters(value.starterIds), upsetId: pick(value.upsetId), formula, snapshot: today,
     predictions: ["first","lab","second"].includes(stage) ? forecast(value.predictions, today, stage === "second" ? formula : null) : [] };
 }

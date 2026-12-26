@@ -1,12 +1,12 @@
-import { evidenceTerm, metricLegend } from "./stat-help.js?v=20261225-analytics";
+import { evidenceTerm, metricLegend } from "./stat-help.js?v=20261225-experts";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { workingButton } from "./working.js?v=20261223-progress";
-import { targetFrequency } from "./season.js?v=20261225-depth";
+import { targetFrequency } from "./season.js?v=20261225-experts";
 import { meeting1, reportSelection, selectedEvidence, validTarget } from "./board-data.js?v=20261223-board";
 
-const loadPDF = () => import("./board-pdf.js?v=20261225-analytics");
-const loadSlides = () => import("./board-slides.js?v=20261225-depth");
+const loadPDF = () => import("./board-pdf.js?v=20261225-experts");
+const loadSlides = () => import("./board-slides.js?v=20261225-experts");
 const paths = {
   report: "M5 3h10l4 4v14H5z M14 3v5h5 M9 17v-3m3 3V9m3 8v-5",
   download: "M12 3v12m-5-5 5 5 5-5 M4 15v5h16v-5",
@@ -126,7 +126,9 @@ function lineup({ evidence, selection }, { lineup, rate }) {
   const players = pair([["Starter", lineup.starter, rate?.starter.display, rate?.starter.formula],
     ["Alternative", lineup.alternative, rate?.alternative.display, rate?.alternative.formula]]);
   const selector = select("rateId", "Choose one rate from last season", "Choose a comparison",
-    lineup.rates.map(item => [item.id, label(item, item.id === lineup.originalRateId && "Week 2 selection")]), selection.rateId);
+    lineup.rates.filter(r => r.id === lineup.originalRateId || r.id === selection.rateId ||
+      r.starter.value !== 0 || r.alternative.value !== 0).map(item =>
+      [item.id, label(item, item.id === lineup.originalRateId && "Week 2 selection")]), selection.rateId);
   return field + selector + players + (rate ? '<p class="br-note">' + evidenceTerm(rate, evidence.sportKey) + ' · ' + esc(metricLegend(rate)) + '</p>' : '');
 }
 
@@ -146,8 +148,16 @@ function playingTime({ evidence, selection }, { statistic }, view) {
     return [role, player, record && (record.rate?.display ?? number(record.total)),
       record && (record.rate ? record.rate.formula + " · " : "") + number(record.n) + (record.n === 1 ? " observation" : " observations")];
   });
+  // Keep previously selected evidence available in the older report editor.
+  // The frozen report and each current meeting bank are independent of it.
+  const subjects = ["starter","reserve"].map(role => ({position:decision[role].position,
+    analyses:Object.fromEntries(decision.statistics.map(item => [item.id,item[role]]))}));
+  const eligible = globalThis.PerformanceOptions.select(evidence.sportKey, subjects,
+    decision.statistics.map(item => ({...item, positions:[decision.starter.position]})), 1).statisticIds;
+  const available = decision.statistics.filter(item => item.id === decision.originalStatisticId ||
+    item.id === selection.statisticId || eligible.includes(item.id));
   const selector = select("statisticId", "Choose one statistic from the first five games", "Choose a statistic",
-    decision.statistics.map(item => [item.id, label(item, (item.kind === "rate" ? "Rate" : "Total") +
+    available.map(item => [item.id, label(item, (item.kind === "rate" ? "Rate" : "Total") +
       (item.id === decision.originalStatisticId ? " · Week 3 selection" : ""))]), selection.statisticId);
   const intro = '<p class="br-decision"><strong>Week 3 decision</strong>' + esc(choice[decision.adjustment]) +
     ' playing time for ' + esc(decision.reserve.name) + ' in future games.</p>' + selector + (statistic ? '<p class="br-note">' + evidenceTerm(statistic, evidence.sportKey) + ' · ' + esc(metricLegend(statistic)) + '</p>' : '') + pair(players);

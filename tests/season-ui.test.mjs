@@ -325,6 +325,7 @@ test("the opening route stays read-only across box scores, sorting, position cha
     const position = find("[data-opening-position]");
     position.value = "QB"; position.trigger("change");
     assert.ok(!find('[data-opening-sort="tackles"]'));
+    assert.ok(find('[data-opening-sort="snaps"]'));
     assert.ok(find('[data-opening-sort="passYards"]'));
     click(env, find('[data-opening-sort="passYards"]'));
     const quarterbacks = players.filter(p => p.position === "QB");

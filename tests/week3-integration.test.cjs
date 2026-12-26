@@ -9,7 +9,7 @@ const vm = require('node:vm');
 const { fixture: reportFixture, selection: reportSelection } = require('./fixtures/board.cjs');
 const { createFixtureLeague } = require('./fixtures/league.cjs');
 const ctx = vm.createContext({});
-for (const file of ['Week2.gs', 'News.gs', 'Season.gs', 'Board.gs', 'Poll.gs', 'League.gs', 'WeekReset.gs', 'Core.gs', 'Admin.gs']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../backend/apps_script', file), 'utf8'), ctx, { filename: file });
+for (const file of ['Week2.gs', 'News.gs', '../../site/assets/performance-options.js', 'Season.gs', 'Board.gs', 'Poll.gs', 'League.gs', 'WeekReset.gs', 'Core.gs', 'Admin.gs']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../backend/apps_script', file), 'utf8'), ctx, { filename: file });
 const { SportsStorage: Storage, LeagueCore: League, Week2Core: Week2, SeasonCore: Season, AdminCore: Admin } = ctx;
 const clone = value => JSON.parse(JSON.stringify(value));
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');

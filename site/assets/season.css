@@ -245,3 +245,19 @@
   .opening-performances .season-table th:first-child { min-width: 118px; max-width: 140px; }
   .opening-performances .text-button { text-align: left; }
 }
+
+.season-comparison-controls { grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,1.25fr); }
+.season-comparison-controls label, .season-stat-picker { min-width: 0; }
+.season-comparison-controls select { font-size: max(1em,16px); text-overflow: ellipsis; }
+.season-stat-picker .text-button { padding: 9px 0 0; font-size: .85em; color: #8bd3ff; }
+.season-small-sample { font-size: .88em; color: #c6dfef; margin: 1rem 0 0; }
+.season-small-sample strong { color: #efca78; }
+@media (max-width: 850px) {
+  .season-comparison-controls { grid-template-columns: 1fr 1fr; gap: 16px; }
+  .season-stat-picker { grid-column: 1 / -1; }
+}
+@media (max-width: 550px) {
+  .season-comparison-controls { grid-template-columns: minmax(0,1fr); }
+  .analysis-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .season-analysis .season-formula { overflow-wrap: anywhere; }
+}

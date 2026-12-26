@@ -43,7 +43,13 @@ var MeetingData = (function () {
       if (signing) p.intro = signing.intro;
       p.prep = (signing ? signing.prep : []).concat(p.prep || []).map(function (cue) {
         return Object.assign({}, cue, { tables: (cue.tables || []).map(function (t) {
-          return typeof t === 'string' ? bank.sources[t] : t;
+          var table = typeof t === 'string' ? bank.sources[t] : t;
+          // Old report banks freeze the original poll evidence. Format only
+          // its record/calculation boundary in rehearsal and presenter notes.
+          if (bank.week !== 8 || !/^Coaches Poll /.test(table.title)) return table;
+          return Object.assign({}, table, {
+            title: table.title.replace(/(\d+–\d+(?:–\d+)?) · (?=[(\d].* ÷ )/, '$1: ')
+          });
         }) });
       });
       return p;

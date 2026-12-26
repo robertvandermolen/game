@@ -65,8 +65,14 @@ for (const sport of sports) test(sport + ' saves game-specific starters and repo
   const formula = { ...Rank.defaults(sport), name: 'The Woods Index' };
   Day.apply(world, next, { stage: 'lab', step: 'lock', formula });
   Day.apply(world, next, { stage: 'second', step: 'simulate', starterIds: fixed });
-  Day.apply(world, next, { stage: 'results', step: 'review' });
-  Day.apply(world, next, { stage: 'ballot', step: 'ballot', order: opening.teamIds, evidenceId: 'student:record', confirmed: true });
+  assert.equal(Day.complete(next.gameDay, next.poll), true);
+  assert.equal(Day.project(world, next.poll, next.gameDay).stage, 'complete');
+  assert.equal(next.gameDay.version, 2);
+  assert.equal(next.gameDay.reviewed, undefined);
+  assert.deepEqual(next.poll.ballot, next.poll.editions[0].ballot);
+  assert.deepEqual(next.poll.editions.at(-1).votes[0].order, next.poll.ballot.order);
+  assert.throws(() => Day.apply(world, next, { stage: 'results', step: 'review' }), rejection);
+  assert.throws(() => Day.apply(world, next, { stage: 'ballot', step: 'ballot', order: opening.teamIds, evidenceId: 'student:record', confirmed: true }), rejection);
   Day.validate(world, next.poll, next.gameDay);
   Poll.validate(next.poll, world);
   assert.deepEqual(legacy, next.poll.segments.slice(0, 2));

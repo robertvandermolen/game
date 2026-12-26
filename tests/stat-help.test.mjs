@@ -1,11 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { statHelp, seasonStatHelp } from "../site/assets/stat-help.js";
+import { statHelp, seasonStatHelp, reportTerm } from "../site/assets/stat-help.js";
 const require = createRequire(import.meta.url);
 const League = require("../backend/apps_script/League.gs");
 const Week2 = require("../backend/apps_script/Week2.gs");
 const sports = ['mens-basketball', 'womens-basketball', 'mens-soccer', 'womens-soccer', 'mens-volleyball', 'womens-volleyball', 'football', 'baseball', 'softball'];
+
+test("current and historical ranking tables distinguish Elo rank from rating points", () => {
+  for (const sport of sports) {
+    assert.match(statHelp({key:"eloRank"},sport).description,/higher Elo rating.*share a place/);
+    assert.match(reportTerm("Elo rank",sport),/data-stat-name="Elo rank"/);
+    assert.match(reportTerm("Elo",sport,"Pregame ranks · lower is better"),/data-stat-name="Elo rank"/);
+    assert.match(reportTerm("Elo",sport,"Locked before Round 12"),/data-stat-name="Elo rating"/);
+  }
+});
 
 // Check published definitions against the real configuration, not a duplicated
 // list of expected stat keys. Fixtures are pure and never serve a game.

@@ -67,6 +67,7 @@ later results remain outside the Opening Five summary.
 | `League.gs` | Retained generation, recruiting, historical data, completion facts and domain orchestration |
 | `Week2.gs` | Authoritative rate formulas, position eligibility and lineup rules |
 | `Season.gs` | Versioned schedule, sport adapters, participation, box scores, analysis, comparisons and decision snapshots |
+| `site/assets/performance-options.js` | Shared rules for selecting useful player comparisons from recorded game observations |
 | `News.gs` | Event detection, newsworthiness, coverage selection, outlet/template selection and persisted factual stories |
 | `Core.gs` | Strict requests, weekly gating, revision checks, receipts and student projection |
 | `InstructorAdapter.gs` | Existing shared lock and durable verified redo journal |
@@ -94,6 +95,29 @@ and baseball/softball plate appearances, pitching outs, changes and permanent
 late batting replacements. Gender variants retain their own roster profiles.
 These are statistical simulations of completed competitions; no possession or
 rally playback controls are exposed.
+
+### Reserve opportunities in new leagues
+
+The private season profile version is set at league creation. Version 1
+uses one of the five soccer substitutions for a goalkeeper in three of the
+opening matches. Shots on target are assigned to a keeper according to minutes,
+and that keeper's own record enters the chance of making the save. Only a
+full appearance provides a clean-sheet observation. Field substitutions
+rotate through defenders, midfielders and forwards.
+
+Volleyball uses one libero per set and changes the reserve rotation between
+sets. When a team has two kickers or punters, each actual kick or punt goes
+to one specialist. The reserve share starts at 35% per opportunity. More
+and less playing time change that chance to 65% and 10% respectively.
+An unused specialist gets no appearance. The diamond sports rotate late
+defensive replacements through catcher, infield and outfield, plus regular
+relief work. Each substitution changes the actual recorded events. A
+defensive appearance without a trip to the plate supplies no batting
+observation. Softball relievers can bat in the pitcher's lineup slot.
+
+The version stays with the league through resets. Leagues without the
+marker keep the earlier adapters and observation rules. The changes never
+add an event to a finished game or guarantee every reserve a sample.
 
 ## Persistence and recovery
 
@@ -133,6 +157,23 @@ The comparison uses one shared horizontal scale and stacked repeated values.
 Targets count observed performances at or above a threshold, or at or below for
 lower-preferred statistics. These are historical counts, not future probability
 guarantees. Student text uses “Average.”
+
+SeasonCore checks the sport and position against its own statistic catalog.
+The shared selector requires at least two observations per player. Both
+denominators must be positive for a game to count toward an OPS distribution.
+The selector omits identical flat series, duplicate per-game copies of a
+total, and per-minute copies of the same soccer per-90 measure. One player's
+all-zero history remains eligible when the other has recorded production.
+
+The server returns up to six `primaryStatisticIds` per pair, preferring
+three or more observations on both sides, then role-specific subjects.
+`statisticIds` includes the other comparisons available through **More
+statistics**. A two-observation comparison has a visible sample warning.
+A saved choice excluded by current filtering remains available for its
+exact pair under `savedStatisticIds`. A retired definition can still be
+read from the saved evidence. Archived comparisons retain their source
+logs and calculation. Board Meeting 1 uses the original confirmed Week 3
+pair and measure when creating a new bank. Existing banks stay frozen.
 
 The backend supplies viable same-position starter/reserve pairs and valid
 statistics from recorded appearances. The assignment saves one choice of more,

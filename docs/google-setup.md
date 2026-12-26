@@ -190,7 +190,7 @@ lost updates.
 ## Updating and revoking access
 
 The existing deployment combines all modules in `Code.gs`. The order is
-`League`, `Week2`, `News`, `Season`, `site/assets/meeting-data.js`,
+`League`, `Week2`, `News`, `site/assets/performance-options.js`, `Season`, `site/assets/meeting-data.js`,
 `BoardOpening`, `BoardDevelopment`, `Board`, `Poll`, `site/assets/rankings.js`,
 `GameDay`, `CoachEngine`, `Coach`, `WeekReset`, `Core`,
 `Admin`, `Auth`, `InstructorAdapter`, then `Code`. The repository

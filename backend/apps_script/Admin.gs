@@ -16,7 +16,7 @@ var AdminCore = (function () {
     week3: ['Boom or Bust?', 'Opening five games, sports news, performance variability and one playing-time decision.'],
     week4: ['The Board Meeting', 'Select evidence from Weeks 1–3 and confirm a two-page report for Board Meeting 1.'],
     week5: ["Who's Number One?", 'Compare the teams, rank the full league and confirm a Coaches Poll ballot with evidence for the top choice. The night off is optional.'],
-    week6: ['How Much Is an Upset Worth?', 'Play two rounds, call an upset, lock a ranking formula, review predictions and submit an updated Coaches Poll ballot.'],
+    week6: ['Can You Beat the Experts?', 'Pick an upset, build and lock a ranking system, then finish the second round to compare predictions.'],
     week7: ['Do You Play It Safe?', 'Coach one scheduled game, compare the risks of each play and save a Coaching Review for Week 8.'],
     week8: ['Board Meeting 2', 'Review team development, a ranking forecast and both saved coaching calls. Prepare and confirm the second report.']
   };
@@ -139,8 +139,7 @@ var AdminCore = (function () {
     else if (action === 'student.league.gameDay') {
       var step = request.change.step;
       types = [step === 'simulate' ? 'round-played' : step === 'lock' ? 'rankings-locked' :
-        step === 'review' ? 'results-reviewed' : step === 'prepare' ? 'poll-night-off' :
-        step === 'ballot' && request.change.confirmed ? 'updated-ballot' : 'game-day-draft'];
+        step === 'prepare' ? 'poll-night-off' : 'game-day-draft'];
     }
     else if (action === 'student.league.ballot') types = [request.confirmed ? 'ballot-confirmed' : 'ballot-saved'];
     else if (action === 'student.league.shortlist') types = ['shortlist-changed'];

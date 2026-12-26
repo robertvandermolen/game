@@ -78,8 +78,8 @@ for (const sport of sports) test(sport + ' · revised plans affect only unstarte
   c.gameDay('second', 'simulate', { starterIds });
   assert.equal(c.state.poll.segments[3].usageAdjustment.direction, 'less');
   assert.equal(c.state.poll.segments[3].usageAdjustment.effectiveAfterGame, 8);
-  c.gameDay('results', 'review');
-  c.gameDay('ballot', 'ballot', { order, evidenceId: 'student:record', confirmed: true });
+  assert.equal(League.completion(c.state).week6, true);
+  assert.deepEqual(c.state.poll.editions.at(-1).ballot, c.state.poll.editions[0].ballot);
   c.edit('same');
   const read = () => League.projectCoach(c.state, c.f.league);
   const preview = c.preview('coach', { coach: read() });

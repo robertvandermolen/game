@@ -631,10 +631,10 @@ var BoardOpening = (function () {
       var evidence = rates.map(function (r) {
         return { rate:r, results:roster.map(function (p) { return week2().calculate(p, r); }) };
       }).filter(function (x) { return x.rate.id !== choice.rateId; });
-      var alternative = evidence.find(function (x) {
-        var a = x.results;
-        return x.rate.lowerIsBetter ? a[0].value > a[1].value : a[0].value < a[1].value;
-      }) || evidence[0];
+      // Apply the same role priorities regardless of which player leads.
+      var alternative = roleOrder(evidence.filter(function (x) {
+        return x.results.some(function (r) { return r.value !== 0; });
+      }), c.family, pair[0].position, 1)[0];
       var profile = [{rate:prior, results:pair}];
       if (alternative) profile.push(alternative);
       if (c.family === 'diamond') ['onBase','slugging'].forEach(function (id) {
@@ -717,6 +717,9 @@ var BoardOpening = (function () {
       inSentence(picked ? rateName(picked) : original.label) + '.';
     var portraits = pair.map(function (p, i) { return portrait(byId(c.league.roster, p.id), i ? 'Reserve' : 'Starter'); });
     var out = [], logs = [], rates = [], totals = [];
+    var menu = c.view.pairs.find(function (p) {
+      return p.starterId === d.starterId && p.reserveId === d.reserveId;
+    });
     var source = 'My Team → Performances · Board Reports → Playing time → Game by game';
     c.sources.decision = table('Original Week 3 plan · ' + original.label, ['Player','Opening role','First five','Decision'], pair.map(function (p, i) {
       var a = p.analysis;
@@ -726,7 +729,11 @@ var BoardOpening = (function () {
     stats.forEach(function (s) {
       if (s.positions.indexOf(pos) < 0) return;
       var r = s.rateId && byId(c.rates, s.rateId);
-      var data = players.map(function (p) { return season().analysis(p, s, c.sport, false, c.rates); });
+      // A new exhibit uses the same useful comparisons as Playing Time.
+      // Preserve the original choice even for a retired or flat series.
+      if (menu && s.id !== d.statisticId && (menu.statisticIds.indexOf(s.id) < 0 ||
+          (menu.savedStatisticIds || []).indexOf(s.id) >= 0)) return;
+      var data = players.map(function (p) { return season().analysis(p, s, c.sport, false, c.rates, c.previousSamples); });
       if (data.some(function (a) { return !a.n || r && (!a.rate || a.rate.value === null); })) return;
       var row = { stat:s, rate:r, data:data, label:r ? rateName(r) : s.label, format:r ? r.format : 'integer' };
       (r ? rates : totals).push(row);
@@ -841,7 +848,7 @@ var BoardOpening = (function () {
       var scenarios = c.games.map(function (g, i) {
         var subset = players.map(function (p) {
           return season().analysis({position:pos, logs:p.logs.filter(function (_, k) { return k !== i; })},
-            rate.stat, c.sport, false, c.rates);
+            rate.stat, c.sport, false, c.rates, c.previousSamples);
         });
         if (!rate.data.every(function (a) { return a.values[i] != null; }) ||
             !subset.every(function (a) { return a.n && a.rate.value !== null; })) return null;
@@ -917,6 +924,7 @@ var BoardOpening = (function () {
         MID:'assists and shots per minute', FWD:'goals and shots on target', GK:'saves and shots faced' },
       volleyball:{ S:'assists per set', L:'digs per set', OH:'kills and errors per attack', MB:'blocks and kills per set', OPP:'kills and errors per attack' },
       football:{ QB:'completions and interceptions per attempt', RB:'yards per carry', WR:'catches and yards per catch', TE:'catches and yards per catch',
+        K:'made kicks and attempts', P:'punt yards and punts inside the 20',
         OL:'sacks allowed and snaps', DL:'tackles and sacks per snap', LB:'tackles and sacks per snap', DB:'tackles per snap' },
       diamond:{ P:'walks and hits per inning', IF:'extra-base hits and at-bats', OF:'hits and walks per plate appearance', C:'hits and at-bats' }
     }[c.family][pos] || 'opportunities and appearances';
@@ -939,7 +947,7 @@ var BoardOpening = (function () {
     var w = games.filter(function (g) { return g.diff > 0; }).length, l = games.filter(function (g) { return g.diff < 0; }).length;
     var record = w + '–' + l + (family === 'soccer' ? '–' + (5 - w - l) : '');
     var unit = {volleyball:'set',soccer:'goal',diamond:'run'}[family] || 'point';
-    var c = { sport:sport, family:family, unit:unit, event:family === 'soccer' || family === 'volleyball' ? 'match' : 'game',
+    var c = { sport:sport, family:family, previousSamples:state.season.profileVersion !== 1, unit:unit, event:family === 'soccer' || family === 'volleyball' ? 'match' : 'game',
       record:record, nickname:league.roster[0].team.nickname, games:games, view:view, league:league, sources:{}, rates:week2().catalog(sport) };
     if (c.nickname.length > 16 || league.opponents.some(function (t) {
       return t.homeCity.toLowerCase() === c.nickname.toLowerCase();

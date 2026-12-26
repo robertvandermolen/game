@@ -70,19 +70,17 @@ function gameDay(league) {
   switch (day.stage) {
     case "prepare": return game("prepare", "Your team has a bye. The other teams play before you pick an upset.");
     case "first": return day.upsetId
-      ? game("lineup", "Check your starters and simulate the first round.")
+      ? game("matchup", "Your upset pick is saved. Simulate the first round.")
       : game("matchup", "Review both matchups and predict one upset.");
     case "lab": return day.formula
       ? game("lock", day.formula.name ? "Review and lock in your ranking system." : "Name and lock in your ranking system.")
-      : game("lab", "Build and test your ranking system.");
+      : game("lab", "See the first-round finals and build your ranking system.");
     case "second": {
       const previous = day.history?.at(-1)?.starterIds;
       return previous && day.starterIds.some((id, i) => id !== previous[i])
         ? game("lineup", "Check your saved lineup and simulate the second round.")
         : game("matchup", "Review the predictions and simulate the second round.");
     }
-    case "results": return game("results", "Compare the predictions with the results and confirm your review.");
-    case "ballot": return ballot(league);
     default: return null;
   }
 }

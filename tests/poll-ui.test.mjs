@@ -62,6 +62,10 @@ function checkEvidence(poll, id) {
       assert.equal(sum(1), sample.length);
       if (soccer) assert.match(card, /\(pooled wins \+ ½ × pooled draws\)/);
     } else {
+      const record = wins + "–" + (sample.length - draws - wins) + (draws ? "–" + draws : "");
+      const expected = record + ": " + numerator + " ÷ " + sample.length + " = " + percentage;
+      assert.equal(e.detail, expected);
+      assert.ok(html.includes(expected + "</option>"));
       assert.ok(card.includes("Win % = " + (soccer ? "(wins + ½ × draws)" : volleyball ? "match wins" : "wins") + " ÷ " + games + " played"));
       if (soccer) {
         assert.ok(card.includes(draws ? "W–L–D" : "W–L (0 draws)"));

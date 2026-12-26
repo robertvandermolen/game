@@ -217,9 +217,10 @@ var BoardDevelopment = (function () {
   function pollSource(c, e) {
     var ballot = e.ballot, evidence = ballot.evidence;
     var heading = 'Coaches Poll ' + e.number + ' · ' + day(e.round);
-    var prior = c.editions.filter(function (x) { return x.number <= e.number && ['opening','forecast'].indexOf(x.checkpoint) >= 0; }).pop();
-    if (prior) heading += ' · ' + (e.number === prior.number ? 'Our vote' : 'Our vote carried from edition ' + prior.number);
-    if (evidence) heading += ' · ' + c.name(ballot.order[0]) + ' · ' + evidence.label + ' · ' + evidence.detail;
+    var source = polls().voteNumber(c.state.poll, e);
+    heading += ' · ' + (e.number === source ? 'Our vote' : 'Our vote carried from edition ' + source);
+    if (evidence) heading += ' · ' + c.name(ballot.order[0]) + ' · ' + evidence.label + ' · ' +
+      evidence.detail.replace(/^(\d+–\d+(?:–\d+)?) · (?=[(\d].* ÷ )/, '$1: ');
     c.sources[pollKey(e)] = table(heading, ['Club','Our vote','Poll rank','Points / 25','Firsts / 5'],
       e.rankings.map(function (r) { return [c.name(r.teamId), ballot.order.indexOf(r.teamId) + 1, r.rank, r.points, r.firstPlaceVotes]; }));
   }
@@ -266,7 +267,7 @@ var BoardDevelopment = (function () {
     var pre = locked && c.editions.find(function (e) { return e.number === locked.before.pollNumber; });
     var frozen = g && 'Round 12 · ' + scoreLine(c, g) + '. ' + (g.picks.custom ?
       'Our system picked ' + name(g.picks.custom) + '.' : 'Our system made no pick.');
-    var audit = g && prep('Check the locked prediction', 'Game Day → Ranking comparison → Round 12 → Forecasts and finals',
+    var audit = g && prep('Check the locked prediction', 'Game Day → Round 12 results',
       'On ' + day(locked.round) + ', find ' + name(g.awayId) + ' at ' + name(g.homeId) +
       '. Compare the three picks with the result. Trace one weighted score to the pregame inputs.',
       'Which assumption matters most? What additional matchups would you want before judging the system?',
@@ -322,7 +323,7 @@ var BoardDevelopment = (function () {
           !game.picks.custom || !game.picks.elo || !game.picks.poll ? 'no-pick' : game.disagree ? 'split' :
             game.winnerId === game.picks.elo ? 'agreement' : 'upset';
         var ranks = table('Pregame ranks · lower is better · ' + input,
-          ['Club', 'Poll ' + pre.number, 'Elo', 'Our system', 'Elo win chance'], sides.map(function (id) {
+          ['Club', 'Poll ' + pre.number, 'Elo rank', 'Our system', 'Elo win chance'], sides.map(function (id) {
             var row = teamRow(rows,id);
             return [name(id), row.pollRank, row.eloRank, row.rank, pct(id === game.awayId ? game.awayWin : game.homeWin)];
           }));
@@ -396,9 +397,21 @@ var BoardDevelopment = (function () {
           'Only ' + n + (n === 1 ? ' game counted' : ' games counted') + ' in that comparison. How much confidence should we put in it?');
       }
     }
-    if (latest && original && g) {
+    if (original && pre && g) {
+      var leader = original.ballot.order[0], top = teamRow(rows,leader);
+      add('systems','systems-' + (top.rank === 1 ? 'held' : 'moved'), 'Our first vote and the locked rankings',
+        name(leader) + ' · Our No. 1 in Poll 1 · No. ' + top.rank + ' in our system before Round 12',
+        'One ballot, three ranking systems',
+        'We put ' + name(leader) + ' first in Week 5. Before Round 12, the poll ranked them No. ' + top.pollRank +
+          ', Elo No. ' + top.eloRank + ' and our system No. ' + top.rank + '.',
+        table('Ranks before Round 12 · 1 is highest', ['Club', 'Our vote', 'Poll ' + pre.number, 'Elo rank', 'Locked rank'],
+          rows.map(function (r) { return [name(r.teamId), original.ballot.order.indexOf(r.teamId) + 1, r.pollRank, r.eloRank, r.rank]; })),
+        frozen, pollPrep(pre, 'Compare the Week 5 evidence for ' + name(leader) + ' with the three pregame ranks.',
+          [pollKey(original)]), 'We backed ' + name(leader) + ' in the first poll. How did the rest of the league look under our formula?');
+    }
+    if (latest && original && g && polls().voteNumber(c.state.poll, latest) === latest.number) {
       var ballot = latest.ballot, pick = ballot.order[0], winner = latest.rankings[0].teamId;
-      add('votes','ballot-' + (pick === winner ? 'match' : 'split'), 'How our ballot changed',
+      add('votes','ballot-' + (pick === winner ? 'match' : 'split'), 'Our two submitted ballots',
         'First choice · ' + name(original.ballot.order[0]) + ' then ' + name(pick) + ' · Poll ' + latest.number + ' chose ' + name(winner),
         'Our first and updated ballots',
         'After Round 12 we put ' + name(pick) + ' first. Poll ' + latest.number + ' placed them No. ' + teamRow(latest.rankings,pick).rank +

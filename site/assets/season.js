@@ -1,9 +1,10 @@
-import { openingCard } from "./simulation.js?v=20261225-depth";
+import "./performance-options.js?v=20261225-experts";
+import { openingCard } from "./simulation.js?v=20261225-experts";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { seasonStatHelp, statTerm, evidenceTerm, metricNumber } from "./stat-help.js?v=20261225-analytics";
+import { seasonStatHelp, statTerm, evidenceTerm, metricNumber } from "./stat-help.js?v=20261225-experts";
 
-import { logo, renderSportsCentral } from "./broadcast.js?v=20261225-depth";
+import { logo, renderSportsCentral } from "./broadcast.js?v=20261225-experts";
 
 const number = value => Number.isFinite(value) ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value) : 'Unavailable';
 const measured = (stat, value, spread = false) => metricNumber(stat, value, "Unavailable", spread);
@@ -37,9 +38,17 @@ export function dotPlot(players, statistic, target) {
   const values = players.flatMap(player => player.analyses?.[statistic.id]?.values || []).filter(Number.isFinite);
   if (!values.length) return '<p class="muted">No applicable game observations are available for this statistic.</p>';
   const rawLow = Math.min(...values, target), rawHigh = Math.max(...values, target);
-  const span = Math.max(rawHigh - rawLow, Math.abs(rawHigh) * .15, 1);
-  const low = rawLow < 0 ? rawLow - span * .12 : Math.max(0, rawLow - span * .12), high = rawHigh + span * .12;
-  const x = value => 190 + (value - low) / (high - low) * 650;
+  // Let the tick interval determine the scale, so an axis of counts
+  // has whole numbers and a tight range of rates retains its precision.
+  const precision = statistic.kind === 'total' ? 1 : statistic.format === 'percent1' ? .1 :
+    statistic.format === 'decimal2' ? .01 : .001;
+  const pitch = Math.max(precision,(rawHigh-rawLow)/5);
+  const magnitude = 10 ** Math.floor(Math.log10(pitch));
+  const step = [1,2,5,10].find(k => k*magnitude >= pitch) * magnitude;
+  const first = Math.floor(rawLow/step), last = Math.max(first+1,Math.ceil(rawHigh/step));
+  const tickValues = Array.from({length:last-first+1}, (_,i) => Number(((first+i)*step).toPrecision(12)));
+  const low = tickValues[0], high = tickValues.at(-1);
+  const x = value => 190 + (value-low)/(high-low)*650;
   const axisY = 248;
   const rows = players.map((player, index) => {
     const counts = new Map(), observations = player.analyses?.[statistic.id]?.values || [];
@@ -50,8 +59,8 @@ export function dotPlot(players, statistic, target) {
       return '<circle cx="' + x(value).toFixed(2) + '" cy="' + (y - 8 - repeated * 15) + '" r="6" class="plot-dot plot-player-' + index + '"><title>' + esc(player.name + ' · Game ' + (gameIndex + 1) + ' · ' + statistic.label + ': ' + measured(statistic, value)) + '</title></circle>';
     }).join('');
   }).join('');
-  const ticks = Array.from({ length: 6 }, (_, index) => low + (high - low) * index / 5).map(value => '<line x1="' + x(value) + '" x2="' + x(value) + '" y1="' + axisY + '" y2="' + (axisY + 6) + '" class="plot-axis"/><text x="' + x(value) + '" y="' + (axisY + 27) + '" text-anchor="middle">' + esc(measured(statistic, value)) + '</text>').join('');
-  return '<div class="season-plot-scroll" tabindex="0" role="region" aria-label="Shared-scale performance dot plot"><svg class="season-dot-plot" viewBox="0 0 880 300" role="img" aria-label="' + esc(statistic.label + ' across the opening five games. One row per player, shared scale, repeated values stack vertically. Target ' + threshold(statistic, target) + '.') + '"><title>Individual game performances</title><line x1="' + x(target) + '" x2="' + x(target) + '" y1="32" y2="248" class="plot-target"/><text x="' + x(target) + '" y="20" text-anchor="middle" class="plot-target-label">Target ' + esc(threshold(statistic, target)) + '</text>' + rows + '<line x1="190" x2="840" y1="248" y2="248" class="plot-axis"/>' + ticks + '</svg></div>';
+  const ticks = tickValues.map(value => '<line x1="' + x(value) + '" x2="' + x(value) + '" y1="' + axisY + '" y2="' + (axisY + 6) + '" class="plot-axis"/><text x="' + x(value) + '" y="' + (axisY + 27) + '" text-anchor="middle">' + esc(measured(statistic, value)) + '</text>').join('');
+  return '<div class="season-plot-scroll" tabindex="0" role="region" aria-label="Shared-scale performance dot plot"><svg class="season-dot-plot" viewBox="0 0 880 300" role="img" aria-label="' + esc(statistic.label + ' across the opening five games. One row per player, shared scale, repeated values stack vertically. Target ' + threshold(statistic, target) + '.') + '"><title>Individual game performances</title><line x1="' + x(target) + '" x2="' + x(target) + '" y1="32" y2="248" class="plot-target"/><text x="' + x(target) + '" y="20" text-anchor="' + (x(target) > 800 ? 'end' : 'middle') + '" class="plot-target-label">Target ' + esc(threshold(statistic, target)) + '</text>' + rows + '<line x1="190" x2="840" y1="248" y2="248" class="plot-axis"/>' + ticks + '</svg></div>';
 }
 
 function resultLabel(season, game) {
@@ -112,6 +121,7 @@ export function pooledRate(rate, logs, position) {
   let games = 0;
   for (const {participated, stats} of logs) {
     if (!participated || !keys.every(k => k === "gp" || Number.isFinite(stats[k]))) continue;
+    if (position === "GK" && rate.id === "cleanSheets:gp" && stats.minutes < 90) continue;
     if (position === "P" && ("plateAppearances" in stats || "outs" in stats)) {
       const pitching = /^(era|whip|pitching|strikeouts:|earnedRuns:)/.test(rate.id);
       if (pitching ? !(stats.battersFaced || stats.outs || stats.hitsAllowed || stats.walksAllowed || stats.earnedRuns) : !stats.plateAppearances) continue;
@@ -185,6 +195,10 @@ function currentPlayerLog(league, player) {
       </tbody></table></div><h3>Opening five · Week 3 analysis</h3>`;
 }
 
+function fixtureNotice(season) {
+  return season.schedule.at(-1)?.round === 11 ? '<p class="muted">Round 12 opponents are announced after round 11.</p>' : '';
+}
+
 export function renderSeasonHome(league, assignmentMarkup = '', { openingLink = false } = {}) {
   const season = league.season;
   if (!season) return '<main class="management-main"><section class="management-panel season-loading"><p class="round-eyebrow">Current season</p><h2>START YOUR SEASON</h2><p>Review your lineup and choose Simulate First 5 Games to begin.</p></section></main>';
@@ -200,7 +214,7 @@ export function renderSeasonHome(league, assignmentMarkup = '', { openingLink = 
     renderSportsCentral(league) +
     currentPlayerTotals(league) +
     (showStandings ? '<section class="management-panel season-standings"><p class="round-eyebrow">Through round ' + season.throughRound + '</p><h2>LEAGUE STANDINGS</h2><div class="table-scroll" tabindex="0" role="region" aria-label="Current league standings"><table class="season-table"><thead><tr><th scope="col">Rank / Team</th><th scope="col">Played</th><th scope="col">' + statTerm("W", "wins", league.sportKey) + '</th><th scope="col">' + statTerm("L", "losses", league.sportKey) + '</th>' + (league.sportKey.includes('soccer') ? '<th scope="col">' + statTerm("D", "draws", league.sportKey) + '</th><th scope="col">' + statTerm("Pts", "standingPoints", league.sportKey) + '</th>' : '') + '<th scope="col">' + statTerm("For", "for", league.sportKey) + '</th><th scope="col">' + statTerm("Against", "against", league.sportKey) + '</th></tr></thead><tbody>' + season.standings.map(team => '<tr' + (team.teamId === 'student' ? ' class="is-your-team"' : '') + '><th scope="row"><span class="standings-rank">' + team.rank + '</span>' + esc(team.name) + (team.teamId === 'student' ? '<small>Your team</small>' : '') + '</th><td>' + team.played + '</td><td>' + team.wins + '</td><td>' + team.losses + '</td>' + (league.sportKey.includes('soccer') ? '<td>' + team.draws + '</td><td>' + team.points + '</td>' : '') + '<td>' + team.for + '</td><td>' + team.against + '</td></tr>').join('') + '</tbody></table></div></section>' : '') +
-    '<section class="management-panel season-results"><h2>RECENT RESULTS</h2><div class="season-result-list">' + recent.map(game => '<button type="button" data-season-game="' + esc(game.id) + '"><span>' + esc(game.date) + '</span><strong>' + esc(resultLabel(season, game)) + '</strong><small>Final · Box score →</small></button>').join('') + '</div>' + (upcoming.length ? '<h3 class="upcoming-heading">UPCOMING SCHEDULE</h3><p class="muted">' + (league.gameDay && ['prepare','first','lab','second'].includes(league.gameDay.stage) ? '<button type="button" class="text-button" data-route="game-day">Continue Game Day →</button>' : 'Additional games begin in a later course week.') + '</p><ul class="season-upcoming">' + upcoming.map(game => '<li><span>' + esc(game.date) + '</span><strong>' + esc(teamName(season, game.awayId) + ' at ' + teamName(season, game.homeId)) + '</strong></li>').join('') + '</ul>' : '') + '</section>' +
+    '<section class="management-panel season-results"><h2>RECENT RESULTS</h2><div class="season-result-list">' + recent.map(game => '<button type="button" data-season-game="' + esc(game.id) + '"><span>' + esc(game.date) + '</span><strong>' + esc(resultLabel(season, game)) + '</strong><small>Final · Box score →</small></button>').join('') + '</div>' + (upcoming.length ? '<h3 class="upcoming-heading">UPCOMING SCHEDULE</h3><p class="muted">' + (league.gameDay && ['prepare','first','lab','second'].includes(league.gameDay.stage) ? '<button type="button" class="text-button" data-route="game-day">Continue Game Day →</button>' : 'Additional games begin in a later course week.') + '</p><ul class="season-upcoming">' + upcoming.map(game => '<li><span>' + esc(game.date) + '</span><strong>' + esc(teamName(season, game.awayId) + ' at ' + teamName(season, game.homeId)) + '</strong></li>').join('') + '</ul>' : '') + fixtureNotice(season) + '</section>' +
     '<section class="management-panel season-history"><details><summary>Previous seasons and recruiting statistics</summary><p class="muted">Current-season performances are separate from the information used to recruit your roster.</p><dl>' + (league.history || []).map(record => '<div><dt>' + esc(record.seasonLabel) + '</dt><dd>' + esc(recordText(record)) + '</dd></div>').join('') + '</dl><button type="button" class="management-secondary" data-route="roster">Review original roster statistics →</button></details></section></main>';
 }
 
@@ -268,7 +282,9 @@ function openingPerformances(league, view) {
     for (const key of keys) {
       // Use the role-aware analysis so a missed appearance or unobserved
       // opportunity never becomes a recorded zero. Sum only raw workload.
-      if (raw.some(stat => stat.id === key)) values[key] = player.analyses[key]?.total;
+      // Snaps are a graph choice for line/defensive roles but still the
+      // workload column for every offensive skill player and specialist.
+      if (key !== "snaps" && raw.some(stat => stat.id === key)) values[key] = player.analyses[key]?.total;
       else if (logs.length && logs.every(log => Number.isFinite(log.stats[key])) && applicable(league, player.position, key))
         values[key] = logs.reduce((sum, log) => sum + log.stats[key], 0);
     }
@@ -403,18 +419,75 @@ export function bindOpeningReveal(root, finish) {
   return dispose;
 }
 
-export function normalizeSeasonView(season, view, assignment = false) {
-  const pairs = assignment ? season.pairs || [] : season.players.flatMap(first => season.players.filter(second => second.id !== first.id && second.position === first.position).map(second => ({
-    starterId: first.id, reserveId: second.id, position: first.position,
-    statisticIds: season.statistics.filter(statistic => statistic.positions.includes(first.position) && first.analyses[statistic.id]?.n > 0 && second.analyses[statistic.id]?.n > 0).map(statistic => statistic.id),
-    opportunityLabel: first.analyses[Object.keys(first.analyses)[0]]?.opportunityLabel || 'playing opportunities'
-  })).filter(pair => pair.statisticIds.length));
-  if (!assignment && !view.starterId && pairs.length) { view.starterId = pairs[0].starterId; view.reserveId = pairs[0].reserveId; }
-  const currentPair = pairs.find(pair => pair.starterId === view.starterId && pair.reserveId === view.reserveId);
-  if (!assignment && !view.statisticId && currentPair) view.statisticId = currentPair.statisticIds[0];
-  const pair = pairs.find(pair => pair.starterId === view.starterId && pair.reserveId === view.reserveId);
-  const statistic = season.statistics.find(statistic => statistic.id === view.statisticId && pair?.statisticIds.includes(statistic.id));
-  return { pairs, pair, statistic, players: pair ? [season.players.find(player => player.id === pair.starterId), season.players.find(player => player.id === pair.reserveId)] : [] };
+const pairCache = new WeakMap();
+function performancePairs(season, sport) {
+  const cached = pairCache.get(season);
+  if (cached && cached.sport === sport) return cached.pairs;
+  const pairs = [];
+  for (const first of season.players) {
+    for (const second of season.players) {
+      if (first.id === second.id || first.position !== second.position) continue;
+      const choices = globalThis.PerformanceOptions.select(sport, [first, second], season.statistics, 2);
+      if (choices.statisticIds.length) pairs.push({ starterId:first.id, reserveId:second.id, ...choices });
+    }
+  }
+  pairCache.set(season, {sport, pairs});
+  return pairs;
+}
+
+export function normalizeSeasonView(season, view, assignment = false, sport = season.sportKey) {
+  const pairs = assignment ? season.pairs || [] : performancePairs(season, sport);
+  // The exploration page opens on an example. The assignment always opens
+  // blank or on the student's saved selection, never an example or suggestion.
+  if (!assignment && view.starterId == null && pairs.length) {
+    view.starterId = pairs[0].starterId;
+    view.reserveId = pairs[0].reserveId;
+    view.statisticId = pairs[0].statisticIds[0];
+  }
+  const pair = pairs.find(p => p.starterId === view.starterId && p.reserveId === view.reserveId);
+  const statistic = season.statistics.find(s => s.id === view.statisticId && pair?.statisticIds.includes(s.id));
+  const players = pair ? [pair.starterId,pair.reserveId].map(id => season.players.find(p => p.id === id)) : [];
+  return { pairs, pair, statistic, players };
+}
+
+function performanceSelector(season, pair, view, assignment, blocked) {
+  const ids = pair?.statisticIds || [];
+  const primary = pair?.primaryStatisticIds || ids.slice(0,6);
+  const saved = pair?.savedStatisticIds || [];
+  const extra = ids.filter(id => !primary.includes(id) && !saved.includes(id));
+  const label = id => {
+    const name = season.statistics.find(s => s.id === id)?.label || id;
+    // Keep the full original name, calculation and abbreviations in the
+    // analysis heading. The picker uses words a student can scan quickly.
+    return name.replace(/^.*? · /, "").replace(" / ", " per ").replace(/ %$/, " percentage");
+  };
+  const options = list => list.map(id => option(id, label(id), view.statisticId)).join("");
+  const current = !view.moreStatistics && extra.includes(view.statisticId) ? [view.statisticId] : [];
+  return '<div class="season-stat-picker"><label>' + (assignment ? 'Supporting statistic' : 'Performance statistic') +
+    '<select id="season-statistic" data-season-field="statisticId" data-focus-key="season-statistic"' +
+    (blocked || !pair ? ' disabled' : '') + '><option value="">Choose a statistic</option>' +
+    options(primary) + options(current) +
+    (view.moreStatistics && extra.length ? '<optgroup label="More statistics">' + options(extra) + '</optgroup>' : '') +
+    (saved.length ? '<optgroup label="Previously saved">' + options(saved) + '</optgroup>' : '') +
+    '</select></label>' + (extra.length ? '<button type="button" class="text-button" data-more-statistics data-focus-key="season-more" aria-controls="season-statistic" aria-expanded="' +
+      !!view.moreStatistics + '"' + (blocked ? ' disabled' : '') + '>' + (view.moreStatistics ? 'Fewer statistics' : 'More statistics (' + extra.length + ')') +
+      '</button>' : '') + '</div>';
+}
+
+function savedEvidence(league, decision) {
+  const { season } = league;
+  const snap = decision?.snapshot;
+  if (!snap?.statistic || !snap.starter || !snap.reserve) return "";
+  const stat = snap.statistic;
+  const people = [snap.starter,snap.reserve].map(p => ({
+    ...p, analyses:{[stat.id]:p.analysis},
+    logs:p.logs.map(log => ({...log,date:season.games.find(g=>g.id===log.gameId)?.date || "Game"}))
+  }));
+  // This copy is available even when the selector's old identifier has
+  // been retired. Read its historical formulas and samples verbatim.
+  return '<details class="role-more"><summary>' + (decision.confirmed ? 'Original Week 3 evidence' : 'Saved draft evidence') +
+    ' · ' + esc(stat.label) + '</summary>' + (stat.formula ? '<p>' + esc(stat.formula) + '</p>' : '') +
+    '<div class="season-comparison-grid">' + people.map(p=>analysisCard(p,stat,league)).join('') + '</div></details>';
 }
 
 function analysisCard(player, statistic, league) {
@@ -425,7 +498,20 @@ function analysisCard(player, statistic, league) {
   const sample = analysis.rate?.components ? analysis.rate.components.map(c => number(c.numerator) + " / " + number(c.denominator)).join(" + ") :
     analysis.rate ? number(analysis.rate.numerator) + " / " + number(analysis.rate.denominator) : "";
   const unit = analysis.atBats ? "OBP chances · AB" : analysis.opportunityLabel || statistic.opportunityLabel || "Opportunities";
-  return '<article class="season-player-analysis"><p class="round-eyebrow">' + esc(player.position + ' · ' + (player.role || (player.starter ? 'Starter' : 'Reserve'))) + '</p><h3>' + esc(player.name) + '</h3><dl class="analysis-metrics">' + [['Observations', analysis.n], ...(statistic.kind === 'rate' ? [] : [['Total', analysis.total]]), ['Average', analysis.average], ['Highest', analysis.highest], ['Lowest', analysis.lowest], ['Range', analysis.range], ['Sample SD', analysis.sampleSD]].map(([label, value]) => '<div><dt>' + statTerm(label, keys[label]) + '</dt><dd>' + esc(count(label, value)) + '</dd></div>').join('') + '</dl>' + (analysis.rate ? '<p class="season-formula"><strong>Total production: ' + esc(sample) + ' · ' + esc(unit) + '</strong><br>Pooled rate · ' + esc(analysis.rate.formula) + '</p>' : '') + '<div class="table-scroll" tabindex="0" role="region" aria-label="' + esc(player.name + ' individual game performances') + '"><table class="season-table game-log-table"><thead><tr><th scope="col">Game</th><th scope="col">' + evidenceTerm(statistic, league.sportKey, league.rates) + '</th><th scope="col">' + (analysis.atBats ? statTerm("OBP chances", "obp", league.sportKey) + " · " + statTerm("AB", "ab", league.sportKey) : (analysis.opportunityKey || statistic.opportunityKey ? statTerm(unit, analysis.opportunityKey || statistic.opportunityKey, league.sportKey, [], true) : evidenceTerm(statistic, league.sportKey, league.rates, unit))) + '</th></tr></thead><tbody>' + player.logs.map((log, index) => '<tr><th scope="row"><button type="button" class="text-button" data-season-game="' + esc(log.gameId) + '">' + esc(log.date) + '</button></th><td>' + (!log.participated ? '<span class="muted">Did not participate</span>' : esc(measured(statistic, analysis.values[index]))) + '</td><td>' + (!log.participated ? '—' : esc(number(analysis.opportunities[index])) + (analysis.atBats ? " · " + esc(number(analysis.atBats[index])) : "")) + '</td></tr>').join('') + '</tbody></table></div></article>';
+  const separateUnit = analysis.opportunityKey !== statistic.id &&
+    !(statistic.id === "punts" && analysis.opportunityKey === "snaps");
+  const opportunityLabel = analysis.atBats ? statTerm("OBP chances", "obp", league.sportKey) + " · " + statTerm("AB", "ab", league.sportKey) :
+    (analysis.opportunityKey || statistic.opportunityKey ? statTerm(unit,analysis.opportunityKey || statistic.opportunityKey,league.sportKey,[],true) :
+    evidenceTerm(statistic,league.sportKey,league.rates,unit));
+  const logRows = player.logs.map((log,i) => {
+    const measuredValue = log.participated ? esc(measured(statistic,analysis.values[i])) : '<span class="muted">Did not participate</span>';
+    const opportunities = log.participated ? esc(number(analysis.opportunities[i])) +
+      (analysis.atBats ? " · " + esc(number(analysis.atBats[i])) : "") : '—';
+    return '<tr><th scope="row"><button type="button" class="text-button" data-season-game="' + esc(log.gameId) + '">' + esc(log.date) +
+      '</button></th><td>' + measuredValue + '</td>' + (separateUnit ? '<td>' + opportunities + '</td>' : '') + '</tr>';
+  });
+  return '<article class="season-player-analysis"><p class="round-eyebrow">' + esc(player.position + ' · ' + (player.role || (player.starter ? 'Starter' : 'Reserve'))) + '</p><h3>' + esc(player.name) + '</h3><dl class="analysis-metrics">' + [['Observations', analysis.n], ...(statistic.kind === 'rate' ? [] : [['Total', analysis.total]]), ['Average', analysis.average], ['Highest', analysis.highest], ['Lowest', analysis.lowest], ['Range', analysis.range], ['Sample SD', analysis.sampleSD]].map(([label, value]) => '<div><dt>' + statTerm(label, keys[label]) + '</dt><dd>' + esc(count(label, value)) + '</dd></div>').join('') + '</dl>' + (analysis.rate ? '<p class="season-formula"><strong>Total production: ' + esc(sample) + ' · ' + esc(unit) + '</strong><br>Pooled rate · ' + esc(analysis.rate.formula) + '</p>' : '') + '<div class="table-scroll" tabindex="0" role="region" aria-label="' + esc(player.name + ' individual game performances') + '"><table class="season-table game-log-table"><thead><tr><th scope="col">Game</th><th scope="col">' + evidenceTerm(statistic, league.sportKey, league.rates) + '</th>' +
+    (separateUnit ? '<th scope="col">' + opportunityLabel + '</th>' : '') + '</tr></thead><tbody>' + logRows.join('') + '</tbody></table></div></article>';
 }
 
 export function renderSeasonAnalysis(league, view, { completedWeeks, review, assignment = false, blocked = false, readOnly = false } = {}) {
@@ -434,10 +520,13 @@ export function renderSeasonAnalysis(league, view, { completedWeeks, review, ass
   const saved = season.decision;
   const active = season.activeDecision || (saved?.confirmed ? saved : null);
   const original = season.originalDecision;
-  const { pairs, pair, statistic, players } = normalizeSeasonView(season, view, assignment);
+  const { pairs, pair, statistic, players } = normalizeSeasonView(season, view, assignment, league.sportKey);
   const starters = [...new Set(pairs.map(pair => pair.starterId))].map(id => season.players.find(player => player.id === id));
   const reserves = pairs.filter(pair => pair.starterId === view.starterId).map(pair => season.players.find(player => player.id === pair.reserveId));
-  const statistics = season.statistics.filter(statistic => pair?.statisticIds.includes(statistic.id));
+  const sample = statistic ? players.map(p => p.analyses[statistic.id].n) : [];
+  const sampleNotice = sample.length && Math.min(...sample) < 3 ?
+    '<p class="season-small-sample"><strong>Small sample</strong> · ' + players.map((p,i) => esc(p.name) + ' · ' + sample[i] + ' games').join(' &nbsp; / &nbsp; ') +
+    '. With only two observations, one game can shift the average and spread substantially.</p>' : '';
   const observed = players.flatMap(player => player.analyses?.[statistic?.id]?.values || []).filter(Number.isFinite);
   if (!Number.isFinite(view.target) && observed.length) view.target = Number(((Math.min(...observed) + Math.max(...observed)) / 2).toFixed(statistic.kind === "rate" ? 3 : 0));
   const target = Number.isFinite(view.target) ? view.target : 0;
@@ -468,14 +557,19 @@ export function renderSeasonAnalysis(league, view, { completedWeeks, review, ass
   const plans = assignment && active ? summary("Confirmed plan", active) + (original &&
     ["starterId", "reserveId", "statisticId", "adjustment"].some(k => original[k] !== active[k]) ?
     summary("Original Week 3 decision", original) : "") : "";
+  const archive = original || saved;
+  const historical = assignment && archive && (archive.statisticId !== view.statisticId || !statistic ||
+    archive.starterId !== view.starterId || archive.reserveId !== view.reserveId ||
+    archive.snapshot?.statistic?.label !== statistic.label) ? savedEvidence(league,archive) : "";
   const actions = readOnly ? '<p class="muted">Read-only student preview.</p>' :
     '<div class="lineup-actions"><button type="button" class="management-secondary" data-save-playing-time="draft"' +
     (blocked || !pair || !statistic || !view.adjustment ? ' disabled' : '') + '>Save draft</button>' +
     '<button type="button" class="management-primary" data-save-playing-time="confirm"' +
     (blocked || !pair || !statistic || !view.adjustment ? ' disabled' : '') + '>Confirm and save decision →</button></div>';
   return '<main class="management-main season-analysis"><div class="section-heading"><div><p class="round-eyebrow">Week 3 · Boom or Bust?</p><h2>' + (assignment ? 'WHO DESERVES MORE PLAYING TIME?' : 'PLAYER PERFORMANCE') + '</h2></div><button type="button" class="text-button" data-route="home">Team home →</button></div>' +
-    status + '<section class="management-panel"><p>' + instructions + '</p>' + plans +
-    '<div class="season-comparison-controls"><label>' + (assignment ? 'Opening starter' : 'Player one') + '<select data-season-field="starterId" data-focus-key="season-starter"' + (blocked ? ' disabled' : '') + '><option value="">' + (assignment ? 'Choose a starter' : 'Choose a player') + '</option>' + starters.map(player => option(player.id, player.name + ' · ' + player.position, view.starterId)).join('') + '</select></label><label>' + (assignment ? 'Comparable reserve' : 'Player two') + '<select data-season-field="reserveId" data-focus-key="season-reserve"' + (blocked || !view.starterId ? ' disabled' : '') + '><option value="">' + (assignment ? 'Choose a reserve' : 'Choose a comparable player') + '</option>' + reserves.map(player => option(player.id, player.name + ' · ' + player.position, view.reserveId)).join('') + '</select></label><label>' + (assignment ? 'Supporting statistic' : 'Performance statistic') + '<select data-season-field="statisticId" data-focus-key="season-statistic"' + (blocked || !pair ? ' disabled' : '') + '><option value="">Choose a statistic</option>' + statistics.map(statistic => option(statistic.id, statistic.label, view.statisticId)).join('') + '</select></label></div>' + (!pairs.length ? '<p class="muted">No comparable pair is available in the saved season. Contact your instructor.</p>' : '') + '</section>' +
+    status + '<section class="management-panel"><p>' + instructions + '</p>' + plans + historical +
+    '<div class="season-comparison-controls"><label>' + (assignment ? 'Opening starter' : 'Player one') + '<select data-season-field="starterId" data-focus-key="season-starter"' + (blocked ? ' disabled' : '') + '><option value="">' + (assignment ? 'Choose a starter' : 'Choose a player') + '</option>' + starters.map(player => option(player.id, player.name + ' · ' + player.position, view.starterId)).join('') + '</select></label><label>' + (assignment ? 'Comparable reserve' : 'Player two') + '<select data-season-field="reserveId" data-focus-key="season-reserve"' + (blocked || !view.starterId ? ' disabled' : '') + '><option value="">' + (assignment ? 'Choose a reserve' : 'Choose a comparable player') + '</option>' + reserves.map(player => option(player.id, player.name + ' · ' + player.position, view.reserveId)).join('') + '</select></label>' +
+    performanceSelector(season, pair, view, assignment, blocked) + '</div>' + sampleNotice + (!pairs.length ? '<p class="muted">No comparable pair is available in the saved season. Contact your instructor.</p>' : '') + '</section>' +
     (statistic && players.length === 2 ? '<section class="management-panel season-distribution"><div class="section-heading"><div><h2>' + evidenceTerm(statistic, league.sportKey, league.rates, statistic.label.toUpperCase()) + '</h2><p>' + (statistic.lowerIsBetter ? 'At or below the target' : 'At or above the target') + ' counts as achieving it.</p></div></div>' + (statistic.formula ? '<p class="season-formula">' + esc(statistic.formula) + '</p>' : '') + '<div class="target-controls"><label for="season-target">Performance target <output id="season-target-value">' + esc(threshold(statistic, target)) + '</output></label><div><input id="season-target" type="range" min="' + Math.floor(low * 1.3) + '" max="' + Math.ceil(high * 1.3) + '" step="' + (statistic.kind === 'rate' ? '.001' : '1') + '" value="' + target + '" data-season-target data-focus-key="season-target"><input type="number" step="' + (statistic.kind === 'rate' ? '.001' : '1') + '" value="' + target + '" data-season-target-number data-focus-key="season-target-number" aria-label="Exact performance target"></div></div>' + '<div data-season-plot>' + dotPlot(players, statistic, target) + '</div><div class="target-frequencies" aria-live="polite">' + targetFrequencyCards(players, statistic, target) + '</div><p class="muted season-note">These are historical frequencies from applicable games, not guaranteed future probabilities. A recorded zero counts; a nonappearance or undefined rate does not.</p></section><section class="management-panel"><div class="season-analysis-help"><h2>GAME-BY-GAME COMPARISON</h2>' + (readOnly ? '<details class="season-stat-explanation"><summary>About these statistics</summary><p>Average is the total of applicable game values divided by the number of observations. Range is the highest minus the lowest. Sample standard deviation measures spread around the average using n − 1; fewer than two observations is unavailable.</p></details>' : '<button type="button" class="stat-info" data-stat-info data-stat-help data-stat-name="Average, range and sample standard deviation" data-stat-description="Average is the total of the applicable game values divided by the number of observations. Range is the highest minus the lowest. Sample standard deviation measures spread around the average using n − 1; fewer than two observations is unavailable." aria-describedby="stat-tooltip" aria-label="About Average, range and sample standard deviation">?</button>') + '</div><div class="season-comparison-grid">' + players.map(player => analysisCard(player, statistic, league)).join('') + '</div></section>' : '') +
     (assignment ? '<section class="management-panel season-coaching"><p class="round-eyebrow">Playing Time</p><h2>SET THE DISTRIBUTION</h2>' +
       '<p>Confirm to use this plan in future games. A draft keeps any previous confirmation in effect. Games already underway or completed stay unchanged.</p>' +
@@ -509,6 +603,7 @@ export function renderSchedule({ season }) {
         `<li><span>${esc(game.date)}</span><strong>${game.homeId === "student" ? "vs. " : "at "}
           ${esc(teamName(season, game.homeId === "student" ? game.awayId : game.homeId))}</strong></li>`).join("")}</ul>` :
         '<p class="muted">No upcoming games on the current schedule.</p>'}
+      ${fixtureNotice(season)}
     </section>
     <section class="management-panel"><h2>Previous games</h2>${list(finals.filter(own))}
       <details><summary>Other league results</summary>${list(finals.filter(game => !own(game)))}</details>
@@ -533,16 +628,24 @@ export function renderPlayerSeason(league, playerId) {
   const season = league.season, player = season?.players.find(player => player.id === playerId);
   if (!player) return '<section class="management-panel"><h2>CURRENT-SEASON GAME LOG</h2><p>No saved performances are available.</p></section>';
   const relevant = season.statistics.filter(statistic => statistic.positions.includes(player.position) && player.analyses[statistic.id]?.n > 0);
+  const initial = globalThis.PerformanceOptions.select(league.sportKey,[player],relevant,2).primaryStatisticIds;
+  const detail = items => items.map(statistic => '<details><summary>' +
+    esc(statistic.label) + '</summary>' +
+    (statistic.formula ? '<p>' + esc(statistic.formula) + '</p>' : '') + analysisCard(player, statistic, league) + '</details>').join('');
+  const extra = relevant.filter(s => !initial.includes(s.id));
   const subsequent = (league.poll?.games || []).filter(g => [g.homeId, g.awayId].includes("student"));
   const followUp = league.season?.games?.length ? currentPlayerLog(league, player) : subsequent.length ? '<div class="season-result-list"><h3>After the opening five</h3>' + subsequent.map(g => {
     const row = g.boxScores.find(b => b.teamId === "student").players.find(r => r.playerId === playerId);
     return '<button type="button" data-season-game="' + esc(g.id) + '"><strong>' + esc(g.date + " · " + resultLabel(season, g)) + '</strong><small>' +
       (row?.participated ? "Played" : "Did not play") + ' · View box score →</small></button>';
   }).join("") + '</div><h3>Opening five</h3>' : "";
-  return '<section class="management-panel"><p class="round-eyebrow">' + esc(season.seasonLabel) + '</p><h2>CURRENT-SEASON PERFORMANCES</h2><p class="muted">Original recruiting statistics remain in the Statistics tab.</p>' + followUp + '<div class="season-single-analyses">' + relevant.map(statistic => '<details><summary>' + esc(statistic.label) + '</summary>' + (statistic.formula ? '<p>' + esc(statistic.formula) + '</p>' : '') + analysisCard(player, statistic, league) + '</details>').join('') + '</div><button type="button" class="management-secondary" data-route="season-analysis">Compare opening five performances →</button></section>';
+  return '<section class="management-panel"><p class="round-eyebrow">' + esc(season.seasonLabel) + '</p><h2>CURRENT-SEASON PERFORMANCES</h2><p class="muted">Original recruiting statistics remain in the Statistics tab.</p>' + followUp + '<div class="season-single-analyses">' +
+    detail(initial.map(id => relevant.find(s => s.id === id))) +
+    (extra.length ? '<details class="role-more"><summary>More statistics (' + extra.length + ')</summary><div class="season-single-analyses">' +
+      detail(extra) + '</div></details>' : '') + '</div><button type="button" class="management-secondary" data-route="season-analysis">Compare opening five performances →</button></section>';
 }
 
-export function bindSeasonEvents(root, view, onchange, onsave, season = null, assignment = false) {
+export function bindSeasonEvents(root, view, onchange, onsave, season = null, assignment = false, sport = season?.sportKey) {
   root.querySelector?.("[data-opening-position]")?.addEventListener("change", event => {
     view.position = event.target.value;
     view.sortKey = null;
@@ -557,19 +660,25 @@ export function bindSeasonEvents(root, view, onchange, onsave, season = null, as
     const table = root.querySelector(".opening-performances")?.querySelector(".table-scroll");
     if (table && scroll != null) table.scrollLeft = scroll;
   }));
+  root.querySelector?.('[data-more-statistics]')?.addEventListener('click', () => {
+    view.moreStatistics = !view.moreStatistics;
+    onchange();
+    root.querySelector?.('[data-season-field="statisticId"]')?.focus?.({preventScroll:true});
+  });
   root.querySelectorAll('[data-season-field]').forEach(select => select.addEventListener('change', () => {
     const field = select.dataset.seasonField; view[field] = select.value;
     if (field === 'starterId') { view.reserveId = ''; view.statisticId = ''; }
     if (field === 'reserveId') view.statisticId = '';
+    if (field === 'starterId' || field === 'reserveId') view.moreStatistics = false;
     view.target = null;
     onchange();
   }));
   root.querySelectorAll('[data-season-adjustment]').forEach(input => input.addEventListener('change', () => { view.adjustment = input.value; onchange(); }));
   root.querySelectorAll('[data-season-target], [data-season-target-number]').forEach(input => input.addEventListener('input', () => {
     if (input.value === '') return;
-    const target = Number(input.value); if (!Number.isFinite(target)) return;
+    const target = Number(input.value); if (!Number.isFinite(target) || Math.abs(target)>Number.MAX_SAFE_INTEGER) return;
     view.target = target;
-    const active = season && normalizeSeasonView(season, view, assignment);
+    const active = season && normalizeSeasonView(season, view, assignment, sport);
     if (!active?.statistic) { onchange(); return; }
     const plot = root.querySelector('[data-season-plot]'), frequencies = root.querySelector('.target-frequencies'), output = root.querySelector('#season-target-value');
     if (plot) plot.innerHTML = dotPlot(active.players, active.statistic, target);

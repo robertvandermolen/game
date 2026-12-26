@@ -116,13 +116,11 @@ for (const sport of sports) test(sport + " resumes the next saved step through a
   save("pollAdvance", { checkpoint: "opening" });
   const day = (stage, step, rest) => save("gameDay", { change: { stage, step, ...rest } });
   function vote(week) {
-    // The new ballot is available even if Week 5 has since closed.
     const open = [week];
     const { poll } = check(week, "coaches-poll", "rank", open);
     const order = poll.teams.map(t => t.id), proof = order[0] + ":record";
     function choose(order, evidenceId, confirm = false) {
-      if (week === 5) save("ballot", { order, evidenceId, confirm });
-      else day("ballot", "ballot", { order, evidenceId, confirmed: confirm });
+      save("ballot", { order, evidenceId, confirm });
     }
     choose(order.slice(0, 3), null);
     check(week, "coaches-poll", "rank", open);
@@ -141,7 +139,7 @@ for (const sport of sports) test(sport + " resumes the next saved step through a
     [g.picks.poll, g.picks.elo].some(pick => pick && pick !== id)))[0];
   const pick = { upsetId, starterIds: first.starterIds };
   day("first", "draft", pick);
-  check(6, "game-day", "lineup");
+  check(6, "game-day", "matchup");
   day("first", "simulate", pick);
   check(6, "game-day", "lab");
   const formula = { ...globalThis.RankingCore.defaults(sport), name: "" };
@@ -155,9 +153,6 @@ for (const sport of sports) test(sport + " resumes the next saved step through a
   day("second", "draft", { starterIds });
   check(6, "game-day", "lineup");
   day("second", "simulate", { starterIds });
-  check(6, "game-day", "results");
-  day("results", "review");
-  vote(6);
   caughtUp(6);
 
   const archive = structuredClone(league.gameDay);
