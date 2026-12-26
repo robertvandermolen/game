@@ -276,7 +276,10 @@ export function downMarker(c,event,finished) {
   const reset = finished && gain >= toGo, remaining = yard - (finished ? gain : 0);
   const down = reset ? 1 : (event.down || 1) + (finished ? 1 : 0);
   const distance = reset ? 10 : toGo - (finished ? gain : 0);
-  const label = event.play==="two" ? (finished ? (event.success ? "TWO" : "NO GOOD") : "TRY") :
+  const label = event.tryPoint && event.route!=="extra" ?
+    (finished ? (event.gain===3 ? "TWO" : "NO GOOD") : "TRY") :
+    event.play==="two" ? (finished ? (event.success ? "TWO" : "NO GOOD") : "TRY") :
+    finished && ["interception","fumble"].includes(event.result) ? "TURNOVER" :
     finished && ["kick","miss","td","punt"].includes(event.result) ?
     ({kick:"GOOD",miss:"NO GOOD",td:"TD",punt:"PUNT"})[event.result] :
     down > 4 ? "ON DOWNS" : ["","1ST","2ND","3RD","4TH"][down] + " & " + (distance >= remaining ? "GOAL" : distance);

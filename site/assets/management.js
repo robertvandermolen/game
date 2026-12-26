@@ -1,22 +1,22 @@
-import { renderMeeting, bindMeeting } from "./meeting.js?v=20261225-experts";
-import { bindCoach, renderCoach } from "./coach.js?v=20261225-experts";
+import { renderMeeting, bindMeeting } from "./meeting.js?v=20261225-sideline";
+import { bindCoach, renderCoach } from "./coach.js?v=20261225-sideline";
 import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261225-depth";
-import { nextStep } from "./next-step.js?v=20261225-experts";
-import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261225-experts";
+import { nextStep } from "./next-step.js?v=20261225-sideline";
+import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261225-sideline";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo } from "./branding.js?v=20261221-week2";
 import { createPortraitObserver } from "./player-portraits.js?v=20261225-analytics";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 
-import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261225-experts";
-import { renderPoll, bindPoll } from "./poll.js?v=20261225-experts";
-import { currentLeague, renderOpeningFive, bindOpeningReveal, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261225-experts";
+import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261225-sideline";
+import { renderPoll, bindPoll } from "./poll.js?v=20261225-sideline";
+import { currentLeague, renderOpeningFive, bindOpeningReveal, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261225-sideline";
 
-import { bindSportsCentral } from "./broadcast.js?v=20261225-experts";
-import { renderPressRow, bindPressRow } from "./press-row.js?v=20261225-experts";
+import { bindSportsCentral } from "./broadcast.js?v=20261225-sideline";
+import { renderPressRow, bindPressRow } from "./press-row.js?v=20261225-sideline";
 
-import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261225-experts";
+import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261225-sideline";
 import { workingButton, workingNotice } from "./working.js?v=20261223-progress";
 
 // New mutations get a visible default. Long forms also mark the active button.
@@ -29,7 +29,8 @@ function saveProgress({ type, confirmed, step }) {
     case "opening": return ["Playing games 6 and 7 and saving league results…", "[data-poll-open]"];
     case "ballot": return [confirmed ? "Submitting your ballot and counting votes…" : "Saving your ballot draft…", '[data-save-ballot="' + mode + '"]'];
     case "coach": return [{ draft: "Saving your lineup…", start: "Starting the game…",
-      choose: "Saving your call…", finish: "Recording the final…", review: "Saving Coaching Review…" }[step],
+      choose: "Saving your call…", continue: "Setting your coaching pace…", simulate: "Simulating play…",
+      finish: "Recording the final…", review: "Saving Coaching Review…" }[step],
       '[data-coach-save="' + step + '"]'];
     case "gameDay": return [{ prepare: "Simulating league games and updating the poll…", draft: "Saving Game Day draft…",
       lock: "Locking rankings and predictions…", simulate: "Simulating the league round…" }[step], '[data-day-save="' + step + '"]'];
@@ -1091,8 +1092,10 @@ export function createManagement({ root, session, onLogout }) {
         render:repaint, save, readOnly:typeof session.saveBoardReport !== "function",
         replay: source => {
           if (!features().coach || league().coach?.gameId !== source.gameId || !league().coach.review) return;
+          const selectedCall = league().coach.game.calls.findIndex(call => call.eventIndex === source.eventIndex);
+          if (selectedCall < 0) return;
           returnFromReplay = true;
-          coachView = { replay:source.eventIndex };
+          coachView = { replay:source.eventIndex, replaySingle:true, selectedCall };
           navigate("coach");
         }
       });
@@ -1340,7 +1343,9 @@ export function createManagement({ root, session, onLogout }) {
       }
     }
     if (intent?.type === "coach") {
-      coachView = { speed: coachView.speed };
+      // Only the newly acknowledged call gets automatic playback. Opening a
+      // saved game always goes straight to the actual unresolved situation.
+      coachView = { speed: coachView.speed, justCalled: intent.step === "choose" && route.page === "coach" };
       pollView = {};
       dayView = {};
       message = intent.step === "draft" ? "Starting lineup saved." : "";
@@ -1503,7 +1508,14 @@ export function createManagement({ root, session, onLogout }) {
   function onHashChange() {
     if (disposed) return;
     fromOpening = route.page === "opening-five";
+    const fromCoach = route.page === "coach";
     route = parseManagementRoute(location.hash);
+    if (fromCoach && route.page !== "coach" && league()?.coach?.game) {
+      delete coachView.cursor;
+      delete coachView.justCalled;
+      delete coachView.replay;
+      delete coachView.replaySingle;
+    }
     if (route.page === simulationReturn?.page || route.page === "home") simulationReturn = null;
     signingSummary = null;
     if (route.page !== "coaches-poll") pollView.reveal = false;

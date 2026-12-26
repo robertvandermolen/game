@@ -89,10 +89,11 @@ for (const sport of sports) test(sport + ' · revised plans affect only unstarte
   c.edit('more');
   assert.equal(c.view().activeDecision.usageAdjustment.effectiveAfterGame, 10);
   assert.deepEqual(read(), started, 'A call already in progress must keep the original game plan');
-  for (let index = 0; index < 3; index++) {
+  for (let index = 0; index < 8; index++) {
     const optionId = read().game.pending.options[0].id;
     c.coach('call', 'choose', { index, optionId });
   }
+  c.coach('call', 'simulate', { index: 8, frequency: 0, returnClose: false });
   c.coach('finish', 'finish');
   c.coach('review', 'review', { defend: 0, reconsider: 1 });
   const final = read();
@@ -143,8 +144,7 @@ test('legacy Week 5 and in-progress Week 7 use the old saved inputs after a mana
   const f = coachFixture('mens-basketball', { generatorVersion: 2 });
   const { org, league } = f;
   const starters = f.state.gameDay.starterIds;
-  const pregame = League.apply(f.state, org, { type: 'coach',
-    change: { stage: 'pregame', step: 'start', starterIds: starters } });
+  const pregame = require('./fixtures/coach.cjs').legacyStart(f, starters);
   const legacy = structuredClone(pregame);
   const first = legacy.poll.segments[0];
   first.engineVersion = 1;

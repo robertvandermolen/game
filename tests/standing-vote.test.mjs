@@ -66,10 +66,11 @@ for (const status of ["locked","results","reviewed","draft","confirmed"]) {
     const before = structuredClone(f.state);
     const coach = change => {f.state = League.apply(f.state,org,{type:"coach",change});};
     coach({stage:"pregame",step:"start",starterIds});
-    for(let index=0;index<3;index++) {
+    for(let index=0;index< 8;index++) {
       const optionId=f.state.coach.game.pending.options[0].id;
       coach({stage:"call",step:"choose",index,optionId});
     }
+    coach({ stage: 'call', step: 'simulate', index: 8, frequency: 0, returnClose: false });
     coach({stage:"finish",step:"finish"});
     coach({stage:"review",step:"review",defend:0,reconsider:1});
     assert.equal(League.completion(f.state).week7,true);

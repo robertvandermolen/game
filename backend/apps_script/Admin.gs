@@ -28,7 +28,7 @@ var AdminCore = (function () {
         implemented: rule.implemented, features: rule.features.slice() };
     });
   }
-  var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed', 'season-started', 'playing-time-saved', 'playing-time-confirmed', 'board-report-saved', 'board-report-confirmed', 'board-followup-saved', 'board-followup-confirmed', 'poll-started', 'ballot-saved', 'ballot-confirmed', 'poll-night-off', 'game-day-draft', 'round-played', 'rankings-locked', 'results-reviewed', 'updated-ballot', 'coach-lineup', 'coach-start', 'coach-call', 'coach-final', 'coach-review'];
+  var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed', 'season-started', 'playing-time-saved', 'playing-time-confirmed', 'board-report-saved', 'board-report-confirmed', 'board-followup-saved', 'board-followup-confirmed', 'poll-started', 'ballot-saved', 'ballot-confirmed', 'poll-night-off', 'game-day-draft', 'round-played', 'rankings-locked', 'results-reviewed', 'updated-ballot', 'coach-lineup', 'coach-start', 'coach-control', 'coach-call', 'coach-final', 'coach-review'];
   var OPERATIONS = ['disable', 'reactivate', 'archive', 'restore', 'reset', 'regenerate', 'set-code', 'delete'];
   var FIELDS = {
     'admin.dashboard.overview': [],
@@ -133,7 +133,7 @@ var AdminCore = (function () {
       request.confirmed ? 'board-report-confirmed' : 'board-report-saved'];
     else if (action === 'student.league.pollAdvance') types = [request.checkpoint === 'nightOff' ? 'poll-night-off' : 'poll-started'];
     else if (action === 'student.league.coach') {
-      types = [{ draft: 'coach-lineup', start: 'coach-start', choose: 'coach-call',
+      types = [{ draft: 'coach-lineup', start: 'coach-start', choose: 'coach-call', continue: 'coach-control', simulate: 'coach-control',
         finish: 'coach-final', review: 'coach-review' }[request.change.step]];
     }
     else if (action === 'student.league.gameDay') {

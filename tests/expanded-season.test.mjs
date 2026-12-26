@@ -180,10 +180,11 @@ for (const [i,sport] of sports.entries()) test(sport + " expanded roster, both b
   }
   const coach = change=>f.apply({type:"coach",change});
   coach({stage:"pregame",step:"start",starterIds});
-  for(let index=0; index<3; index++) {
+  for(let index=0; index< 8; index++) {
     const call = League.projectCoach(f.state,f.view()).game.pending;
     coach({stage:"call",step:"choose",index,optionId:call.options[index % call.options.length].id});
   }
+  coach({ stage: 'call', step: 'simulate', index: 8, frequency: 0, returnClose: false });
   coach({stage:"finish",step:"finish"});
   const review=f.read();
   assert.match(renderCoach(review.coach),/c7-consequence/);

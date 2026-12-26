@@ -31,9 +31,11 @@ they knew at the time from the result. See [the follow-up report](docs/week8-arc
 
 **Week 7 — Do You Play It Safe?** opens after the second managed round
 and the Week 7 unlock. Students scout the next scheduled opponent, set a
-lineup and make three coaching calls during an overhead ASPN broadcast.
-They can compare conditional win estimates with recorded outcomes, replay
-each call and save a Coaching Review for Week 8. See the
+lineup and make eight coaching calls during an overhead ASPN broadcast.
+After eight calls they can simulate, coach a share of the remaining plays
+or take every eligible decision. The assistant can return control for
+critical plays even at 0%. A timeline connects personal decisions to the
+original forecasts, outcomes, replays and the Week 8 meeting. See the
 [coached game architecture](docs/week7-architecture.md).
 
 **Week 6 — Can You Beat the Experts?** opens Game Day after the first

@@ -41,7 +41,7 @@ var SeasonCore = (function () {
     var f = family(sport), k = KEYS[f], keys = k[position] || k.all;
     // Never reinterpret an earlier vector or fill its missing history with
     // zero. A version belongs to a game, including when histories are joined.
-    if (statsVersion === 2) {
+    if (statsVersion === 2 || coached && statsVersion === 3) {
       if (f === 'soccer' && position !== 'GK') {
         keys = keys.concat(['passAttempts','passCompletions','keyPasses']);
         if (position !== 'FWD') keys = keys.concat(['tackles','tacklesWon','interceptions']);
@@ -62,8 +62,8 @@ var SeasonCore = (function () {
       // the coached box and all pooled rates, retaining every legacy vector.
       if (coached) {
         var unsupported = {
-          basketball:['ftm','fta','blocks','offensiveRebounds'],
-          football:['sacks','sacksAllowed','interceptions','interceptionsThrown'],
+          basketball:statsVersion===3 ? ['blocks'] : ['ftm','fta','blocks','offensiveRebounds'],
+          football:statsVersion===3 ? ['sacks','sacksAllowed'] : ['sacks','sacksAllowed','interceptions','interceptionsThrown'],
           baseball:['errors','unearnedRuns','hbp','sacFlies'],
           softball:['errors','unearnedRuns','hbp','sacFlies']
         }[f] || [];
@@ -91,7 +91,7 @@ var SeasonCore = (function () {
   function numbers(vector, version) {
     var data = vector.length === 1 && typeof vector[0] === 'string' ?
       Array.from(vector[0]).map(function (c) { return c.charCodeAt(0) - 256; }) : vector;
-    if (version !== 2) return data;
+    if (version !== 2 && version !== 3) return data;
     var out = [];
     for (var i = 0; i < data.length; i++) {
       var n = data[i];
@@ -107,9 +107,9 @@ var SeasonCore = (function () {
     var data = [];
     for (var i = 0; i < vector.length; i++) {
       var n = vector[i];
-      if (version === 2 && n < 128 && vector[i+1] < 128) data.push(16384 + 128*n + vector[++i]);
+      if ((version === 2 || version === 3) && n < 128 && vector[i+1] < 128) data.push(16384 + 128*n + vector[++i]);
       else {
-        if (version === 2 && n >= 16384) data.push(32768);
+        if ((version === 2 || version === 3) && n >= 16384) data.push(32768);
         data.push(n);
       }
     }
@@ -1025,8 +1025,9 @@ var SeasonCore = (function () {
   function validateScores(saved, games, rosters) {
       var f = family(saved.sportKey);
       games.forEach(function (g) {
-        if (g[5].statsVersion !== undefined && g[5].statsVersion !== 2) fail('Unknown statistics version.');
         var coached = !!saved.coachedGameId && studentGame(g);
+        if (g[5].statsVersion !== undefined && g[5].statsVersion !== 2 &&
+            !(coached && g[5].statsVersion === 3)) fail('Unknown statistics version.');
         var boxes = [g[1], g[2]].map(function (team, i) {
           var roster = rosters[team], rows = g[6 + i];
           rows.forEach(function (row) {
@@ -1039,7 +1040,7 @@ var SeasonCore = (function () {
         for(var side=0;side<2;side++){var own=t[side],other=t[1-side],score=g[side+3],otherScore=g[4-side],bad=false;
           if(f==='basketball')bad=own.points!==score||own.minutes!==200+25*g[5].overtimes||own.points!==2*own.fgm+own.threePm+(own.ftm||0)||own.fgm>own.fga||own.threePm>own.threePa||own.ftm>own.fta;
           else if(f==='soccer')bad=own.goals!==score||own.minutes!==990||own.goalsAllowed!==otherScore||own.saves+own.goalsAllowed!==other.shotsOnTarget;
-          else if(f==='volleyball'){var setPoints=g[5].sets.reduce(function(n,set){return n+set[side];},0),setWins=g[5].sets.filter(function(set){return set[side]>set[1-side];}).length;bad=setWins!==score||own.kills+own.aces+(g[5].statsVersion===2?0:own.blocks)+other.attackErrors+other.serviceErrors!==setPoints||own.assists!==own.kills;}
+          else if(f==='volleyball'){var setPoints=g[5].sets.reduce(function(n,set){return n+set[side];},0),setWins=g[5].sets.filter(function(set){return set[side]>set[1-side];}).length;bad=setWins!==score||own.kills+own.aces+(g[5].statsVersion>=2?0:own.blocks)+other.attackErrors+other.serviceErrors!==setPoints||own.assists!==own.kills;}
           else if(f==='football'){
             var tries = g[5].twoPoints || [0,0], touchdowns = (own.passTd||0)+(own.rushTd||0);
             bad=!Array.isArray(tries)||tries.length!==2||!Number.isInteger(tries[side])||tries[side]<0||
@@ -1051,7 +1052,7 @@ var SeasonCore = (function () {
           else {
             bad = own.runs !== score || own.rbi !== score || own.earnedRuns + (own.unearnedRuns || 0) !== otherScore ||
               own.hits !== other.hitsAllowed || own.walks !== other.walksAllowed;
-            if (g[5].statsVersion === 2) {
+            if (g[5].statsVersion >= 2) {
               bad = bad || own.plateAppearances !== own.ab + own.walks + (own.hbp || 0) + own.sacHits + (own.sacFlies || 0) ||
                 own.plateAppearances !== other.battersFaced || own.battingStrikeouts !== other.strikeouts ||
                 own.steals !== other.stealsAllowed || own.caughtStealing !== other.runnersCaught || own.putouts !== own.outs;
@@ -1062,7 +1063,7 @@ var SeasonCore = (function () {
                 own.plateAppearances !== own.ab + own.walks + (own.hbp || 0) + own.sacHits + (own.sacFlies || 0);
             }
           }
-          if (g[5].statsVersion === 2) {
+          if (g[5].statsVersion >= 2) {
             if (f === 'football') bad = bad || own.passAttempts !== own.targets ||
               own.passBlockSnaps !== 5 * (own.passAttempts + (own.sacksAllowed || 0)) || own.inside20 > own.punts;
             if (f === 'soccer') bad = bad || own.passCompletions > own.passAttempts ||

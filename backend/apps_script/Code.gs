@@ -4,6 +4,9 @@ var STORAGE_SHEET_NAME_ = 'Games';
 
 var GAME_SEGMENT_SIZE_ = 40000;
 var GAME_MAX_SEGMENTS_ = 12;
+// Modern coached games retain every option, forecast and observation.
+// Store lossless gzip as web-safe text, in the existing journaled row only.
+var COACH_MAX_SEGMENTS_ = 80;
 
 // Large histories stay in their own Games row. Column D holds either the
 // original JSON or a versioned index into the same journaled row image.
@@ -11,10 +14,13 @@ var GAME_MAX_SEGMENTS_ = 12;
 function gameManifest_(value) {
   if (typeof value !== 'string' || value.indexOf('{"format":"sm400-segments-') !== 0) return null;
   var manifest = JSON.parse(value);
-  if (manifest.format !== 'sm400-segments-v1' ||
+  var compressed = manifest.format === 'sm400-segments-v2';
+  var limit = compressed ? COACH_MAX_SEGMENTS_ : GAME_MAX_SEGMENTS_;
+  if ((compressed ? !Number.isSafeInteger(manifest.original) || manifest.original < 1 || manifest.original > 16000000 :
+        manifest.format !== 'sm400-segments-v1') ||
       !Number.isSafeInteger(manifest.start) || manifest.start < 4 || manifest.start > 18000 ||
-      !Number.isSafeInteger(manifest.count) || manifest.count < 1 || manifest.count > GAME_MAX_SEGMENTS_ ||
-      !Number.isSafeInteger(manifest.length) || manifest.length < 1 || manifest.length > GAME_SEGMENT_SIZE_ * GAME_MAX_SEGMENTS_)
+      !Number.isSafeInteger(manifest.count) || manifest.count < 1 || manifest.count > limit ||
+      !Number.isSafeInteger(manifest.length) || manifest.length < 1 || manifest.length > GAME_SEGMENT_SIZE_ * limit)
     throw new Error('Invalid game segment manifest.');
   return manifest;
 }
@@ -31,6 +37,11 @@ function readGameState_(cells) {
   }).join('');
   if (parts.length !== manifest.count || value.length !== manifest.length || hashToken_(cells[0] + '|' + value) !== manifest.hash)
     throw new Error('Incomplete game history.');
+  if (manifest.format === 'sm400-segments-v2') {
+    var bytes = Utilities.base64DecodeWebSafe(value);
+    value = Utilities.ungzip(Utilities.newBlob(bytes, 'application/x-gzip', 'game.json.gz')).getDataAsString('UTF-8');
+    if (value.length !== manifest.original) throw new Error('Incomplete coached game.');
+  }
   return JSON.parse(value);
 }
 
@@ -38,13 +49,20 @@ function gameCells_(row, extras, reservedWidth) {
   var value = JSON.stringify(row.state);
   var cells = [row.gameId, row.codeHash, row.enabled, value].concat(extras || []);
   if (value.length <= 49000 && !(row.state.league && row.state.league.poll)) return cells;
+  var league = row.state.league;
+  var compressed = league && league.coach && league.coach.game && league.coach.game.version === 2;
+  var original = value.length;
+  if (compressed) {
+    var blob = Utilities.newBlob(value, 'application/json', 'game.json');
+    value = Utilities.base64EncodeWebSafe(Utilities.gzip(blob).getBytes());
+  }
   var start = cells.length;
   while (start > 4 && cells[start - 1] === '') start--;
   start = Math.max(start, reservedWidth || 4);
   while (cells.length < start) cells.push('');
   var count = 0;
   for (var offset = 0; offset < value.length; count++) {
-    if (count >= GAME_MAX_SEGMENTS_) SportsStorage.fail('CAPACITY', 'This season has reached its storage limit. Your progress is unchanged.', false);
+    if (count >= (compressed ? COACH_MAX_SEGMENTS_ : GAME_MAX_SEGMENTS_)) SportsStorage.fail('CAPACITY', 'This season has reached its storage limit. Your progress is unchanged.', false);
     var end = Math.min(offset + GAME_SEGMENT_SIZE_, value.length);
     var last = value.charCodeAt(end - 1);
     if (end < value.length && last >= 0xd800 && last <= 0xdbff) end--;
@@ -52,7 +70,8 @@ function gameCells_(row, extras, reservedWidth) {
     cells[start + count] = 'sm400:' + count + ':' + value.slice(offset, end);
     offset = end;
   }
-  cells[3] = JSON.stringify({ format: 'sm400-segments-v1', start: start, count: count, length: value.length,
+  cells[3] = JSON.stringify({ format: compressed ? 'sm400-segments-v2' : 'sm400-segments-v1',
+    original: compressed ? original : undefined, start: start, count: count, length: value.length,
     hash: hashToken_(row.gameId + '|' + value) });
   return cells;
 }
@@ -97,7 +116,7 @@ function sheetRepository_(spreadsheetId, lock) {
   return {
     maxStateLength: (GAME_SEGMENT_SIZE_ - 1) * GAME_MAX_SEGMENTS_,
     isReady: function () { return hasHeaders(sheet()); },
-    readAll: function () {
+    readAll: function (coachHash) {
       var target = sheet();
       if (!hasHeaders(target)) throw new Error('Storage headers are missing or invalid.');
       if (memoRows !== undefined) return JSON.parse(JSON.stringify(memoRows));
@@ -105,6 +124,18 @@ function sheetRepository_(spreadsheetId, lock) {
       if (count < 1) return [];
       if (count > 999) throw new Error('Storage exceeds the account capacity.');
       var values = target.getRange(2, 1, count, STORAGE_HEADERS_.length).getValues();
+      // A coaching transaction needs the full account index for authorization
+      // and activity attribution, but only its own season for the row journal.
+      // Never cache a partial snapshot for an instructor operation.
+      if (coachHash) return values.map(function(cells,index) {
+        var state = null;
+        if (cells[1] === coachHash) {
+          var manifest = gameManifest_(cells[3]);
+          if (manifest) cells = cells.concat(target.getRange(index + 2, 5, 1, manifest.start + manifest.count - 4).getValues()[0]);
+          state = readGameState_(cells);
+        }
+        return { rowIndex:index + 2, gameId:cells[0], codeHash:cells[1], enabled:cells[2], state:state };
+      });
       var width = 4;
       values.forEach(function (cells) {
         var manifest = gameManifest_(cells[3]);

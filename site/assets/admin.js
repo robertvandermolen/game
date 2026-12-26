@@ -1,23 +1,23 @@
-import { renderMeeting, bindMeeting } from "./meeting.js?v=20261225-experts";
-import { bindStatHelp } from "./stat-help.js?v=20261225-experts";
-import { renderCoach, bindCoach } from "./coach.js?v=20261225-experts";
-import { renderGameDay, bindGameDay } from "./game-day.js?v=20261225-experts";
+import { renderMeeting, bindMeeting } from "./meeting.js?v=20261225-sideline";
+import { bindStatHelp } from "./stat-help.js?v=20261225-sideline";
+import { renderCoach, bindCoach } from "./coach.js?v=20261225-sideline";
+import { renderGameDay, bindGameDay } from "./game-day.js?v=20261225-sideline";
 import { SPORT_IDS, sportLabel } from "./catalog.js?v=20261224-poll";
-import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261225-experts";
+import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261225-sideline";
 import { workingButton, workingNotice } from "./working.js?v=20261224-poll";
 import { escapeText as esc } from "./athletic-type.js?v=20261224-poll";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261224-poll";
 import { createPortraitObserver } from "./player-portraits.js?v=20261225-analytics";
-import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261225-experts";
-import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261225-experts";
+import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261225-sideline";
+import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261225-sideline";
 import { meeting1 } from "./board-data.js?v=20261224-poll";
-import { activeReport } from "./board-report.js?v=20261225-experts";
+import { activeReport } from "./board-report.js?v=20261225-sideline";
 
-import { renderOpeningFive, renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents, currentLeague } from "./season.js?v=20261225-experts";
-import { renderPoll, renderPollEvidence, bindPoll } from "./poll.js?v=20261225-experts";
+import { renderOpeningFive, renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents, currentLeague } from "./season.js?v=20261225-sideline";
+import { renderPoll, renderPollEvidence, bindPoll } from "./poll.js?v=20261225-sideline";
 
-import { bindSportsCentral } from "./broadcast.js?v=20261225-experts";
-import { renderPressRow, bindPressRow } from "./press-row.js?v=20261225-experts";
+import { bindSportsCentral } from "./broadcast.js?v=20261225-sideline";
+import { renderPressRow, bindPressRow } from "./press-row.js?v=20261225-sideline";
 
 const NAV = [["dashboard", "Dashboard", "▦"], ["accounts", "Accounts", "▤"], ["activity", "Activity History", "◷"], ["controls", "Game Controls", "⚑"], ["backups", "Backups", "▱"], ["settings", "Settings", "⚙"]];
 const FEATURES = [{ key: "recruiting", label: "Recruiting" }, { key: "teamStats", label: "Team statistics" }, { key: "advancedAnalytics", label: "Advanced analytics" }, { key: "gameLog", label: "Game log" }];

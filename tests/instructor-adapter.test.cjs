@@ -75,8 +75,12 @@ function fixture({ google = true } = {}) {
     Utilities: { DigestAlgorithm: { SHA_256: 'SHA_256' }, Charset: { UTF_8: 'UTF_8' },
       computeDigest: (_algorithm, value) => Array.from(crypto.createHash('sha256').update(value, 'utf8').digest()),
       getUuid: () => crypto.randomUUID(),
+      newBlob: value => ({getBytes:()=>Buffer.from(value),getDataAsString:()=>Buffer.from(value).toString('utf8')}),
+      gzip(blob) { return this.newBlob(require('node:zlib').gzipSync(blob.getBytes())); },
+      ungzip(blob) { return this.newBlob(require('node:zlib').gunzipSync(blob.getBytes())); },
+      base64DecodeWebSafe: value => Buffer.from(value,'base64url'),
       base64EncodeWebSafe: bytes => Buffer.from(bytes.map(value => (value + 256) % 256)).toString('base64url'),
-      newBlob: text => ({ getBytes: () => Array.from(Buffer.from(text, 'utf8')) }) },
+    },
     UrlFetchApp: { fetch(url, options) {
       locked(); network.push({ url, options: clone(options) });
       assert.equal(url, 'https://oauth2.googleapis.com/token'); assert.equal(options.followRedirects, false); assert.equal(options.validateHttpsCertificates, true);
@@ -814,13 +818,16 @@ test('Week 7 journal restores interrupted calls and a final before any read, kee
   function submit(change, interrupt) {
     const req = f.request('student.league.coach', { accessCode: CODES[2], expectedVersion: record.version, change });
     if (interrupt) {
-      if (interrupt === 'Games') f.failNextWrite('Games', 2, 1, row.length * 2 + 7);
+      if (interrupt === 'Games') f.failNextWrite('Games', 4, 1, 5);
       else f.failNextWrite(interrupt, 1, 1, 1);
       assert.equal(f.postRequest(req).error.code, 'UNAVAILABLE');
       const journal = f.jsonTab('_InstructorJournal');
       assert.equal(journal.requestId, req.requestId);
       assert.notEqual(journal.complete, true);
-      const durable = clone(f.context.readGameState_(journal.image.values[2]));
+      assert.equal(journal.schemaVersion, 2);
+      assert.equal(journal.image.rowIndex, 4);
+      assert.equal(journal.image.values.length, 1);
+      const durable = clone(f.context.readGameState_(journal.image.values[0]));
       const recovered = read();
       assert.equal(f.jsonTab('_InstructorJournal').complete, true);
       assert.deepEqual(clone(f.context.readGameState_(row)), durable);
@@ -839,11 +846,12 @@ test('Week 7 journal restores interrupted calls and a final before any read, kee
     return req;
   }
   submit({ stage: 'pregame', step: 'start', starterIds: record.league.coach.starterIds });
-  for (let index = 0; index < 3; index++) {
+  for (let index = 0; index < 8; index++) {
     const optionId = record.league.coach.game.pending.options[0].id;
     submit({ stage: 'call', step: 'choose', index, optionId }, index === 1 && 'Games');
     assert.equal(record.league.coach.game.calls.length, index + 1);
   }
+  submit({ stage: 'call', step: 'simulate', index: 8, frequency: 0, returnClose: false });
   const finish = submit({ stage: 'finish', step: 'finish' }, '_InstructorState');
   const review = submit({ stage: 'review', step: 'review', defend: 0, reconsider: 2 });
   assert.equal(record.progression.completedWeeks.week7, true);
@@ -851,7 +859,13 @@ test('Week 7 journal restores interrupted calls and a final before any read, kee
   const done = clone(f.context.readGameState_(row));
   assert.equal(done.league.poll.editions.length, 5);
   assert.deepEqual(done.league.coach.review, { defend: 0, reconsider: 2 });
-  assert.ok(JSON.parse(row[3]).count >= 4);
+  const compressed = JSON.parse(row[3]);
+  assert.equal(compressed.format, 'sm400-segments-v2');
+  assert.ok(compressed.count >= 1 && compressed.length < compressed.original);
+  assert.equal(compressed.original, JSON.stringify(done).length);
+  const corrupt = clone(row);
+  corrupt[compressed.start] += 'x';
+  assert.throws(() => f.context.readGameState_(corrupt));
   const inspected = detail(f, token, 'league-003');
   assert.deepEqual(inspected.progress.coach, record.league.coach);
   const reset = f.admin(token, 'admin.accounts.resetWeek', { target: target(inspected.account), week: 'week7',
@@ -865,4 +879,64 @@ test('Week 7 journal restores interrupted calls and a final before any read, kee
   assert.deepEqual(f.games().slice(0, 3).map(r => r.slice(0, 6)), prior);
   assert.equal(f.postRequest(finish).error.code, 'CONFLICT');
   assert.equal(f.postRequest(review).error.code, 'CONFLICT');
+});
+
+test('Thirty queued coaching saves write one verified row each and leave all other archives untouched', () => {
+  const {coachFixture} = require('./fixtures/coach.cjs');
+  const {apply} = require('../backend/apps_script/Coach.gs');
+  const f=fixture(), token=f.login(), sheet=f.sheets.get('Games');
+  const settings=f.admin(token,'admin.controls.get').data;
+  assert.ok(f.admin(token,'admin.controls.set',{week:'week7',enabled:true,expectedFeatureVersion:settings.featureVersion}).ok);
+  const state=JSON.parse(sheet.cells[3][3]);
+  state.sport=state.organization.sport='mens-volleyball';
+  const input=coachFixture(state.sport,{generatorVersion:4,branding:state.organization});
+  const save=change=>apply(input.world,input.state,change);
+  save({stage:'pregame',step:'start',starterIds:input.state.gameDay.starterIds});
+  const game=()=>input.state.coach.game;
+  const choose=index=>({stage:'call',step:'choose',index,optionId:game().pending.options[0].id,
+    ...(index>=8?{frequency:100,returnClose:false}:{})});
+  for (let index=0;index<8;index++) save(choose(index));
+  save({stage:'call',step:'continue',index:8,frequency:100,returnClose:false});
+  for(let i=8;i<22;i++) save(choose(i));
+  state.league=input.state;
+  const codes = Array.from({length:30},(_,i)=>hash('mock-class-'+i));
+  const start=sheet.cells.length;
+  for (const [i,code] of codes.entries()) sheet.cells.push(clone(f.context.gameCells_({
+    gameId:'league-'+String(i+start).padStart(3,'0'),codeHash:hash(code),enabled:true,state
+  },['private '+i,'=SUM(4,5)'],6)));
+  const first=f.post('student.get',{accessCode:codes[0]}).data.record;
+  const bits=flags=>Object.keys(flags).sort().map(k=>+flags[k]).join('');
+  const coachBase=bits(first.weeks)+'/'+bits(first.features);
+  const queued=codes.map(accessCode=>f.request('student.league.coach',{accessCode,coachBase,expectedVersion:state.version,change:choose(22)}));
+  f.events.length=0;
+  f.reads.length=0;
+  const sizes=[];
+  for(const [i,req] of queued.entries()) {
+    const result=f.postRequest(req);
+    assert.ok(result.ok,JSON.stringify(result.error));
+    assert.equal(result.data.coachUpdate.delta.calls,22);
+    assert.equal(result.data.coachUpdate.delta.game.calls.length,1);
+    sizes.push(JSON.stringify(result.data).length);
+    const row=sheet.cells[start+i];
+    assert.deepEqual(row.slice(4,6),['private '+i,'=SUM(4,5)']);
+    assert.equal(f.context.readGameState_(row).league.coach.game.calls.length,23);
+  }
+  const writes=f.events.filter(e=>e.sheet==='Games' && e.type==='write');
+  assert.deepEqual(writes.map(e=>e.row),codes.map((_,i)=>start+i+1));
+  assert.ok(writes.every(e=>e.rows===1));
+  assert.ok(f.reads.filter(e=>e.sheet==='Games').every(e=>e.columns<=4 || e.rows===1));
+  assert.ok(Math.max(...sizes)<JSON.stringify(first).length/5);
+  assert.equal(f.postRequest({...queued[0],requestId:crypto.randomUUID()}).error.code,'CONFLICT');
+  assert.ok(f.postRequest(queued[0]).data.replayed);
+  while(!game().finished) save(choose(game().calls.length));
+  save({stage:'finish',step:'finish'});
+  save({stage:'review',step:'review',defend:game().calls.length-1,reconsider:game().calls.length-2});
+  const {save:board,pick}=require('./fixtures/meetings.cjs');
+  const {bank}=board(input,8);
+  board(input,8,pick(bank),true);
+  const packed=clone(f.context.gameCells_({gameId:'league-004',codeHash:hash(codes[0]),enabled:true,state},[],4));
+  assert.deepEqual(clone(f.context.readGameState_(packed)),clone(state));
+  assert.ok(packed.every(c=>String(c).length<49000));
+  console.log('30 sequential mock transactions, delta/full characters',Math.max(...sizes),JSON.stringify(first).length,
+    '100% calls, Week 8 raw/packed chars, cells',game().calls.length,JSON.stringify(state).length,JSON.parse(packed[3]).length,packed.length-4);
 });

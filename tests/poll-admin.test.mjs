@@ -722,7 +722,7 @@ for (const [idx, sport] of sports.entries()) test(sport + ' · Week 7 transport,
   assert.deepEqual(f.db.rows[0].state.league, f.opening, 'opening pregame cannot save');
   let record = commit(start, idx === 0);
   assert.equal(record.league.coach.stage, 'call');
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 8; i++) {
     const game = record.league.coach.game;
     const optionId = game.pending.options[(idx + i) % game.pending.options.length].id;
     const change = { stage: 'call', step: 'choose', index: i, optionId };
@@ -753,6 +753,7 @@ for (const [idx, sport] of sports.entries()) test(sport + ' · Week 7 transport,
       assert.deepEqual(validateRecord(restored), record);
     }
   }
+  record = commit({ stage: 'call', step: 'simulate', index: 8, frequency: 0, returnClose: false });
   assert.equal(record.league.coach.stage, 'finish');
   assert.equal(f.db.rows[0].state.league.poll.checkpoint, 'forecast');
   if (idx === 0) {
@@ -797,7 +798,7 @@ for (const [idx, sport] of sports.entries()) test(sport + ' · Week 7 transport,
   assert.equal(detail.progress.poll.throughRound, 13);
   assert.equal(detail.progress.coach.stage, 'complete');
   assert.deepEqual(detail.progress.coach.review, complete.league.coach.review);
-  assert.equal(detail.activity.filter(e => e.type === 'coach-call').length, 3);
+  assert.equal(detail.activity.filter(e => e.type === 'coach-call').length, 8);
   assert.equal(detail.activity.filter(e => e.type === 'coach-final').length, 1);
   assert.equal(f.teacher('dashboard.overview').summary.coachReviewsCompleted, 1);
   const target = f.target();
@@ -931,4 +932,40 @@ for (const week of [4,8]) test('Week ' + week + ' · meeting access, idempotency
   assert.deepEqual(f.db.rows[0].state.league,f.opening);
   assert.deepEqual(f.db.rows[1],before[1]);
   assert.deepEqual(f.db.rows[0].state.receipts,[]);
+});
+
+test('Coaching append responses match a full reload, recover under contention and fall back on permission changes', async () => {
+  const f = coachService('womens-soccer'), wire = [];
+  f.override('week7',true);
+  let blocked = true;
+  const session = createSession({
+    makeRequest: (action,fields) => ({action,requestId:randomUUID(),...fields}),
+    send({action,requestId,...fields}) {
+      if (fields.coachBase && blocked) {
+        blocked = false;
+        throw Object.assign(new Error('Another account holds the script lock'),{code:'BUSY'});
+      }
+      const result=f.send(action,fields,requestId);
+      assert.ok(result.ok,JSON.stringify(result.error));
+      if (fields.coachBase) wire.push(result.data);
+      return result.data;
+    }
+  });
+  const starterIds=(await session.login(accessCode)).league.coach.starterIds;
+  let record=await session.saveCoach({stage:'pregame',step:'start',starterIds});
+  for (let index=0;index<=8;index++) {
+    const previous=record.league.coach.game;
+    if (index===3) f.override('week3',false);
+    record=await session.saveCoach(index<8 ? {stage:'call',step:'choose',index,optionId:previous.pending.options[0].id} :
+      {stage:'call',step:'simulate',frequency:0,returnClose:false,index});
+    if (index===3) assert.ok(wire[index].record && !record.league.season);
+    else {
+      const {delta}=wire[index].coachUpdate;
+      assert.equal(delta.events,previous.events.length);
+      assert.equal(delta.calls,index);
+      assert.ok(!wire[index].record && !delta.game.cursor && !delta.game.seed);
+    }
+    assert.deepEqual(record,validateRecord(f.send('student.get',{accessCode}).data.record));
+  }
+  assert.equal(record.league.coach.stage,'finish');
 });

@@ -438,6 +438,14 @@ up to each unresolved call. Keep future outcomes and private inputs off the
 client. Replay, skipping, inspection, refreshes and relocks cannot resolve
 decisions, reroll events or post a result.
 
+Require eight personal decisions on newly started games. Advance assistant
+plays in server batches and offer full playback on demand. At eight calls,
+offer 0%, 25%, 50%, 75% or 100% of eligible opportunities, initially 50%.
+Return control before critical late plays by default, including at 0%.
+Honor an explicit opt-out. Credited calls and Week 8 evidence must come
+only from personal selections. Keep completed and unfinished three-call
+archives on their original engine. New starts after reset use current rules.
+
 Use the same event history for overhead animation, player statistics, scores,
 commentary and win estimates. Preserve the approved tactical preview and
 stationary transition into live action across all nine sport variants.

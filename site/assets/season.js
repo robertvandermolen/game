@@ -1,10 +1,10 @@
 import "./performance-options.js?v=20261225-experts";
-import { openingCard } from "./simulation.js?v=20261225-experts";
+import { openingCard } from "./simulation.js?v=20261225-sideline";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { seasonStatHelp, statTerm, evidenceTerm, metricNumber } from "./stat-help.js?v=20261225-experts";
+import { seasonStatHelp, statTerm, evidenceTerm, metricNumber } from "./stat-help.js?v=20261225-sideline";
 
-import { logo, renderSportsCentral } from "./broadcast.js?v=20261225-experts";
+import { logo, renderSportsCentral } from "./broadcast.js?v=20261225-sideline";
 
 const number = value => Number.isFinite(value) ? new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value) : 'Unavailable';
 const measured = (stat, value, spread = false) => metricNumber(stat, value, "Unavailable", spread);

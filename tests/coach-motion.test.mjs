@@ -13,13 +13,18 @@ const locations = frame => frame.players.map(({x,y}) => [x,y]);
 const ids = frame => frame.players.map(({side,id})=>side+"-"+id);
 const positions = frame => frame.players.map(({x,y,id,side,r})=>[x,y,id,side,r]);
 
-for (const [i,sportKey] of sports.entries()) test(sportKey+" • selected routes match live positions and recorded participants",()=>{
+for (const legacy of [true,false]) for (const [i,sportKey] of sports.entries()) test(
+  sportKey+(legacy ? " • legacy" : " • expanded")+" • selected routes match live positions and recorded participants",()=>{
   const family = sportKey.replace(/^(mens|womens)-/,"");
   const {state,league} = fixture(sportKey);
   const input = {sportKey,home:i%2,seed:"motion-"+sportKey,usageAdjustment:state.season.decision.usageAdjustment,
     win:.52,draw:0,players:[league.roster,league.opponents[0].roster],starters:state.season.starters.slice(0,2)};
-  let game = Engine.start(input);
+  let game = legacy ? Engine.startLegacy(input) : Engine.start(input);
   while (game.pending) {
+    if (game.awaitingControls) {
+      game = Engine.control(input,game,{frequency:25,returnClose:true});
+      continue;
+    }
     const {options,event,eventIndex} = game.pending;
     const unchanged = structuredClone(event);
     const neutral = samplePlay(family,event,null,0);

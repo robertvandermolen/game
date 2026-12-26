@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { coachFixture, sports } from './fixtures/coach.cjs';
+import { coachFixture, sports, legacyStart } from './fixtures/coach.cjs';
 import { validateRecord } from '../site/assets/api.js';
 import { bindCoach, renderCoach, validPicks } from '../site/assets/coach.js';
 import { samplePlay } from '../site/assets/coach-routes.js';
 import { box, breakdown, clockAt, frameAt, likelihood, livePanel, moveCursor, percent,
-  playbook, probabilityChart, totals } from '../site/assets/coach-broadcast.js';
+  playbook, probabilityChart, totals, startCursor } from '../site/assets/coach-broadcast.js';
 import { escapeText as esc } from '../site/assets/athletic-type.js';
 import { parseManagementRoute, routeAllowed } from '../site/assets/management.js';
 import { renderNavigation } from '../site/assets/navigation.js';
@@ -26,7 +26,8 @@ const count = (html, token) => html.split(token).length - 1;
 const check = html => assert.doesNotMatch(html, /undefined|NaN|Infinity|\[object Object\]|<script|correct play|recommended play|best play/i);
 
 function fixture(sport) {
-  const { state, world, org } = coachFixture(sport);
+  const source = coachFixture(sport);
+  const { state, world, org } = source;
   const at = '2026-12-24T10:00:00.000Z';
   const organization = { ...org, creationStatus:'created', createdAt:at,
     organizationId:'10000000-0000-4000-8000-000000000001' };
@@ -37,7 +38,8 @@ function fixture(sport) {
     return validateRecord(Storage.publicRecord(row, features));
   }
   function save(change) {
-    Coach.apply(world,state,change);
+    if (change.step === "start") legacyStart(source,change.starterIds);
+    else Coach.apply(world,state,change);
     row.state.version++;
     return read();
   }
@@ -145,7 +147,8 @@ function verifyCall(c,index) {
   assert.ok(html.includes(esc(call.situation)) && html.includes(esc(call.metric)));
   assert.equal(count(html,'aria-pressed="false"'),call.options.length);
   assert.match(html,/data-coach-save="choose" disabled/);
-  assert.doesNotMatch(risks,/Your call|Expected win chance/);
+  assert.doesNotMatch(risks,/Your call/);
+  assert.equal(count(risks,'Expected win chance'),call.options.length);
   for (const option of call.options) {
     const cursor = {index:call.eventIndex,seconds:0,selected:option.id};
     const preview = moveCursor(g,cursor,86400);
@@ -206,7 +209,7 @@ function verifyTransition(c,index,option) {
   for (const html of [result,chart,updated,box(c,end+1)]) check(html);
 }
 
-for (const [i,sport] of sports.entries()) test(sport+' · scouting, decisions, skipped and timed playback, final, review and replay', () => {
+for (const [i,sport] of sports.entries()) test(sport+' · legacy scouting, decisions, skipped and timed playback, final, review and replay', () => {
   const f = fixture(sport);
   let record = f.read(), c = record.league.coach;
   const scouting = screen(record,'pregame',/Scout/);
@@ -246,9 +249,14 @@ for (const [i,sport] of sports.entries()) test(sport+' · scouting, decisions, s
       assert.ok(screenHtml.includes('data-c7-action="'+action+'"'));
     }
     verifyCall(c,index);
+    assert.equal(frameAt(c.game,startCursor(c.game,{})).phase,'preview');
     const {options} = c.game.pending, option = options[(i+index)%options.length];
     record = f.save({stage:'call',step:'choose',index,optionId:option.id});
     verifyTransition(record.league.coach,index,option);
+    const savedGame = record.league.coach.game;
+    const automatic = startCursor(savedGame,{justCalled:true});
+    assert.equal(automatic.index,savedGame.calls[index].eventIndex);
+    assert.equal(moveCursor(savedGame,automatic,7).atEnd,true);
   }
   c = record.league.coach;
   assert.match(screen(record,'finish',/record the result/),/data-coach-save="finish"/);
@@ -262,14 +270,22 @@ for (const [i,sport] of sports.entries()) test(sport+' · scouting, decisions, s
   record = f.save({stage:'finish',step:'finish'});
   c = record.league.coach;
   const review = screen(record,'review',/defend/);
-  assert.equal(count(review,'c7-call-card'),3);
+  assert.equal(count(review,'data-c7-row='),g.calls.length);
+  assert.equal(count(review,'data-c7-marker='),g.calls.length);
   assert.ok(review.includes(g.score.join(' – ')));
-  assert.equal(count(review,'Expected after your choice'),3);
-  assert.equal(count(review,'After the actual play'),3);
-  assert.equal(count(review,' · Your call'),3);
-  assert.equal(count(review,'Expected win chance'),g.calls.reduce((sum,call) => sum+call.options.length,0));
   assert.equal(review.includes('Draw chance'),sport.endsWith('soccer'));
-  for (const call of g.calls) assert.ok(review.includes(esc(call.outcome)));
+  for (const [selectedCall,call] of g.calls.entries()) {
+    const focused = renderCoach(c,{selectedCall});
+    check(focused);
+    assert.equal(count(focused,'c7-call-card'),1);
+    const card = focused.split('c7-call-card')[1];
+    assert.ok(card.includes(esc(call.outcome)));
+    assert.equal(count(card,'Expected after your choice'),1);
+    assert.equal(count(card,'After the actual play'),1);
+    assert.equal(count(card,' · Your call'),1);
+    assert.equal(count(card,'Expected win chance'),call.options.length);
+    assert.ok(card.includes('data-c7-replay="' + call.eventIndex + '"'));
+  }
   assert.match(review,/data-coach-save="review" disabled/);
   const choices = {}, form2 = inputs(c,choices);
   form2.picks[0].change('0');
@@ -287,7 +303,8 @@ for (const [i,sport] of sports.entries()) test(sport+' · scouting, decisions, s
   assert.match(saved,/Defend call 1 · Reconsider call 3/);
   assert.doesNotMatch(saved,/data-coach-save|data-c7-pick/);
   assert.ok(saved.indexOf('data-week-complete="7"') < saved.indexOf('Coaching Review'));
-  assert.equal(count(saved,'data-c7-replay='),4);
+  assert.equal(count(saved,'data-c7-replay='),2);
+  assert.equal(count(saved,'data-c7-watch='),g.events.length);
   const replay = renderCoach(record.league.coach,{replay:g.calls[2].eventIndex});
   assert.match(replay,/Back to review/);
   assert.doesNotMatch(replay,/data-coach-save/);

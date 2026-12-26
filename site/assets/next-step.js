@@ -89,10 +89,14 @@ function gameDay(league) {
 // completion rules. A lesson can reuse another lesson's destination and steps.
 function coaching({ coach }) {
   if (!coach) return null;
+  const played = coach.game?.calls.length || 0;
+  const minimum = coach.game?.version === 2 ? 8 : 3;
   const copy = {
-    pregame: "Scout your opponent and set the starting lineup.",
-    call: "Resume the game and make coaching call " + (1 + (coach.game?.calls.length || 0)) + " of 3.",
-    finish: "Watch the final stretch and record the result.",
+    pregame: "Scout your opponent and start the game with your lineup.",
+    call: played < minimum ? `Resume the game and make coaching call ${played + 1} of ${minimum}.` :
+      coach.game?.pending?.closeReturn ? "Take the next call in a close game or hand it back to your assistant." :
+        "Resume coaching or let your assistant finish the game.",
+    finish: "Return to Game Day and record the result.",
     review: "Choose a call to defend and a different call to reconsider."
   };
   return copy[coach.stage] ? task("coach", "coach", copy[coach.stage]) : null;

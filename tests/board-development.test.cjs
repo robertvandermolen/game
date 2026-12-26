@@ -133,9 +133,10 @@ test('soccer · tied ranks, a draw, one eligible game and a single weighted fact
   apply('lab','lock',{formula});
   apply('second','simulate',{starterIds});
   Coach.apply(world,state,{stage:'pregame',step:'start',starterIds});
-  for (let index=0;index<3;index++) {
+  for (let index=0;index< 8;index++) {
     Coach.apply(world,state,{stage:'call',step:'choose',index,optionId:state.coach.game.pending.options[0].id});
   }
+  Coach.apply(world,state,{ stage: 'call', step: 'simulate', index: 8, frequency: 0, returnClose: false });
   Coach.apply(world,state,{stage:'finish',step:'finish'});
   Coach.apply(world,state,{stage:'review',step:'review',defend:1,reconsider:2});
   const original = League.validate(state,org);

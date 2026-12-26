@@ -1,7 +1,7 @@
 // Game Day camera. Playback time and recorded events come from the caller.
 // No separate clock, game logic, animation queue or storage exists here.
-import {WIDTH, HEIGHT, paintSurface, downMarker, mix} from "./coach-surface.js?v=20261225-coach7";
-import {samplePlay} from "./coach-routes.js?v=20261225-coach7";
+import {WIDTH, HEIGHT, paintSurface, downMarker, mix} from "./coach-surface.js?v=20261225-sideline";
+import {samplePlay} from "./coach-routes.js?v=20261225-sideline";
 
 const TAU = 2 * Math.PI;
 const BLUE = "#83d5ff", NAVY = "#0a2142", WHITE = "#ffffff";

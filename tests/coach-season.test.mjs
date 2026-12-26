@@ -88,7 +88,7 @@ for (const sport of sports) {
     const before = League.projectPoll(original, f.league);
     const oldDay = League.projectGameDay(original, f.league);
     let view = first;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 8; i++) {
       const call = view.game.pending;
       assert.equal(view.stage, 'call');
       assert.equal(view.game.calls.length, i);
@@ -116,6 +116,9 @@ for (const sport of sports) {
       state = applied;
       view = next;
     }
+    assert.equal(view.game.awaitingControls, true);
+    state = change(f, state, { stage: 'call', step: 'simulate', index: 8, frequency: 0, returnClose: false });
+    view = read(f, state);
     assert.equal(view.stage, 'finish');
     assert.equal(view.game.finished, true);
     assert.equal(view.game.pending, null);
@@ -168,7 +171,7 @@ for (const sport of sports) {
     assert.ok(post.media.stories.some(s => s.gameId === pregame.gameId && s.eventId.startsWith('event-day-')));
     const merged = currentLeague({ ...f.league, season, poll: post, gameDay: day });
     assert.match(renderPlayerSeason(merged, starterIds[0]), new RegExp(pregame.gameId));
-    for (const choices of [[0,0],[1,3],[-1,1],[0,'2']]) {
+    for (const choices of [[0,0],[1,8],[-1,1],[0,'2']]) {
       const request = { stage: 'review', step: 'review', defend: choices[0], reconsider: choices[1] };
       assert.throws(() => Coach.apply(f.world, copy(posted), request), bad);
     }
@@ -231,4 +234,34 @@ test('A later coached away fixture can follow a bye without a second automatic s
   assert.deepEqual(segments, previous);
   assert.throws(() => Season.playSegment(world, segments, 22, ids, { id: game.id, result }), bad);
   assert.throws(() => Season.playSegment(world, segments, 21, ids, { id: fixture.id, result }), bad);
+});
+
+test('Legacy calls survive reopening, posting, review, Board Meeting 2 and an authorized reset to the new engine', () => {
+  const {legacyStart} = require('./fixtures/coach.cjs');
+  const {save,pick} = require('./fixtures/meetings.cjs');
+  const f = coachFixture('football',{generatorVersion:2});
+  const original=copy(f.state);
+  legacyStart(f);
+  const current=()=>read(f,f.state);
+  const send=action=>{ f.state=change(f,copy(f.state),action); };
+  for (let index=0;index<3;index++) {
+    const before=current().game;
+    assert.equal(before.version,undefined);
+    assert.throws(()=>change(f,f.state,{stage:'call',step:'simulate',frequency:0,returnClose:false,index}),bad);
+    send({stage:'call',step:'choose',index,optionId:before.pending.options[0].id});
+    assert.deepEqual(current().game.events.slice(0,before.events.length),before.events);
+  }
+  send({stage:'finish',step:'finish'});
+  send({stage:'review',step:'review',defend:1,reconsider:2});
+  const finished=copy(f.state.coach);
+  const {bank}=save(f,8);
+  save(f,8,pick(bank),true);
+  assert.deepEqual(f.state.coach,finished);
+  assert.equal(current().game.calls.length,3);
+  assert.equal(League.completion(f.state).week8,true);
+  f.state=Reset.resetFrom(f.state,f.org,'week7').league;
+  assert.deepEqual(f.state,original);
+  send({stage:'pregame',step:'start',starterIds:current().starterIds});
+  assert.equal(current().game.version,2);
+  assert.equal(current().game.calls.length,0);
 });

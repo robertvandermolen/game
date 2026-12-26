@@ -108,8 +108,9 @@ test("new meetings retain two Letter pages, four editable slides, accurate workb
     if (submitted) {
       const coach = change => { f.state = League.apply(f.state,f.org,{type:"coach",change}); };
       coach({stage:"pregame",step:"start",starterIds:f.state.gameDay.starterIds});
-      for (let index=0;index<3;index++) coach({stage:"call",step:"choose",index,
+      for (let index=0;index< 8;index++) coach({stage:"call",step:"choose",index,
         optionId:f.state.coach.game.pending.options[0].id});
+      coach({ stage: 'call', step: 'simulate', index: 8, frequency: 0, returnClose: false });
       coach({stage:"finish",step:"finish"});
       coach({stage:"review",step:"review",defend:0,reconsider:2});
     }

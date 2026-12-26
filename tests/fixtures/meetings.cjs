@@ -10,10 +10,11 @@ function ready(sport, week, options = {}) {
   if (week === 8) {
     const coach = change => { f.state = League.apply(f.state, f.org, {type:'coach', change}); };
     coach({stage:'pregame',step:'start',starterIds:f.state.gameDay.starterIds});
-    for (let index = 0; index < 3; index++) {
+    for (let index = 0; index < 8; index++) {
       const options = League.projectCoach(f.state, f.league).game.pending.options;
       coach({stage:'call', step:'choose', index, optionId:options[index % options.length].id});
     }
+    coach({ stage: 'call', step: 'simulate', index: 8, frequency: 0, returnClose: false });
     coach({stage:'finish',step:'finish'});
     coach({stage:'review',step:'review',defend:0,reconsider:2});
   }

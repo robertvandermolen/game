@@ -2,7 +2,7 @@
 // and distinct presenter cues. No roster lookup or game request is needed.
 import PptxGenJS from "./vendor/pptxgen.bundle.js?v=4.0.1";
 import { finishSlides } from "./board-slide-package.js?v=20261225-board2";
-import { teamArt } from "./board-pdf.js?v=20261225-experts";
+import { teamArt } from "./board-pdf.js?v=20261225-sideline";
 import { palette, meetingTitle, subheading, fanQuote, scaleFor, columnWidths } from "./board-brief-layout.js?v=20261225-board2";
 
 const L=.56, W=13.333333-2*L, MUTED="50637B", WHITE="FFFFFF", FONT="Arial";
@@ -242,7 +242,7 @@ export async function slideArtwork(report) {
     const d=panel?.diagram;
     if (!d) continue;
     // Draw only the stationary tactical frame for this actual recorded call.
-    const {createField}=await import("./coach-motion.js?v=20261225-coach7");
+    const {createField}=await import("./coach-motion.js?v=20261225-sideline");
     const canvas=document.createElement("canvas");
     const field=createField(canvas,{...d,sportKey,logos:[crest,null]});
     try {

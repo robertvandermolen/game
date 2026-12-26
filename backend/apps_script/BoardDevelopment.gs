@@ -432,6 +432,68 @@ var BoardDevelopment = (function () {
     var ids = call.options.map(function (o) { return o.id; });
     function has(id) { return ids.indexOf(id) >= 0; }
     var score = call.event.scoreBefore;
+    // A modern option can describe a contingency. For example, a coach can
+    // send a runner on a single even if the actual play ends in a strikeout.
+    // Ask only about the choice available before that outcome.
+    if (c.modern) {
+      var defense = call.event.side === 1;
+      if (c.family === 'basketball') {
+        if (has('foul')) return ['clock','How much time was worth trading for two free throws?',
+          'Track the clock and points conceded on our next late fouls.'];
+        if (defense) return ['pressure','How did the chance of a clean stop compare with the risk of a second shot?',
+          'Count turnovers, missed shots and second chances over our next ten defensive possessions.'];
+        if (has('wing')) return ['wing','How did a fresh wing change the choice of shot?',
+          'Compare shot attempts and points for both wings in their next shifts.'];
+        return ['shot','How did the time left affect the value of a three?',
+          'Compare makes and attempts inside and outside the arc before our next late possession.'];
+      }
+      if (c.soccer) {
+        if (call.event.isCorner) return defense ?
+          ['marking','How did our coverage affect the chance of conceding from this corner?',
+            'Count shots and goals allowed on the next five corners.'] :
+          ['corner','How did the delivery affect our chance of a goal and our chance of a draw?',
+            'Track shots on target and goals from our next five corners.'];
+        return defense ?
+          ['cover','How much room could we give their attack at that score?',
+            'Track shots on target allowed in the next match under similar pressure.'] :
+          ['attack','How much counterattack risk could we take at that score?',
+            'Compare our shots and the counters we concede on our next ten attacks.'];
+      }
+      if (c.family === 'volleyball') {
+        if (has('power')) return ['serve','How did serve placement change the risks of an ace and a fault?',
+          'Count aces, service errors and points won on our next ten serves.'];
+        return defense ?
+          ['block','How did we balance blocking the first attack with covering a second swing?',
+            'Track blocks and points allowed on the next ten opposing attacks.'] :
+          ['attack','How did the chance of a first-swing kill compare with winning the rally?',
+            'Compare kills and errors per attack over our next two sets.'];
+      }
+      if (c.family === 'football') {
+        if (call.event.tryPoint) return defense ?
+          ['deny','How did our coverage affect the chance of giving up two points?',
+            'Review the yardage and coverage on the next two conversion attempts we face.'] :
+          ['conversion','How did the score affect our conversion choice?',
+            'Compare the score gap and time left with the available tries after our next touchdown.'];
+        if (defense) return ['coverage','How much yardage could we risk to get a stop?',
+          'Compare short gains and first downs allowed on the next ten defensive snaps.'];
+        if (has('punt') || has('fieldGoal')) return ['kick','How did a kick compare with keeping the drive alive?',
+          'Review field position, yards to go and the score on our next three kicking decisions.'];
+        return ['distance','How much was an extra yard worth at this spot on the field?',
+          'Track yards gained and first downs on our next ten plays at this distance.'];
+      }
+      if (has('relief')) return ['bullpen','How did a fresh pitcher compare with keeping the current pitcher?',
+        'Compare hits and walks per inning for both pitchers after two more outings.'];
+      if (defense) return ['pitch','How did the chance of a walk compare with the risk of an extra-base hit?',
+        'Count walks and extra-base hits allowed over the next ten batters.'];
+      if (has('send')) return ['tag','If the batter singled, how much was a chance to score worth?',
+        'Review the next five singles with a runner on second, including outs and runs scored.'];
+      if (has('steal')) return ['advance','What was reaching second worth at the risk of an out?',
+        'Track advances and outs on our next five chances with a runner on first.'];
+      if (has('drag')) return ['short-game','How did a bunt compare with swinging for extra bases?',
+        'Compare chances to reach base on bunts and full swings in the next two games.'];
+      return ['power','How did we balance reaching base with a chance at extra bases?',
+        'Compare times on base and extra-base hits in our next two games.'];
+    }
     if (c.family === 'basketball') {
       if (has('press')) return ['pressure','How much was a possible steal worth if they broke the trap?',
         'Compare steals and points allowed over our next ten defensive possessions.'];
@@ -485,10 +547,11 @@ var BoardDevelopment = (function () {
         ' · ' + (positions.length ? 'on ' + positions.join(' + ') : 'bases empty') + ' · ' + score;
     }
     if (c.family === 'football') {
-      var spot = call.options.some(function (o) { return o.id === 'extra'; }) ? 'try from the 3' :
+      var spot = e.tryPoint || call.options.some(function (o) { return o.id === 'extra'; }) ? 'try from the 3' :
         e.down + ['', 'st', 'nd', 'rd', 'th'][e.down] + ' & ' + (e.toGo === e.yard ? 'goal' : e.toGo) + ' · ' + call.contextValue;
-      return p + ' quarter · ' + e.clock + ' · ' + spot + ' · ' + score;
+      return (/^ot/.test(p) ? e.period : p + ' quarter') + ' · ' + e.clock + ' · ' + spot + ' · ' + score;
     }
+    if (/^ot/.test(p)) return e.period + ' · ' + e.clock + ' left · ' + score;
     return p + (c.sport === 'womens-basketball' ? ' quarter' : ' half') + ' · ' + e.clock + ' left · ' + score;
   }
   function model(c, win, draw) {
@@ -498,6 +561,7 @@ var BoardDevelopment = (function () {
     // Jersey numbers repeat across clubs. Clarify who took the shot or
     // fielded the ball while preserving the archive text in the evidence.
     var text = call.outcome;
+    if (c.modern) return text;
     if (c.family === 'basketball' && call.event.side === 1 && text.indexOf('steals') < 0) return 'Their ' + text;
     if (c.soccer && text.indexOf('gathers') >= 0) return 'Their keeper ' + text;
     if (call.event.bases && call.event.side === 1) return 'Their batter ' + text;
@@ -512,6 +576,7 @@ var BoardDevelopment = (function () {
   function fanQuestion(c, call, selected, concern) {
     var score = call.event.scoreBefore.join('–'), lead = 'At ' + score + ', ';
     var play = selected.id;
+    if (c.modern) return lead + concern.replace(/^./,function (s) { return s.toLowerCase(); });
     if (c.family === 'volleyball') {
       lead = 'At ' + score + ' in ' + call.event.period.toLowerCase() + ', ';
       if (play === 'serve') return lead + 'why float it in? Was a jump serve really that risky?';
@@ -541,15 +606,20 @@ var BoardDevelopment = (function () {
   function diagram(c, call, selected) {
     var e = call.event, active = {};
     ['side','active','bases','batterId','callIndex','clock','defenderId','hit','isCorner','passerId','playerId',
-      'scoreBefore','targets','yard','toGo','down','outs'].forEach(function (k) {
+      'scoreBefore','targets','yard','toGo','down','outs','route','server','receiver','tryPoint'].forEach(function (k) {
       if (e[k] !== undefined) active[k] = e[k];
     });
+    var selection = { play: selected.play, playerId: selected.playerId };
+    if (c.modern) {
+      selection.side = selected.side;
+      if (selected.gain !== undefined) selection.gain = selected.gain;
+    }
     return { sportKey: c.sport, teams: c.clubs.map(function (t) {
       return { name: t.name, nickname: t.nickname, primaryColor: t.primaryColor, secondaryColor: t.secondaryColor };
     }), players: c.rosters.map(function (rows, side) {
       return rows.filter(function (p) { return active.active[side].indexOf(p.id) >= 0 || selected.playerId === p.id ||
         (e.bases || []).indexOf(p.id) >= 0; }).map(function (p) { return { id: p.id, number: p.number }; });
-    }), home: c.state.coach.game.home, event: active, selection: { play: selected.play, playerId: selected.playerId } };
+    }), home: c.state.coach.game.home, event: active, selection: selection };
   }
   function rehearsal(c, key, call, picked, problem, index, context) {
     var source = 'Coaching Review → Replay call ' + (index + 1) + ' · ' + c.final.date + ' vs. ' + c.name(opponent(c.final));
@@ -590,10 +660,13 @@ var BoardDevelopment = (function () {
     var outcome = playOutcome(c,call) + ' After play ' + model(c,call.afterWin,call.afterDraw) + '. Final · ' + result(c.final) + '.';
     var names = options.map(function (o) { return o.label; });
     var fan = fanQuestion(c,call,selected,problem[1]);
-    var compare = call.metric !== 'Play success';
+    var compare = ['Play success','Play succeeds','Convert or kick'].indexOf(call.metric) < 0;
     var metric = {'Chance of a stop':'Stop','Chance to make':'Make','Chance of a goal':'Goal','Chance of an ace':'Ace',
       'Kill chance':'Kill','Chance to convert':'Convert','Chance of a hit':'Hit','Chance of an out':'Out',
-      'Runner stays safe':'Safe','Reach second':'To second'}[call.metric] || 'Success';
+      'Runner stays safe':'Safe','Reach second':'To second','Clean stop':'Stop','Score':'Score',
+      'Score a goal':'Goal','Prevent a goal':'Stop','Win the point':'Point','Deny conversion':'Stop',
+      'Convert':'Convert','Stop or short gain':'Stop or short gain','Reach base':'Reach','Record an out':'Out',
+      'Reach without a tag':'Reach safely'}[call.metric] || 'Success';
     function offer(id, title, detail, exhibit, extra, question, concern) {
       var panel = { title: label, subtitle: subtitle, caption: (extra ? extra + ' ' : '') + outcome,
         prep: [Object.assign({}, cue, { question: question + ' What evidence would change your plan?' })] };
@@ -650,7 +723,13 @@ var BoardDevelopment = (function () {
       options.forEach(function (other) {
         if (other.id === selected.id) return;
         var pair = [selected,other];
-        var immediate = pair.map(immediateLabel);
+        var immediate = pair.map(function (o) {
+          if (!c.modern) return immediateLabel(o);
+          if (compare) return call.metric;
+          if (o.play === 'punt') return 'Punt ' + o.gain + ' yd';
+          if (o.play === 'fieldGoal') return 'Field goal';
+          return 'Gain ≥ ' + o.gain + ' yd';
+        });
         var cells = pair.map(function (o, i) {
           return [o.label,immediate[i],pct(o.chance,2),pct(o.win,2)].concat(c.soccer ? [pct(o.draw,2)] : []);
         });
@@ -696,6 +775,7 @@ var BoardDevelopment = (function () {
     var standing = teamRow(polls().standings(view.teams,games,league.sportKey), 'student');
     var soccer = /soccer$/.test(league.sportKey), family = league.sportKey.replace(/^(mens|womens)-/, '');
     var c = { state: state, games: games, own: own, final: final, family: family, soccer: soccer,
+      modern: state.coach.game.version === 2,
       sport: league.sportKey, spec: SPORTS[family], unit: math().limits(league.sportKey).unit.replace(/^./,function (s) { return s.toUpperCase(); }),
       name: name, teams: view.teams, clubs: [league.roster[0].team,club(opponent(final))],
       rosters: [league.roster,club(opponent(final)).roster], sources: {},

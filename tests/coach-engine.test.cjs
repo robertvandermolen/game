@@ -20,9 +20,10 @@ function near(actual, expected) {
 function reconcile(input, view, game) {
   const [a,b] = view.score;
   const f = input.sportKey.replace(/^(mens|womens)-/, '');
-  assert.equal(view.statsVersion,2);
-  assert.equal(game.details.statsVersion,2);
-  assert.equal(view.calls.length, 3);
+  assert.equal(view.statsVersion,view.version === 2 ? 3 : 2);
+  assert.equal(game.details.statsVersion,view.statsVersion);
+  if (view.version === 2) assert.ok(view.calls.length >= 8);
+  else assert.equal(view.calls.length, 3);
   assert.equal(view.pending, null);
   assert.equal(view.win, +(a > b));
   assert.equal(view.draw, +(a === b));
@@ -61,7 +62,7 @@ function reconcile(input, view, game) {
     assert.equal(i === input.home ? game.homeScore : game.awayScore, score);
     if (f === 'basketball') {
       assert.equal(t.points, score);
-      assert.equal(t.points, 2*t.fgm + (t.threePm || 0));
+      assert.equal(t.points, 2*t.fgm + (t.threePm || 0) + (t.ftm || 0));
       assert.equal(t.minutes, 200 + 25*d.overtimes);
       assert.equal(new Set(view.events.map(e => e.period)).size,
         (input.sportKey.startsWith('mens-') ? 2 : 4) + d.overtimes);
@@ -80,7 +81,7 @@ function reconcile(input, view, game) {
       });
       assert.equal(d.sets.filter(s => s[spot] > s[1-spot]).length, score);
       assert.equal(d.sets.reduce((n, set) => n+set[spot], 0),
-        t.kills + (t.aces || 0) + (d.statsVersion===2?0:t.blocks || 0) + (opponent.attackErrors || 0) + (opponent.serviceErrors || 0));
+        t.kills + (t.aces || 0) + (d.statsVersion>=2?0:t.blocks || 0) + (opponent.attackErrors || 0) + (opponent.serviceErrors || 0));
       assert.equal(t.kills, t.assists);
     } else if (f === 'football') {
       assert.equal(t.passAttempts,t.targets);
@@ -121,7 +122,7 @@ function run(input, i) {
   const reserveId = input.players[0].find(p => p.position === position && !input.starters[0].includes(p.id))?.id;
   input.usageAdjustment = reserveId ? {position, starterId, reserveId,
     direction:['more','same','less'][Math.floor(i/2)%3]} : null;
-  let saved = engine.start(input);
+  let saved = engine.startLegacy(input);
   for (let n = 0; n < 3; n++) {
     const call = saved.pending;
     assert.equal(saved.calls.length, n);
@@ -164,7 +165,7 @@ function run(input, i) {
   return {view,result};
 }
 
-for (const sport of sports) test(sport + ' · event tape, outcomes, duration, conditional forecasts and final box', () => {
+for (const sport of sports) test(sport + ' · legacy event tape, outcomes, duration, conditional forecasts and final box', () => {
   const input = context(sport);
   const seeds = sport === 'football' ? [0,1,3,5,6,16,41,62,75] : [0,1,2,3,4,5,6,8,9,10];
   const outcomes = new Set();
@@ -187,7 +188,7 @@ for (const sport of sports) test(sport + ' · event tape, outcomes, duration, co
 
 test('Down two at the horn · a more likely basket can have a lower estimated chance of winning', () => {
   const input = {...context('mens-basketball'),seed:'meeting-29',win:0.5};
-  let saved = engine.start(input);
+  let saved = engine.startLegacy(input);
   saved = engine.choose(input, saved, 'press');
   saved = engine.choose(input, saved, 'jumper');
   const call = saved.pending, [two,,three] = call.options;
@@ -204,4 +205,75 @@ test('Down two at the horn · a more likely basket can have a lower estimated ch
   const corrupted = copy(alt);
   corrupted.calls[2].afterWin = 0.3;
   assert.throws(() => engine.validate(input,corrupted),bad);
+});
+
+const {inputFor,run:pairedStudy} = require('./calibrate-coaching.cjs');
+for (const sport of sports) test(sport + ' · mandatory calls, adaptive control, close returns and paired involvement', () => {
+  const data = pairedStudy(inputFor(sport,0),0,true);
+  assert.equal(data.firstEvent,0);
+  assert.ok(data.eighth[3] < data.events * 0.84);
+  const fractions = data.matched.map(m=>m.personal/m.eligible);
+  assert.ok(fractions.every((f,i) => !i || fractions[i-1] < f));
+  let example=false;
+  for (let i=0;i<25 && !example;i++) {
+    const input=inputFor(sport,i);
+    let g=engine.start(input);
+    const seen=new Set();
+    const automatic = {frequency:0,returnClose:true};
+    for (let index=0;index<8;index++) {
+      const {eventIndex,options}=g.pending;
+      assert.equal(eventIndex,g.tape.length);
+      assert.equal(g.calls.length,index);
+      assert.ok(!g.awaitingControls && !g.pending.closeReturn);
+      assert.throws(()=>engine.control(input,g,automatic),bad);
+      assert.throws(()=>engine.choose(input,g,options[0].id,automatic),bad);
+      for (const o of options) {
+        seen.add(o.id);
+        near(o.branches.reduce((sum,b)=>sum+b.chance,0),1);
+        near(o.branches.reduce((sum,b)=>sum+b.chance*b.win,0),o.win);
+        near(o.branches.reduce((sum,b)=>sum+b.chance*b.draw,0),o.draw);
+      }
+      g=engine.choose(input,g,options[(i+index)%options.length].id);
+    }
+    assert.ok(seen.size>=5,Array.from(seen).join(' '));
+    assert.ok(g.awaitingControls && g.returnClose && g.frequency===50 && g.automaticCount>0);
+    assert.throws(()=>engine.choose(input,g,g.pending.options[0].id),bad);
+    assert.throws(()=>engine.control(input,g,{frequency:90,returnClose:false}),bad);
+    if (!i) {
+      let user=engine.control(input,g,{frequency:100,returnClose:true});
+      for (let j=0;j<16;j++) {
+        assert.ok(!user.pending.closeReturn);
+        user=engine.choose(input,user,user.pending.options[0].id,{frequency:j===15?75:100,returnClose:false});
+      }
+      assert.equal(user.frequency,75);
+      const end=engine.control(input,user,{frequency:0,returnClose:false});
+      assert.equal(end.calls.length,24);
+      assert.equal(end.finished,true);
+      const damaged=copy(end);
+      damaged.calls[9].eventIndex=damaged.calls[8].eventIndex;
+      assert.throws(()=>engine.validate(input,damaged),bad);
+    }
+    let next=engine.control(input,g,automatic);
+    if (!next.finished) {
+      example=true;
+      const p=next.pending;
+      assert.ok(p.closeReturn && p.options.length>1 && !p.selection && !p.event.outcome);
+      assert.equal(p.eventIndex,next.tape.length);
+      const declined=engine.control(input,next,{frequency:0,returnClose:false});
+      assert.ok(declined.finished && declined.calls.length===8);
+      assert.ok(copy(engine.project(input,declined)).events[p.eventIndex].automatic);
+      const resumed=engine.choose(input,copy(next),p.options[0].id,automatic);
+      assert.deepEqual(engine.choose(input,next,p.options[0].id,automatic),resumed);
+      assert.equal(resumed.frequency,0);
+      assert.equal(resumed.calls[8].eventIndex,p.eventIndex);
+      assert.ok(resumed.calls[8].closeReturn);
+      next=resumed.finished?resumed:engine.control(input,resumed,{frequency:0,returnClose:false});
+      assert.ok(next.finished && next.calls.length===9);
+    }
+    const view=engine.project(input,next);
+    reconcile(input,view,engine.result(input,next));
+    assert.equal(view.events.filter(e=>e.callIndex!==null).length,view.calls.length);
+    assert.equal(view.events.filter(e=>e.automatic).length,view.automaticCount);
+  }
+  assert.ok(example,'a real close-game return occurred');
 });

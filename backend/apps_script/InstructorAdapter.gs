@@ -74,12 +74,14 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     if (memoMeta === undefined) memoMeta = readJson('_InstructorState');
     return memoMeta == null ? null : JSON.parse(JSON.stringify(memoMeta));
   }
-  function gamesImage(rows) {
+  function gamesImage(rows, rowIndex) {
     var target = jsonSheet(STORAGE_SHEET_NAME_, false);
     var width = Math.max(4, target.getLastColumn());
-    var oldCount = Math.max(0, target.getLastRow() - 1);
-    var old = oldCount ? target.getRange(2, 1, oldCount, width).getValues() : [];
-    var formulas = oldCount ? target.getRange(2, 1, oldCount, width).getFormulas() : [];
+    var oldCount = rowIndex ? 1 : Math.max(0, target.getLastRow() - 1);
+    var old = oldCount ? target.getRange(rowIndex || 2, 1, oldCount, width).getValues() : [];
+    var formulas = oldCount ? target.getRange(rowIndex || 2, 1, oldCount, width).getFormulas() : [];
+    if (rowIndex && (rows.length !== 1 || rows[0].gameId !== old[0][0] || rows[0].codeHash !== old[0][1]))
+      throw new Error('Coaching transaction account changed.');
     var extras = Object.create(null);
     old.forEach(function (cells, index) {
       extras[cells[0]] = cells.map(function (cell, column) { return formulas[index][column] || cell; }).slice(4);
@@ -94,19 +96,27 @@ function instructorInfrastructure_(dependencies, initialProperties) {
       return cells;
     });
     [headers].concat(values).forEach(function (cells) { while (cells.length < width) cells.push(''); });
-    return { width: width, headers: headers, previousCount: oldCount, values: values };
+    return { width: width, headers: headers, previousCount: oldCount, values: values, rowIndex: rowIndex };
   }
   function applyPlan(plan) {
     if (!plan || plan.complete === true) return;
     // Older image journals retain their original redo/verification contract.
     // Metadata-only plans never read, rewrite, or normalize any Games cells.
     var metadataOnly = plan.metadataOnly === true;
-    if (plan.schemaVersion !== 1 || (metadataOnly ? plan.image != null : !plan.image || !Array.isArray(plan.image.values))) throw new Error('Instructor recovery journal is invalid.');
+    var single = plan.schemaVersion === 2;
+    if ((single ? metadataOnly : plan.schemaVersion !== 1) || (metadataOnly ? plan.image != null : !plan.image || !Array.isArray(plan.image.values))) throw new Error('Instructor recovery journal is invalid.');
     if (!metadataOnly) {
       var target = jsonSheet(STORAGE_SHEET_NAME_, false);
       var count = Math.max(plan.image.values.length, plan.image.previousCount);
       var values = plan.image.values.slice();
       while (values.length < count) values.push(Array(plan.image.width).fill(''));
+      if (single) {
+        var at = plan.image.rowIndex;
+        if (count !== 1 || !Number.isSafeInteger(at) || at < 2 || at > target.getLastRow())
+          throw new Error('Invalid coaching journal.');
+        var account = target.getRange(at, 1, 1, 3).getValues()[0];
+        if (account.some(function(v,i){return v !== values[0][i];})) throw new Error('Coaching journal account changed.');
+      }
       var maxRows = target.getMaxRows();
       if (maxRows < count + 1) target.insertRowsAfter(maxRows, count + 1 - maxRows);
       var maxColumns = target.getMaxColumns();
@@ -114,14 +124,18 @@ function instructorInfrastructure_(dependencies, initialProperties) {
       // Invalidate before writing: a partial Sheets failure must not leave a
       // repository snapshot available to a later read in this execution.
       if (repository.invalidate) repository.invalidate();
-      if (count) target.getRange(2, 1, count, plan.image.width).setValues(values);
+      if (count) target.getRange(single ? at : 2, 1, count, plan.image.width).setValues(values);
     }
     writeJson('_InstructorState', plan.nextMeta);
     if (plan.nextFeatureState) dependencies.writeFeatureState(plan.nextFeatureState);
     SpreadsheetApp.flush();
     // Re-reading under the held lock also verifies the committed manifest.
     if (!metadataOnly) {
-      var verified = repository.readAll();
+      var verified;
+      if (single) {
+        var stored = target.getRange(at, 1, 1, plan.image.width).getValues()[0];
+        verified = [{ gameId:stored[0], codeHash:stored[1], enabled:stored[2], state:readGameState_(stored) }];
+      } else verified = repository.readAll();
       if (verified.length !== plan.image.values.length || verified.some(function (row, index) {
         var cells = plan.image.values[index];
         return row.gameId !== cells[0] || row.codeHash !== cells[1] || row.enabled !== cells[2] || JSON.stringify(row.state) !== JSON.stringify(readGameState_(cells));
@@ -145,7 +159,8 @@ function instructorInfrastructure_(dependencies, initialProperties) {
   function commit(plan) {
     assertLocked();
     var metadataOnly = plan.metadataOnly === true;
-    var persisted = { schemaVersion: 1, requestId: plan.requestId, image: metadataOnly ? null : gamesImage(plan.rows), nextMeta: plan.nextMeta,
+    var persisted = { schemaVersion: plan.coachRow ? 2 : 1, requestId: plan.requestId,
+      image: metadataOnly ? null : gamesImage(plan.rows, plan.coachRow), nextMeta: plan.nextMeta,
       nextFeatureState: plan.nextFeatureState || null };
     if (metadataOnly) persisted.metadataOnly = true;
     // All business validation precedes this durable redo journal. A failed
@@ -268,7 +283,9 @@ function instructorInfrastructure_(dependencies, initialProperties) {
       return candidate.gameId === row.gameId && nextState ? Object.assign({}, candidate, { state: nextState }) : candidate;
     });
     var nextMeta = AdminCore.recordStudentEvent(readMeta(), row, request, dependencies.now(), nextState, updatedRows);
-    commit({ requestId: request.requestId, rows: updatedRows, nextMeta: nextMeta, metadataOnly: !nextState });
+    var coaching = request.action === 'student.league.coach' && nextState;
+    commit({ requestId: request.requestId, rows: coaching ? [Object.assign({},row,{state:nextState})] : updatedRows,
+      coachRow: coaching ? row.rowIndex : undefined, nextMeta: nextMeta, metadataOnly: !nextState });
   };
   dependencies.backup = backup;
 }

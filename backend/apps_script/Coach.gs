@@ -34,11 +34,11 @@ var CoachCore = (function () {
   }
   function validReview(game, review) {
     function index(i) { return Number.isInteger(i) && i >= 0 && i < game.calls.length; }
-    return !!(game && game.finished && Array.isArray(game.calls) && game.calls.length === 3 && review && index(review.defend) &&
+    return !!(game && game.finished && Array.isArray(game.calls) && (game.version === 2 ? game.calls.length >= 8 : game.version === 1 && game.calls.length === 3) && review && index(review.defend) &&
       index(review.reconsider) && review.defend !== review.reconsider);
   }
   function complete(saved) {
-    return !!(saved && [1, 2].indexOf(saved.version) >= 0 && saved.history && saved.history.length &&
+    return !!(saved && [1, 2, 3].indexOf(saved.version) >= 0 && saved.history && saved.history.length &&
       validReview(saved.game, saved.review));
   }
   function gamePlan(world, saved, played) {
@@ -147,6 +147,13 @@ var CoachCore = (function () {
       game: saved && saved.game ? engine().project(input, saved.game) : null,
       review: saved && saved.review ? { defend: saved.review.defend, reconsider: saved.review.reconsider } : null });
   }
+  // During a play the rest of the league is unchanged. Use projections
+  // of newly committed events only, including the next unresolved choice.
+  function delta(world,state,events,calls) {
+    var saved=state.coach, c=context(world,state,saved.starterIds);
+    return {gameId:saved.gameId,stage:stage(saved),events:events,calls:calls,
+      game:engine().project(c.input,saved.game,events,calls)};
+  }
   // Store rankings as of this round, leaving both earlier Game Day
   // snapshots and the student's last submitted ballot strictly unchanged.
   function history(world, poll, formula, saved) {
@@ -164,18 +171,25 @@ var CoachCore = (function () {
       fields(action, base.concat('starterIds'));
       if (!season().validStarters(world, action.starterIds)) fail('Choose one distinct eligible player for each position.');
       var start = context(world, state, action.starterIds);
-      state.coach = { version: 2, gameId: start.fixture.id, starterIds: action.starterIds.slice(),
+      state.coach = { version: 3, gameId: start.fixture.id, starterIds: action.starterIds.slice(),
         forecast: start.forecast, game: action.step === 'start' ? engine().start(start.input) : null,
         history: [], review: null };
       if (state.coach.game) state.coach.plan = start.frozen;
     } else if (current === 'call' && action.step === 'choose') {
-      fields(action, base.concat(['index', 'optionId']));
+      var adjust = saved.game.version === 2 && saved.game.calls.length >= 8;
+      fields(action, base.concat(['index', 'optionId'], adjust ? ['frequency','returnClose'] : []));
       if (action.index !== saved.game.calls.length || typeof action.optionId !== 'string' ||
           !saved.game.pending.options.some(function (o) { return o.id === action.optionId; })) {
         fail('Choose an available play for this call.');
       }
       var play = context(world, state, saved.starterIds);
-      saved.game = engine().choose(play.input, saved.game, action.optionId);
+      saved.game = engine().choose(play.input, saved.game, action.optionId, adjust ? action : undefined);
+    } else if (current === 'call' && (action.step === 'continue' || action.step === 'simulate')) {
+      fields(action,base.concat(['index','frequency','returnClose']));
+      if (action.index !== saved.game.calls.length || saved.game.version !== 2 ||
+          (action.step === 'simulate' ? action.frequency !== 0 : !saved.game.awaitingControls || !action.frequency))
+        fail('Choose a valid coaching frequency for this checkpoint.');
+      saved.game = engine().control(context(world,state,saved.starterIds).input, saved.game, action);
     } else if (current === 'finish' && action.step === 'finish') {
       fields(action, base);
       var final = context(world, state, saved.starterIds);
@@ -193,10 +207,11 @@ var CoachCore = (function () {
   }
   function validate(world, state) {
     var saved = state.coach;
-    if (!saved || [1, 2].indexOf(saved.version) < 0 || !state.gameDay || !state.poll ||
+    if (!saved || [1, 2, 3].indexOf(saved.version) < 0 || !state.gameDay || !state.poll ||
         !season().validStarters(world, saved.starterIds) || !Array.isArray(saved.history)) fail();
     var allowed = ['version', 'gameId', 'starterIds', 'forecast', 'game', 'history', 'review'];
-    if (saved.version === 2 && saved.game) {
+    if (saved.game && saved.game.version !== (saved.version === 3 ? 2 : 1)) fail();
+    if (saved.version >= 2 && saved.game) {
       fields(saved.plan, ['statisticId', 'usageAdjustment']);
       allowed.push('plan');
     }
@@ -219,6 +234,6 @@ var CoachCore = (function () {
     } else if (saved.history.length || saved.review !== null) fail();
     return saved;
   }
-  return { apply: apply, project: project, validate: validate, complete: complete, throughWeek6: throughWeek6 };
+  return { apply: apply, delta: delta, project: project, validate: validate, complete: complete, throughWeek6: throughWeek6 };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = CoachCore;

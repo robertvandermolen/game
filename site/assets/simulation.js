@@ -32,7 +32,7 @@ function fixturesPanel(stage, preview) {
 // each mutation, including the interactive game's separate start and final.
 export function simulationCard(stage, {
   preview = {}, roster = [], starterIds = preview.starterIds, review = {}, blocked, readOnly,
-  kicker, action, note = "", className = "", planText, title = titles[stage]
+  kicker, action, note = "", className = "", planText, title = titles[stage], coachEditor
 } = {}) {
   const link = (page, label, enabled) => enabled && !readOnly
     ? `<button type="button" data-review-before-sim data-route="${page}"${blocked ? " disabled" : ""}>${label}</button>`
@@ -50,7 +50,7 @@ export function simulationCard(stage, {
     nightOff: "Your team sits out. The other teams play and the coaches vote again. Your ballot stays the same. There’s no lineup to set.",
     first: `Check your ${managedLineup} and ${playingTime} before you play. Your upset pick won’t affect the scores.`,
     second: `Review your ${managedLineup} and ${playingTime}. Your ranking system and predictions are already locked.`,
-    coach: `Check your ${managedLineup} and ${playingTime}. You’ll make three calls during the broadcast. The other game becomes final when you post your result.`
+    coach: `Check your ${managedLineup} and ${playingTime}. Coach eight calls, then choose how often to take over. The other game becomes final when you post your result.`
   }[stage];
   const names = id => roster.find(p => p.id === id)?.name || "your player";
   const plan = preview.plan;
@@ -82,6 +82,24 @@ export function simulationCard(stage, {
     ? "<p class=\"sim-alert\">Unsaved lineup edits won’t be used. Confirm them in Starting Lineup to use them here.</p>" : "";
   const draft = !bye && stage !== "season" && (review.timeChanged || preview.playingTimeDraft)
     ? `<p class="sim-alert">${review.timeChanged ? "Unsaved Playing Time edits." : "Playing Time draft saved."} Only your last confirmed plan applies.</p>` : "";
+  if (coach && coachEditor) {
+    const controls = readOnly ? "<p>Read-only preview. Only the student can start play.</p>" : action;
+    return `<section class="sim-preview c7-ready" data-simulation="coach" tabindex="-1" aria-label="Game setup">
+      <div class="c7-ready-bar">
+        <div><h3>Starting lineup</h3>${note}
+          <button type="button" data-review-starters aria-expanded="${!!coachEditor.open}" aria-controls="c7-lineup"${blocked ? " disabled" : ""}>
+            ${readOnly ? "Review lineup" : "Review or edit lineup"}</button></div>
+        <div><h3>Playing Time</h3><p data-c7-plan>${esc(planText || planCopy)}</p>
+          ${!readOnly && review.playingTime ? link("playing-time", "Review Playing Time", true) : ""}
+          ${draft}${unavailable}</div>
+        <div class="c7-start">${controls}</div>
+      </div>
+      <div id="c7-lineup"${coachEditor.open ? "" : " hidden"}>${coachEditor.content}</div>
+      <div class="c7-ready-foot"><p>Start with this lineup and plan. Make eight calls, then choose how often to coach.</p>
+        ${preview.fixtures?.length ? `<details><summary>League schedule</summary>${fixturesPanel(stage, preview)}
+          <p>The other game becomes final when you post your result.</p></details>` : ""}</div>
+    </section>`;
+  }
   const outcome = bye || coach ? "" : managed
     ? "Simulating commits this lineup and makes both scores final."
     : "Simulate when you’re ready. These results are permanent. You can still change decisions for later games.";

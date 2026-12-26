@@ -642,9 +642,19 @@ var SportsStorage = (function () {
         updatedAt: timestamp(), version: state.version + 1,
         receipts: state.receipts.concat([{ requestId: request.requestId, fingerprint: fingerprint, version: state.version + 1 }]).slice(-MAX_RECEIPTS) });
       // The Sheets adapter validates segmented images before journaling.
-      if (JSON.stringify(next).length > (repository.maxStateLength || (league.poll || league.boardReports && league.boardReports.briefing1 ? 480000 : 49000)))
+      var modern = league.coach && league.coach.game && league.coach.game.version === 2;
+      var capacity = modern ? 16000000 : repository.maxStateLength ||
+        (league.poll || league.boardReports && league.boardReports.briefing1 ? 480000 : 49000);
+      if (JSON.stringify(next).length > capacity)
         fail('CAPACITY', 'This season needs a storage update. Your saved progress is unchanged. Contact your instructor.', false);
-      var response = { record: recordFor({ gameId: row.gameId, state: next }), replayed: false };
+      function bits(flags) { return Object.keys(flags).sort().map(function(k){return +flags[k];}).join(''); }
+      var response = { replayed: false };
+      if (isCoach && modern && request.change.stage === 'call' && request.coachBase === bits(current.weeks)+'/'+bits(current.features)) {
+        var old = state.league.coach.game;
+        var world = Object.assign({}, LeagueCore.project(league,state.organization), {season:league.season});
+        response.coachUpdate = {gameId:row.gameId, version:next.version, updatedAt:next.updatedAt,
+          delta:LeagueCore.coachRules().delta(world,league,old.tape.length,old.calls.length)};
+      } else response.record = recordFor({ gameId: row.gameId, state: next });
       if (dependencies.recordStudentActivity) dependencies.recordStudentActivity(row, request, rows, next);
       else repository.writeState(row, next);
       return response;
@@ -754,6 +764,11 @@ var SportsStorage = (function () {
       // during rollout or in an older tab that hasn't yet reloaded.
       if (request.action === 'student.league.seasonAdvance' && request.confirmed !== true)
         fail('VALIDATION', 'Reload the game, review your starting lineup and choose Simulate First 5 Games.', false);
+      if (request.action === 'student.league.coach' && request.coachBase !== undefined) {
+        if (typeof request.coachBase !== 'string' || !/^[01]{16}\/[01]{1,100}$/.test(request.coachBase))
+          fail('VALIDATION', 'Invalid coaching snapshot.', false);
+        fields[request.action].push('coachBase');
+      }
       requireFields(request, ['apiVersion', 'action', 'requestId'].concat(fields[request.action]));
       if (request.action === 'health') {
         return locked(function () {
@@ -803,7 +818,8 @@ var SportsStorage = (function () {
         // must share the same lock as the subsequent version read and write.
         requireConfigured();
         if (dependencies.recover) dependencies.recover();
-        var rows = repository.readAll();
+        var scoped = request.action === 'student.league.coach' && typeof request.accessCode === 'string';
+        var rows = repository.readAll(scoped ? dependencies.hash(request.accessCode) : undefined);
         if (rows.length > MAX_GAMES) throw new Error('Stored games exceed the schema limit.');
         if (rows.some(function (row) { return constantEqual(row.codeHash, dependencies.adminTokenHash); })) {
           fail('NOT_CONFIGURED', 'Instructor and student credentials must be different. Contact your instructor.', false);
