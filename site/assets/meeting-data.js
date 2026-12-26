@@ -4,6 +4,11 @@ var MeetingData = (function () {
   'use strict';
   var keys = { 4: ['team', 'game', 'signing', 'lineup', 'usage', 'plan'],
     8: ['team', 'ranking', 'defend', 'reconsider', 'plan'] };
+  function sectionKeys(bank) {
+    if (bank.variant === undefined) return keys[bank.week];
+    if (bank.week !== 8 || bank.variant !== 'film-v1') fail();
+    return ['team', 'ranking', 'film', 'tradeoff'];
+  }
   function fail() {
     var e = new Error('Choose available evidence for this meeting and check the fan question and plan.');
     e.leagueCode = e.code = 'VALIDATION';
@@ -16,7 +21,7 @@ var MeetingData = (function () {
   }
   function resolve(bank, ids, complete) {
     if (!object(bank) || bank.version !== 2 || !keys[bank.week] || !object(ids) ||
-        Object.keys(ids).some(function (key) { return key !== 'fan' && keys[bank.week].indexOf(key) < 0; })) fail();
+        Object.keys(ids).some(function (key) { return key !== 'fan' && sectionKeys(bank).indexOf(key) < 0; })) fail();
     var selected = {}, panels = [], fans = [], pending = [];
     bank.groups.forEach(function (group) {
       var key = group.key, id = ids[key];
@@ -34,6 +39,19 @@ var MeetingData = (function () {
     if (complete && pending.length) fail();
     return { selected: selected, panels: panels, fans: fans, fan: fan, pending: pending };
   }
+  // Expand the frozen series only in a report. Every category spans one
+  // event, even when labels are sparse. Only one point gets a marker.
+  function timeline(graph) {
+    function line(name, values) {
+      return {name:name,values:values.map(function (p) { return p*100; })};
+    }
+    var series = [line('Win',graph.win)];
+    if (graph.draw) series.push(line('Draw',graph.draw));
+    if (graph.marker !== null) series.push({name:'Clip ' + graph.number + ' · Play ' + graph.marker,
+      values:series[0].values.map(function (v,i) { return i === graph.marker ? v : null; })});
+    return { type:'line', timeline:true, marker:graph.marker, title:(graph.draw ? 'Win and draw' : 'Win') + ' probability · pregame to play ' + (graph.win.length-1),
+      format:'percent1', categories:graph.win.map(function (_,i) { return String(i); }), series:series };
+  }
   function compose(bank, ids, confirmed) {
     var result = resolve(bank, ids, confirmed), selected = result.selected;
     var panels = result.panels.map(function (panel, index) {
@@ -41,6 +59,7 @@ var MeetingData = (function () {
       if (!panel && !signing) return null;
       var p = Object.assign({}, panel || { title: 'Starting lineup', subtitle: 'Select the recorded starter comparison.', caption: '' });
       if (signing) p.intro = signing.intro;
+      if (index === 2 && bank.variant === 'film-v1' && bank.timeline) p.chart = timeline(bank.timeline);
       p.prep = (signing ? signing.prep : []).concat(p.prep || []).map(function (cue) {
         return Object.assign({}, cue, { tables: (cue.tables || []).map(function (t) {
           var table = typeof t === 'string' ? bank.sources[t] : t;
@@ -56,7 +75,8 @@ var MeetingData = (function () {
     });
     return { version: 2, week: bank.week, sportKey: bank.sportKey, sportLabel: bank.sportLabel,
       team: bank.team, metrics: bank.metrics, panels: panels, confirmed: !!confirmed,
-      plan: selected.plan ? selected.plan.text : '', fan: result.fan ? result.fan.text : '',
+      variant: bank.variant, plan: bank.variant === 'film-v1' ? bank.practice : selected.plan ? selected.plan.text : '',
+      fan: result.fan ? result.fan.text : '',
       fanPanel: result.fan ? result.fan.panel : null };
   }
   function validTable(t) {
@@ -65,11 +85,23 @@ var MeetingData = (function () {
   }
   function validate(bank, week, sport) {
     if (!object(bank) || bank.week !== week || bank.sportKey !== sport || bank.version !== 2 || !object(bank.team) ||
-        !Array.isArray(bank.groups) || bank.groups.length !== keys[week].length ||
+        !Array.isArray(bank.groups) || bank.groups.length !== sectionKeys(bank).length ||
         !Array.isArray(bank.metrics) || bank.metrics.length !== 4) fail();
+    if (bank.variant === 'film-v1') {
+      var graph = bank.timeline;
+      function validSeries(values) {
+        return Array.isArray(values) && values.length > 1 && values.every(function (v) {
+          return Number.isFinite(v) && v >= 0 && v <= 1;
+        });
+      }
+      if (typeof bank.practice !== 'string' || !bank.practice || graph !== null &&
+          (!object(graph) || !validSeries(graph.win) || !Number.isInteger(graph.number) || graph.number < 1 || graph.number > 3 ||
+           graph.marker !== null && (!Number.isInteger(graph.marker) || graph.marker < 1 || graph.marker >= graph.win.length) ||
+           (/soccer$/.test(sport) ? !validSeries(graph.draw) || graph.draw.length !== graph.win.length : graph.draw !== null))) fail();
+    }
     var fan = false;
     bank.groups.forEach(function (g, index) {
-      if (!g || g.key !== keys[week][index] || !Array.isArray(g.options) || !g.options.length || g.options.length > 128) fail();
+      if (!g || g.key !== sectionKeys(bank)[index] || !Array.isArray(g.options) || !g.options.length || g.options.length > 128) fail();
       var seen = Object.create(null);
       g.options.forEach(function (item) {
         if (!item || typeof item.id !== 'string' || !item.id || item.id.length > 160 || seen[item.id] ||
@@ -92,7 +124,7 @@ var MeetingData = (function () {
     });
     if (!fan) fail();
   }
-  return { resolve: resolve, choices: choices, compose: compose, validate: validate };
+  return { resolve: resolve, choices: choices, compose: compose, validate: validate, timeline:timeline };
 }());
 if (typeof globalThis !== 'undefined') globalThis.MeetingData = MeetingData;
 if (typeof module !== 'undefined' && module.exports) module.exports = MeetingData;

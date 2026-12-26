@@ -43,7 +43,7 @@ async function fixture() {
         const result=clone(storage.handleText(JSON.stringify(request)));
         assert.equal(held,false);
         if (!result.ok) throw new ApiError(result.error.code,result.error.message);
-        if (request.change?.step==='batch') {
+        if (['batch','review'].includes(request.change?.step)) {
           f.requests.push(clone(request));
           f.answers.push(clone(result.data));
           f.intercept?.(result.data);
@@ -109,6 +109,26 @@ test('one revision confirms mixed calls, end markers and assistant policy, inclu
   assert.deepEqual(done.league.coach,finish.predicted);
   assert.equal(f.answers.at(-1).coachUpdate.delta.game.calls.length,0);
   assert.deepEqual(await s.refresh(),done);
+});
+
+test('lost Schedule Practice response retries the exact receipt and completes once', async()=>{
+  const f=await fixture(), s=f.session;
+  await s.saveCoach(batch(s.record,[...Array(8).fill(choose),handoff('game')]).change);
+  const before=await s.saveCoach({stage:'finish',step:'finish'});
+  const action=require('./fixtures/film.cjs').practice(before.league.coach.film);
+  f.intercept=()=>{throw new ApiError('TRANSPORT','Interrupted',{uncertain:true});};
+  await assert.rejects(s.saveCoach(action),uncertain);
+  assert.equal(s.hasPendingSave,true);
+  assert.equal(s.record.progression.completedWeeks.week7,false);
+  const committed=clone(f.row.state);
+  f.intercept=null;
+  const saved=await s.retry();
+  assert.deepEqual(f.requests.at(-1),f.requests.at(-2));
+  assert.deepEqual(f.row.state,committed);
+  assert.equal(saved.progression.completedWeeks.week7,true);
+  assert.equal(saved.league.coach.review.emphasisId,action.emphasisId);
+  assert.equal(saved.version,before.version+1);
+  assert.deepEqual(await s.refresh(),saved);
 });
 
 test('invalid offsets, stale identity and repeated markers fail without confirming any calls', async()=>{

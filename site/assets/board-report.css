@@ -199,6 +199,8 @@
 .bm-progress button { border:0; padding:0; min-height:30px; color:var(--sky); }
 .bm-tabs { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr)); gap:1px; background:#34526e; border-block:1px solid #34526e; }
 .bm-tabs button { background:#0b2036; border:none; border-radius:0; padding:10px; font-size:.88em; min-height:50px; }
+.bm-film-tabs { grid-template-columns:repeat(5,minmax(0,1fr)); }
+.bm-film-tabs button { padding:10px 5px; }
 .bm-tabs [aria-pressed=true] { color:white; background:#254966; box-shadow:inset 0 -3px #87cffb; }
 .bm-options, .bm-options details[open] { display:grid; gap:9px; }
 .bm-options summary { cursor:pointer; padding:10px 0; color:var(--sky); }
@@ -213,6 +215,7 @@
 .bm-table caption { text-align:left; padding:13px; font-weight:bold; color:var(--gold); }
 .bm-table :is(th,td) { text-align:right; padding:10px 13px; min-width:4em; border-top:1px solid #36516c; white-space:pre-line; overflow-wrap:normal; }
 .bm-table th:first-child { text-align:left; }
+.bm-facts :is(th,td) { text-align:left; }
 .bm-table thead { background:#203e5a; }
 .bm-table tbody tr:nth-child(2n) { background:#102944; }
 .bm .bm-prep, .bm .bm-confirm { margin-top:24px; }
@@ -224,6 +227,17 @@
 .bm-prep blockquote { font:italic 1.14em/1.45 Georgia,serif; margin:0; padding:4px 16px; border-left:3px solid var(--gold); }
 .bm-question { color:#aaddff; }
 .bm .bm-confirm { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+.bm-practice { padding:12px 15px; background:#132f47; border-left:4px solid #ffcd68; }
+.bm-timeline { margin:0; background:#081c30; padding:14px; border-radius:7px; container-type:inline-size; }
+.bm-timeline figcaption { font-weight:700; color:#ffda8f; }
+.bm-timeline svg { display:block; width:100%; height:auto; margin-top:12px; stroke:none; }
+.bm-timeline svg text { fill:#d9e8fa; font:16px Arial,sans-serif; }
+@container (max-width:400px) { .bm-timeline svg text { font-size:24px; } }
+.bm-evidence .bm-timeline { max-width:760px; width:100%; }
+@media (min-width:901px) and (max-width:1140px), (max-width:560px) {
+  .bm-film-tabs { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .bm-film-tabs button:last-child { grid-column:1/-1; }
+}
 .bm-summary { margin:0; }
 .bm-summary dt { color:#bcd0e4; font-size:.89em; }
 .bm-summary dd { margin:2px 0; font-weight:bold; }

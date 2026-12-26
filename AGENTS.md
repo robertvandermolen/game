@@ -442,8 +442,8 @@ Require eight personal decisions on newly started games. Advance assistant
 plays in server batches and offer full playback on demand. At eight calls,
 offer 0%, 25%, 50%, 75% or 100% of eligible opportunities, initially 50%.
 Return control before critical late plays by default, including at 0%.
-Honor an explicit opt-out. Credited calls and Week 8 evidence must come
-only from personal selections. Keep completed and unfinished three-call
+Honor an explicit opt-out. Only personal selections count toward the eight calls. Film Room and
+Week 8 practice evidence may use any verified sequence, including staff calls. Keep completed and unfinished three-call
 archives on their original engine. New starts after reset use current rules.
 
 Use the same event history for overhead animation, player statistics, scores,
@@ -454,8 +454,11 @@ conditional forecasts and actual changes. Never preselect or grade a play.
 
 Post the coached result exactly once through the existing season pipeline.
 Never simulate a second result for that fixture. Preserve previous ranking
-and poll snapshots. The saved review identifies one decision to defend and
-a different decision to reconsider, regardless of the result. Retain the
+and poll snapshots. For continuous games, review the entire posted recording once and save up to
+three distinct verified clips with sport-specific practice menus. Keep gameplay
+and background saves independent of film selection. Schedule Practice saves one
+situation and one emphasis for 30 minutes. Keep earlier engines and all saved
+Defend and Reconsider reviews on their original paths. Retain the
 archive for Week 8 without automatically opening it or collecting written responses.
 See docs/week7-architecture.md.
 
@@ -463,8 +466,9 @@ See docs/week7-architecture.md.
 
 Require the independent Week 8 unlock and all seven earlier completions.
 Freeze the reporting window at the coached final. Preserve recorded poll
-editions, locked forecasts, eligible results and the exact Defend and
-Reconsider calls. Separate pre-call evidence, observed outcomes and the
+editions, locked forecasts, eligible results and the exact practice plan,
+supporting situation and tradeoff. Preserve the original Defend and
+Reconsider calls for legacy reviews. Separate pre-call evidence, observed outcomes and the
 student’s current view. Keep both reports independent of season advancement.
 
 Build new Week 8 evidence from the original vote, saved ranking system and

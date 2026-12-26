@@ -1,27 +1,27 @@
-import { renderMeeting, bindMeeting } from "./meeting.js?v=20261226-film2";
+import { renderMeeting, bindMeeting } from "./meeting.js?v=20261226-room1";
 import { createCoachSync } from "./coach-sync.js?v=20261226-sync1";
-import { bindCoach, renderCoach } from "./coach.js?v=20261226-sync1";
-import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261225-depth";
-import { nextStep } from "./next-step.js?v=20261226-film3";
-import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261226-film2";
+import { bindCoach, renderCoach } from "./coach.js?v=20261226-room1";
+import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261226-room1";
+import { nextStep } from "./next-step.js?v=20261226-room1";
+import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261226-room1";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo } from "./branding.js?v=20261221-week2";
 import { createPortraitObserver } from "./player-portraits.js?v=20261225-analytics";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 
-import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261226-film2";
-import { renderPoll, bindPoll } from "./poll.js?v=20261226-film2";
-import { currentLeague, renderOpeningFive, bindOpeningReveal, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261226-film2";
+import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261226-room1";
+import { renderPoll, bindPoll } from "./poll.js?v=20261226-room1";
+import { currentLeague, renderOpeningFive, bindOpeningReveal, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261226-room1";
 
-import { bindSportsCentral } from "./broadcast.js?v=20261226-film2";
-import { renderPressRow, bindPressRow } from "./press-row.js?v=20261226-film2";
+import { bindSportsCentral } from "./broadcast.js?v=20261226-room1";
+import { renderPressRow, bindPressRow } from "./press-row.js?v=20261226-room1";
 
-import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261226-film2";
+import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261226-room1";
 import { workingButton, workingNotice } from "./working.js?v=20261223-progress";
 
 // New mutations get a visible default. Long forms also mark the active button.
-function saveProgress({ type, confirmed, step }) {
+function saveProgress({ type, confirmed, step, film }) {
   const mode = confirmed ? "confirm" : "draft";
   switch (type) {
     case "boardReport": return step === "start" ? ["Preparing your report…", "[data-bm-start]"] : [confirmed ? "Confirming your Board Report…" : "Saving report draft…", '[data-save-report="' + mode + '"]'];
@@ -31,7 +31,7 @@ function saveProgress({ type, confirmed, step }) {
     case "ballot": return [confirmed ? "Submitting your ballot and counting votes…" : "Saving your ballot draft…", '[data-save-ballot="' + mode + '"]'];
     case "coach": return [{ draft: "Saving your lineup…", start: "Starting the game…",
       delegate: "Playing the assistant’s calls…", choose: "Saving your call…", continue: "Setting your coaching pace…", simulate: "Simulating play…",
-      finish: "Recording the final…", review: "Saving Coaching Review…" }[step],
+      finish: "Recording the final…", review: film ? "Scheduling practice…" : "Saving Coaching Review…" }[step],
       '[data-coach-save="' + step + '"]'];
     case "gameDay": return [{ prepare: "Simulating league games and updating the poll…", draft: "Saving Game Day draft…",
       lock: "Locking rankings and predictions…", simulate: "Simulating the league round…" }[step], '[data-day-save="' + step + '"]'];
@@ -316,7 +316,7 @@ export function createManagement({ root, session, onLogout }) {
         return;
       }
     }
-    void mutate(() => session.saveCoach(change), {type:"coach",step:change.step});
+    void mutate(() => session.saveCoach(change), {type:"coach",step:change.step,film:change.version==="film-v1"});
   }
 
   function postFinal() {
@@ -1028,7 +1028,7 @@ export function createManagement({ root, session, onLogout }) {
     }
     else content = route.page === "roster" ? roster() : route.page === "recruiting" ? recruiting() : route.page === "team-stats" ? teamStats() : route.page === "recruiting-history" ? recruitingHistory() : route.page === "lineup" ? lineup() : home();
     if (route.page === "coach" && returnFromReplay && features().boardFollowUp)
-      content = '<div class="management-main bm-old"><button class="management-secondary" type="button" data-bm-back>← Return to meeting evidence</button></div>' + content;
+      content = '<div class="management-main bm-old bm-film-return"><button class="management-secondary" type="button" data-bm-back>← Return to meeting evidence</button></div>' + content;
     disposeStatHelp?.();
     root.innerHTML = '<div class="management-shell">' + renderNavigation(route, allowed, state, busy) + (ownedProfile || route.page === "opening-five" || route.page === "coach" || meetingKey() && state?.boardReports?.[meetingKey()]?.brief ? "" : banner()) + feedback() + returnBar() + content + footer() + '<div id="stat-tooltip" class="stat-tooltip" role="tooltip" hidden></div></div>';
     root.style.setProperty?.("--club-primary", organization().primaryColor);
@@ -1176,10 +1176,18 @@ export function createManagement({ root, session, onLogout }) {
         render:repaint, save, readOnly:typeof session.saveBoardReport !== "function",
         replay: source => {
           if (!features().coach || league().coach?.gameId !== source.gameId || !league().coach.review) return;
-          const selectedCall = league().coach.game.calls.findIndex(call => call.eventIndex === source.eventIndex);
-          if (selectedCall < 0) return;
+          const {review, game} = league().coach;
+          if (review.version === "film-v1") {
+            const clip = review.clips.find(c => c.id === source.clipId && c.anchor !== null &&
+              c.anchor === source.eventIndex && c.start === source.start && c.end === source.end);
+            if (!clip) return;
+            coachView = { filmOpen:clip.id, filmAutoplay:"full" };
+          } else {
+            const selectedCall = game.calls.findIndex(call => call.eventIndex === source.eventIndex);
+            if (selectedCall < 0) return;
+            coachView = { replay:source.eventIndex, replaySingle:true, selectedCall };
+          }
           returnFromReplay = true;
-          coachView = { replay:source.eventIndex, replaySingle:true, selectedCall };
           navigate("coach");
         }
       });
@@ -1619,6 +1627,8 @@ export function createManagement({ root, session, onLogout }) {
       delete coachView.justCalled;
       delete coachView.replay;
       delete coachView.replaySingle;
+      delete coachView.filmAutoplay;
+      returnFromReplay = false;
     }
     if (route.page === simulationReturn?.page || route.page === "home") simulationReturn = null;
     signingSummary = null;

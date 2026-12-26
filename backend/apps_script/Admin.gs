@@ -17,8 +17,8 @@ var AdminCore = (function () {
     week4: ['The Board Meeting', 'Select evidence from Weeks 1–3 and confirm a two-page report for Board Meeting 1.'],
     week5: ["Who's Number One?", 'Compare the teams, rank the full league and confirm a Coaches Poll ballot with evidence for the top choice. The night off is optional.'],
     week6: ['Can You Beat the Experts?', 'Pick an upset, build and lock a ranking system, then finish the second round to compare predictions.'],
-    week7: ['Do You Play It Safe?', 'Coach one scheduled game, compare the risks of each play and save a Coaching Review for Week 8.'],
-    week8: ['Board Meeting 2', 'Review team development, a ranking forecast and both saved coaching calls. Prepare and confirm the second report.']
+    week7: ['Do You Play It Safe?', 'Coach a scheduled game and schedule practice in the Film Room. Earlier reviews remain complete.'],
+    week8: ['Board Meeting 2', 'Review team development, a ranking forecast and the saved coaching evidence. Prepare and confirm the second report.']
   };
   function weekCatalog() {
     return SportsStorage.weekRules().map(function (rule, index) {

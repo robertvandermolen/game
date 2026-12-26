@@ -13,8 +13,9 @@ saves follow the same gates. Weeks 9–16 remain unavailable.
 [BoardDevelopment.gs](../backend/apps_script/BoardDevelopment.gs) reads
 recorded results through the coached final. The first page pairs a team
 update with one investigation from [the poll](week5-architecture.md) or
-[Game Day](week6-architecture.md). The second page revisits both decisions
-selected in the [Week 7 Coaching Review](week7-architecture.md).
+[Game Day](week6-architecture.md). The second page uses the saved
+[Week 7 review](week7-architecture.md). Each meeting retains its original
+evidence and format.
 
 - **Team development** compares the opening five with games six through the
   coached final. The overall record includes both periods. Byes never count
@@ -32,7 +33,17 @@ selected in the [Week 7 Coaching Review](week7-architecture.md).
   Report preparation identifies the source edition of a standing vote.
   Opening a previously started or confirmed report keeps its frozen choices,
   ordering and evidence.
-- **Defend and Reconsider** retain the two distinct calls, the situation,
+- **Film Room** carries forward the selected drill, emphasis and 30 minutes.
+  The coach selects evidence about the play and chooses a competing use of
+  the time from the other recorded sequences. With just one usable sequence,
+  the coach can weigh another emphasis against the recorded final. The
+  team-totals fallback has no replay or claim about a specific play.
+  The frozen graph begins with the pregame estimate and includes every
+  recorded event in order. Its marker follows the selected action. Soccer
+  includes a separate draw series. A second exhibit shows estimates for
+  options with equivalent targets or counts of comparable calls. These
+  counts include both staff and student selections regardless of outcome.
+- **Earlier Defend and Reconsider reviews** retain the two distinct calls, the situation,
   available options and the student's actual action. The chance of an
   immediate result, projected win chances and the estimate after play are
   separate measures. Soccer retains draw chances. Only the chosen play has
@@ -42,13 +53,18 @@ selected in the [Week 7 Coaching Review](week7-architecture.md).
 
 The [shared meeting contract](week4-architecture.md#shared-meeting-contract)
 uses `meeting2`. **Start Week 8 Report** freezes the available evidence and its
-order. Choices are `team`, `ranking`, `defend`, `reconsider`, `plan` and
-`fan`. The plan must fit the Reconsider selection. Fan questions come from
-the selected evidence. Changing a selection can require a new plan or question.
+order. In the `film-v1` bank the choices are `team`, `ranking`, `film`,
+`tradeoff` and `fan`. The practice plan is fixed. Staff clips retain their
+original numbers and chronological order. Other evidence follows the
+existing anonymous usage counts and seeded ties. Earlier banks keep
+`team`, `ranking`, `defend`, `reconsider`, `plan` and `fan`, including the
+dependency of the plan on Reconsider. In both cases the fan question
+must come from the selected evidence.
 
 **Prepare for Your Meeting** opens focused views of results, forecasts,
 ranking inputs and coaching calls. When Week 7 remains accessible, replay
-opens at the relevant call. Returning preserves report choices. Earlier
+opens the saved inclusive range for a Film Room sequence or the relevant
+personal call for an earlier report. Returning preserves report choices. Earlier
 relocks retain the historical extracts and withhold the full tools.
 
 Only a saved confirmation completes Week 8. Revisions preserve the last
@@ -66,7 +82,9 @@ of topics, evidence and charts even when everyone selects the first option.
 Ordering cannot guarantee unique presentations.
 
 [Interface checks](../tests/meeting-ui.test.mjs) follow preparation links
-and replay. [Export checks](../tests/meeting-exports.test.mjs) inspect page
+and replay. [Film Room checks](../tests/film-meeting.test.mjs) verify staff
+attribution, frozen evidence, relocks, tradeoffs and exact replay ranges.
+[Export checks](../tests/meeting-exports.test.mjs) inspect page
 bounds, editable slides, chart data and presenter notes. [Mock storage
 checks](../tests/instructor-adapter.test.cjs) interrupt transactions and
 retry them against the same saved records.

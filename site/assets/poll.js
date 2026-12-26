@@ -1,8 +1,8 @@
 import { openingCard, byeCard } from "./simulation.js?v=20261225-sideline";
-import { evidenceTerm, metricNumber, statTerm } from "./stat-help.js?v=20261226-film2";
+import { evidenceTerm, metricNumber, statTerm } from "./stat-help.js?v=20261226-room1";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261226-film2";
+import { aspnMark } from "./broadcast.js?v=20261226-room1";
 
 // Archive, evidence and statistics are all server-derived. Only navigation
 // and edits to an unpublished ballot live in this view.

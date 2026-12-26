@@ -157,7 +157,30 @@ function checkReview(f, view, initial) {
   const reconsider = fixed < 0 ? 0 : fixed;
   const review = { stage: 'review', step: 'review', defend, reconsider };
   for (const index of [defend, -1, calls.length]) assert.throws(() => submit(f, { ...review, reconsider: index }), bad);
-  submit(f, review);
+  assert.throws(() => submit(f, review), bad);
+  // New recordings go through scheduling. Preserve the full legacy board
+  // check below by reopening the equivalent previously saved v3 review.
+  const current = {...f, state:clone(f.state)};
+  const film = read(current).film;
+  assert.equal(film.clips.length, 3);
+  assert.equal(new Set(film.clips.map(c => c.skill)).size, 3);
+  const chosen = film.clips.find(c => c.owner === 'staff') || film.clips[0];
+  assert.equal(chosen.owner, view.game.automaticCount ? 'staff' : 'student');
+  submit(current, require('./fixtures/film.cjs').practice(film, chosen, 1));
+  const practice = read(current);
+  assert.equal(practice.review.minutes, 30);
+  assert.equal(practice.review.clipId, chosen.id);
+  assert.equal(practice.review.emphasisId, chosen.emphases[1].id);
+  assert.deepEqual(practice.game, view.game);
+  const report = save(current, 8);
+  save(current, 8, pick(report.bank), true);
+  reopen(current);
+  assert.equal(League.completion(current.state).week8, true);
+  assert.deepEqual(read(current), practice);
+  assert.deepEqual(Reset.resetFrom(current.state, current.org, 'week7').league, initial);
+  delete f.state.coach.film;
+  f.state.coach.review = {defend,reconsider};
+  f.state = League.validate(f.state, f.org);
   assert.equal(League.completion(f.state).week7, true);
   assert.equal(League.completion(f.state).week8, false);
   const { bank } = save(f, 8);

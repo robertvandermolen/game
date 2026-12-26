@@ -13,7 +13,7 @@ const SECRET = 'GOCSPX-adapter-test-only-secret';
 const MODULES = ['Week2.gs', 'News.gs', '../../site/assets/performance-options.js', 'Season.gs', '../../site/assets/meeting-data.js',
   'BoardOpening.gs', 'BoardDevelopment.gs', 'Board.gs', 'Poll.gs', '../../site/assets/rankings.js',
   'GameDay.gs', '../../site/assets/live-court.js', '../../site/assets/live-field.js', '../../site/assets/live-diamond.js',
-  '../../site/assets/live-film.js', '../../site/assets/live-decisions.js', 'Continuous.gs', 'CoachEngine.gs', 'Coach.gs', 'League.gs', 'WeekReset.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
+  '../../site/assets/live-film.js', '../../site/assets/live-decisions.js', 'Continuous.gs', 'FilmRoom.gs', 'CoachEngine.gs', 'Coach.gs', 'League.gs', 'WeekReset.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
 const SOURCES = MODULES.map(name => [name, fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8')]);
 
 function fixture({ google = true } = {}) {
@@ -854,12 +854,17 @@ test('Week 7 journal restores interrupted calls and a final before any read, kee
   }
   submit({ stage: 'call', step: 'delegate', scope:'game', plan:1, watch:false, index:8, eventIndex:8, frequency: 0, returnClose: false });
   const finish = submit({ stage: 'finish', step: 'finish' }, '_InstructorState');
-  const review = submit({ stage: 'review', step: 'review', defend: 0, reconsider: 2 });
+  const { practice } = require('./fixtures/film.cjs');
+  const film = record.league.coach.film;
+  const review = submit(practice(film, film.clips.find(c => c.owner === 'staff'), 1), 'Games');
   assert.equal(record.progression.completedWeeks.week7, true);
   assertStudentProjection(record);
   const done = clone(f.context.readGameState_(row));
   assert.equal(done.league.poll.editions.length, 5);
-  assert.deepEqual(done.league.coach.review, { defend: 0, reconsider: 2 });
+  assert.deepEqual(done.league.coach.review, record.league.coach.review);
+  assert.equal(done.league.coach.review.minutes, 30);
+  assert.deepEqual(done.league.coach.review.clips, film.clips);
+  assert.equal(done.league.coach.review.emphasisId, review.change.emphasisId);
   const compressed = JSON.parse(row[3]);
   assert.equal(compressed.format, 'sm400-segments-v2');
   assert.ok(compressed.count >= 1 && compressed.length < compressed.original);
@@ -948,7 +953,7 @@ test('Thirty queued coaching saves write one verified row each and leave all oth
   assert.ok(!JSON.stringify(audit).includes('a'.repeat(32)));
   while(!game().finished) save(choose(game().calls.length));
   save({stage:'finish',step:'finish'});
-  save({stage:'review',step:'review',defend:game().calls.length-1,reconsider:game().calls.length-2});
+  save(require('./fixtures/film.cjs').practice(input.state.coach.film));
   const {save:board,pick}=require('./fixtures/meetings.cjs');
   const {bank}=board(input,8);
   board(input,8,pick(bank),true);

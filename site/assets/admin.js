@@ -1,23 +1,23 @@
-import { renderMeeting, bindMeeting } from "./meeting.js?v=20261226-film2";
-import { bindStatHelp } from "./stat-help.js?v=20261226-film2";
-import { renderCoach, bindCoach } from "./coach.js?v=20261226-sync1";
-import { renderGameDay, bindGameDay } from "./game-day.js?v=20261226-film2";
+import { renderMeeting, bindMeeting } from "./meeting.js?v=20261226-room1";
+import { bindStatHelp } from "./stat-help.js?v=20261226-room1";
+import { renderCoach, bindCoach } from "./coach.js?v=20261226-room1";
+import { renderGameDay, bindGameDay } from "./game-day.js?v=20261226-room1";
 import { SPORT_IDS, sportLabel } from "./catalog.js?v=20261224-poll";
-import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261226-sync1";
+import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261226-room1";
 import { workingButton, workingNotice } from "./working.js?v=20261224-poll";
 import { escapeText as esc } from "./athletic-type.js?v=20261224-poll";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261224-poll";
 import { createPortraitObserver } from "./player-portraits.js?v=20261225-analytics";
-import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261226-sync1";
-import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261226-film2";
+import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261226-room1";
+import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261226-room1";
 import { meeting1 } from "./board-data.js?v=20261224-poll";
-import { activeReport } from "./board-report.js?v=20261226-film2";
+import { activeReport } from "./board-report.js?v=20261226-room1";
 
-import { renderOpeningFive, renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents, currentLeague } from "./season.js?v=20261226-film2";
-import { renderPoll, renderPollEvidence, bindPoll } from "./poll.js?v=20261226-film2";
+import { renderOpeningFive, renderSeasonHome, renderSeasonResults, renderSeasonAnalysis, renderPlayerSeason, bindSeasonEvents, currentLeague } from "./season.js?v=20261226-room1";
+import { renderPoll, renderPollEvidence, bindPoll } from "./poll.js?v=20261226-room1";
 
-import { bindSportsCentral } from "./broadcast.js?v=20261226-film2";
-import { renderPressRow, bindPressRow } from "./press-row.js?v=20261226-film2";
+import { bindSportsCentral } from "./broadcast.js?v=20261226-room1";
+import { renderPressRow, bindPressRow } from "./press-row.js?v=20261226-room1";
 
 const NAV = [["dashboard", "Dashboard", "▦"], ["accounts", "Accounts", "▤"], ["activity", "Activity History", "◷"], ["controls", "Game Controls", "⚑"], ["backups", "Backups", "▱"], ["settings", "Settings", "⚙"]];
 const FEATURES = [{ key: "recruiting", label: "Recruiting" }, { key: "teamStats", label: "Team statistics" }, { key: "advancedAnalytics", label: "Advanced analytics" }, { key: "gameLog", label: "Game log" }];
@@ -28,8 +28,8 @@ const WEEKS = [
   { key: "week4", label: "Week 4 · The Board Meeting", description: "Select evidence from Weeks 1–3 and confirm a two-page report for Board Meeting 1.", implemented: true },
   { key: "week5", label: "Week 5 · Who's Number One?", description: "Compare the teams, rank the full league and confirm a Coaches Poll ballot with evidence for the top choice. The night off is optional.", implemented: true },
   { key: "week6", label: "Week 6 · Can You Beat the Experts?", description: "Pick an upset, build and lock a ranking system, then finish the second round to compare predictions.", implemented: true },
-  { key: "week7", label: "Week 7 · Do You Play It Safe?", description: "Coach a scheduled game and save a Coaching Review.", implemented: true },
-  { key: "week8", label: "Week 8 · Board Meeting 2", description: "Investigate rankings, team development and the two calls in the saved Coaching Review.", implemented: true },
+  { key: "week7", label: "Week 7 · Do You Play It Safe?", description: "Coach a scheduled game and save a practice plan in the Film Room. Earlier reviews remain complete.", implemented: true },
+  { key: "week8", label: "Week 8 · Board Meeting 2", description: "Investigate rankings, team development and evidence from the saved coaching review.", implemented: true },
 ];
 const weekFlags = (value = {}) => value.weeks || { week1: value.features?.recruiting !== false, week2: false, week3: false, week4: false, week5: false, week6: false, week7: false, week8: false };
 const weekCatalog = () => (controls.weekCatalog || WEEKS).filter(week => week.implemented);
@@ -242,7 +242,7 @@ function accountDetail() {
     unavailable("No league has been initialized. Instructor inspection does not initialize or advance it.");
   else if (detailTab === "board-report" || detailTab === "board-meeting-2") body = meetingInspection(detail.progress?.boardReports);
   else if (detailTab === "coach") body = league?.coach
-    ? seasonPresentation(renderCoach(league.coach, coachView, { readOnly: true, inspect: true }))
+    ? seasonPresentation(renderCoach(league.coach, coachView, { readOnly: true, inspect: true, completedWeeks:record.progression?.completedWeeks }))
     : unavailable("No Week 7 lineup, calls or review have been saved.");
   else if (detailTab === "game-day") body = dayInspection(league, account);
   else if (detailTab === "coaches-poll") body = pollInspection(league?.poll, account.pollConfirmed);
@@ -514,7 +514,7 @@ function studentPreview(record) {
   let content;
   if (locked) content = '<section class="panel"><h2>Unlocks later in the semester</h2><p>This section is currently locked.</p></section>';
   else if (page === "press-row") content = seasonPresentation(renderPressRow(current, pressRowView));
-  else if (page === "coach") content = seasonPresentation(renderCoach(league.coach, coachView, { readOnly: true, preview: league.simulation }));
+  else if (page === "coach") content = seasonPresentation(renderCoach(league.coach, coachView, { readOnly: true, preview: league.simulation, completedWeeks:record.progression?.completedWeeks }));
   else if (page === "game-day") content = seasonPresentation(renderGameDay(league, dayView, { readOnly: true, completedWeeks: record.progression?.completedWeeks }));
   else if (page === "coaches-poll") content = seasonPresentation(renderPoll(league, pollView, { readOnly: true, completedWeeks: record.progression?.completedWeeks }));
   else if (page === "board-report" || page === "board-meeting-2") content = meetingInspection(league.boardReports);

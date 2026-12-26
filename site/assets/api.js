@@ -1,4 +1,4 @@
-import {} from "./meeting-data.js?v=20261225-experts";
+import {} from "./meeting-data.js?v=20261226-room1";
 import {} from "./rankings.js?v=20261225-experts";
 import { meeting1, reportSelection, selectedEvidence } from "./board-data.js?v=20261223-board";
 import { SPORT_IDS } from "./catalog.js?v=20261221-week2";
@@ -1357,14 +1357,79 @@ export function validateCoach(raw, sportKey, roster) {
       e.scoreBefore.some((s,j)=>s!==(i?game.events[i-1].score[j]:0)) ||
       e.deltas.some(([side,id])=>!players[side].some(p=>p.id===id))) ||
       game.score.some((n,i)=>n!==(game.events.at(-1)?.score[i]??0)))) projectionError();
-  const review = v.review ? { defend: count(v.review.defend), reconsider: count(v.review.reconsider) } : null;
+  // Film IDs refer to chronological rows, including plays with no personal
+  // call. Admit only the display fields for this recording and its menu.
+  function filmProjection(raw, complete) {
+    const f = object(raw);
+    if (!live || !game.finished || v.stage !== (complete ? "complete" : "review") ||
+        f.version !== "film-v1" || f.gameId !== v.gameId || f.catalog !== 1 || f.selector !== 1) projectionError();
+    const revision = game.syncId && game.syncId !== "0".repeat(32)
+      ? game.syncId : "original-" + game.opening.slice(0, 3).join("-");
+    if (f.recording !== revision + "-" + game.events.length) projectionError();
+    let last = -1;
+    const clips = list(f.clips, 3, item => {
+      const x = object(item), totals = x.origin === "totals";
+      const emphases = list(x.emphases, 3, e => ({
+        id: id(object(e).id), label: text(e.label, 150), detail: text(e.detail, 500)
+      }));
+      if (emphases.length < 2 || new Set(emphases.map(e => e.id)).size !== emphases.length) projectionError();
+      const options = list(x.options, 4, o => ({
+        label: text(object(o).label, 150), chance: o.chance === null ? null : chance(o.chance),
+        display: text(o.display, 160), target: text(o.target, 200), description: text(o.description, 2048)
+      }));
+      const clip = { id:id(x.id), skill:id(x.skill), title:text(x.title, 150), drill:text(x.drill, 150),
+        help:text(x.help, 600), phase:text(x.phase, 150), context:text(x.context, 600),
+        score:pair(x.score, count), action:text(x.action, 150), outcome:text(x.outcome, 4096),
+        metric:text(x.metric, 200), comparable:boolean(x.comparable), options, emphases, origin:id(x.origin) };
+      const numeric = ["start","anchor","end","choice","n","total","win","draw"];
+      if (totals) {
+        if (f.clips.length !== 1 || x.id !== "totals" || options.length || x.owner !== null ||
+            numeric.some(k => x[k] !== null) || clip.score.some((s, i) => s !== game.score[i])) projectionError();
+        for (const k of numeric) clip[k] = null;
+        clip.owner = null;
+      } else {
+        for (const k of numeric) clip[k] = k === "win" || k === "draw" ? chance(x[k]) : count(x[k]);
+        const e = game.events[clip.anchor], prior = game.events[clip.anchor - 1];
+        const call = e && !e.automatic ? game.calls[e.callIndex] : null;
+        if (!e || clip.id !== "event-" + clip.anchor || clip.start <= last || clip.start > clip.anchor ||
+            clip.anchor > clip.end || clip.end >= game.events.length ||
+            x.owner !== (e.automatic ? "staff" : "student") ||
+            clip.origin !== (e.automatic ? "reconstructed" : "recorded") ||
+            clip.choice !== e.choice || options.length < 2 || options[clip.choice]?.label !== e.title ||
+            clip.action !== e.title || clip.outcome !== e.outcome || clip.phase !== e.period.replace(/\s+•\s+/, " · ") ||
+            clip.score.some((s, i) => s !== e.scoreBefore[i]) ||
+            prior && (clip.win !== prior.win || clip.draw !== prior.draw) ||
+            !e.automatic && (!call || call.eventIndex !== clip.anchor || call.options.length !== options.length) ||
+            options.some((o,i) => o.chance === null || o.display !== "" || clip.comparable && o.target !== clip.metric ||
+              call && (call.options[i].label !== o.label || call.options[i].chance !== o.chance ||
+                call.options[i].description !== o.description)) ||
+            !clip.n || clip.n > clip.total || clip.total > game.events.length) projectionError();
+        clip.owner = x.owner;
+        last = clip.end;
+      }
+      return clip;
+    });
+    const film = { version:f.version, gameId:f.gameId, recording:f.recording, selector:1, catalog:1, clips };
+    if (complete) {
+      const clip = clips.find(x => x.id === f.clipId);
+      if (!clip || clip.skill !== f.skill || f.minutes !== 30 ||
+          !clip.emphases.some(e => e.id === f.emphasisId)) projectionError();
+      Object.assign(film, {clipId:f.clipId, skill:f.skill, emphasisId:f.emphasisId, minutes:30});
+    }
+    return film;
+  }
+  const scheduled = v.review?.version === "film-v1";
+  const review = scheduled ? filmProjection(v.review, true) :
+    v.review ? { defend: count(v.review.defend), reconsider: count(v.review.reconsider) } : null;
+  const film = scheduled ? review : v.film ? filmProjection(v.film, false) : null;
   if (!!review !== (v.stage === "complete") || !game !== (v.stage === "pregame") ||
       game && (game.finished !== (v.stage !== "call") || game.finished === !!game.pending ||
         game.segmentStart > game.events.length || game.pending && game.pending.eventIndex !== game.events.length ||
         game.calls.some((c,i) => game.events[c.eventIndex]?.callIndex !== i)) ||
-      review && (review.defend === review.reconsider || !game.calls[review.defend] || !game.calls[review.reconsider])) projectionError();
+      review && !scheduled && (v.review.version !== undefined || review.defend === review.reconsider ||
+        !game.calls[review.defend] || !game.calls[review.reconsider])) projectionError();
   return {version: 1, sportKey, stage: v.stage, home: side(v.home), gameId: id(v.gameId), round: count(v.round),
     date: id(v.date), teams, players, starters, starterIds, slots, ...forecast(v), pollNumber: count(v.pollNumber),
-    rankingName: id(v.rankingName), game, review, plan: v.plan ? {starterId: id(v.plan.starterId),
+    rankingName: id(v.rankingName), game, review, ...(film ? { film } : {}), plan: v.plan ? {starterId: id(v.plan.starterId),
       reserveId: id(v.plan.reserveId), direction: id(v.plan.direction), applies: boolean(v.plan.applies)} : null};
 }

@@ -75,7 +75,7 @@ var WeekResetCore = (function () {
     },
     week7: {
       label: 'Week 7 · Do You Play It Safe?',
-      description: 'Clear the game lineup, calls, results, news, rankings and Coaching Review. Restore the last Week 6 standings and poll.',
+      description: 'Clear the game lineup, calls, results, news, rankings and Film Room plan or earlier Coaching Review. Restore the last Week 6 standings and poll.',
       hasProgress: function (league) { return !!league.coach; },
       clear: function (league) {
         if (!league.coach) return;
@@ -85,7 +85,7 @@ var WeekResetCore = (function () {
     },
     week8: {
       label: 'Week 8 · Board Meeting 2',
-      description: 'Board Meeting 2 story order, drafts, confirmation and evidence. Preserve the coached final and Coaching Review.',
+      description: 'Board Meeting 2 story order, drafts, confirmation and evidence. Preserve the coached final and Film Room plan or earlier Coaching Review.',
       hasProgress: function (league) { return !!(league.boardReports && league.boardReports.meeting2); },
       clear: function (league) {
         if (!league.boardReports) return;

@@ -410,10 +410,12 @@ var BoardCore = (function () {
       bank = development.build(state, league);
     }
     if (!bank) fail('Finish the earlier assignments first.');
-    bank = copy({ version: 2, week: week, sportKey: league.sportKey, sportLabel: league.sportLabel,
+    var film = bank.variant === 'film-v1';
+    bank = copy(Object.assign({ version: 2, week: week, sportKey: league.sportKey, sportLabel: league.sportLabel,
       team: { name: team.name, nickname: team.nickname, logoId: team.logoId,
         primaryColor: team.primaryColor, secondaryColor: team.secondaryColor },
-      metrics: bank.metrics, groups: bank.groups, sources: bank.sources || {} });
+      metrics: bank.metrics, groups: bank.groups, sources: bank.sources || {} },
+      film ? {variant:bank.variant, practice:bank.practice, timeline:bank.timeline} : {}));
     // Include definitions only for metrics that appear in this bank.
     var labels = JSON.stringify(bank).toLowerCase().replace(/ \/ /g, ' per ');
     bank.rates = week2().catalog(league.sportKey).filter(function (r) {
@@ -430,9 +432,11 @@ var BoardCore = (function () {
       return n >>> 0;
     }
     function less(a, b) { return (counts[a] || 0) - (counts[b] || 0) || order(a) - order(b); }
-    var topics = week === 4 ? ['game', 'lineup', 'usage'] : ['ranking', 'defend', 'reconsider'];
+    var topics = week === 4 ? ['game', 'lineup', 'usage'] :
+      film ? ['ranking','film','tradeoff'] : ['ranking', 'defend', 'reconsider'];
     bank.featured = topics.sort(function (a, b) { return less('topic:' + a, 'topic:' + b); })[0];
     bank.groups.forEach(function (g) {
+      if (film && g.key === 'tradeoff') return; // Keep numbered clips in game order.
       g.options.sort(function (a, b) {
         return less(g.key + ':' + a.angle, g.key + ':' + b.angle) || order(g.key + a.id) - order(g.key + b.id);
       });

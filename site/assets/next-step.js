@@ -28,7 +28,7 @@ function meetingTask(meeting, page) {
   if (!meeting?.brief) return null;
   const { bank, draft } = meeting.brief;
   const start = page === "board-report" ? "Explore your first five games and prepare Board Meeting 1." :
-    "Compare the new results and revisit both coaching decisions for Board Meeting 2.";
+    "Choose evidence from your team, rankings and coached game for Board Meeting 2.";
   if (!bank && meeting.draft) return task(page, "original-draft", "Continue your original-format report or start a new edition.");
   if (!bank) return task(page, "brief-start", start);
   const missing = bank.groups.find(g => !draft?.choices[g.key]);
@@ -97,7 +97,8 @@ function coaching({ coach }) {
       coach.game?.pending?.closeReturn ? "Take the next call in a close game or hand it back to your assistant." :
         "Resume coaching or let your assistant finish the game.",
     finish: "Return to Game Day and record the result.",
-    review: "Choose a call to defend and a different call to reconsider."
+    review: coach.film ? "Choose a situation and schedule 30 minutes of practice in the Film Room." :
+      "Choose a call to defend and a different call to reconsider."
   };
   return copy[coach.stage] ? task("coach", "coach", copy[coach.stage]) : null;
 }

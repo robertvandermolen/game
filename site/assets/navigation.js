@@ -28,7 +28,7 @@ const office = [
   ]],
   ["Management", [
     ["board-report", "Board Reports", "Meeting 1 · First five games and roster decisions.", "report"],
-    ["board-meeting-2", "Board Reports · Meeting 2", "Team development, rankings and your coaching calls.", "report"]
+    ["board-meeting-2", "Board Reports · Meeting 2", "Team development, rankings and the coached game.", "report"]
   ]],
   ["Media", [
     ["press-row", "Press Row", "Catch up on stories from around the league.", "mic"]
@@ -72,7 +72,7 @@ export function renderNavigation(route, allowed, league, busy) {
   const inGames = ["schedule", "opening-five", "results", "game-day", "coach"].includes(route.page);
   const tools = inTeam ? (league?.season ? myTeam : myTeam.filter(([page]) => page !== "season-analysis")
     .map(item => item[0] === "playing-time" ? ["playing-time", "Start Season"] : item)) : inGames ? [
-    ...(coaching ? [["coach", league.coach.review ? "Coaching Review" : "Coach Game"]] : []),
+    ...(coaching ? [["coach", league.coach.film ? "Film Room" : league.coach.review ? "Coaching Review" : "Coach Game"]] : []),
     ["game-day", ({ prepare: "Matchups", first: "Matchups", lab: "Ranking Lab", second: "Matchups" })[day?.stage] || "Predictions"],
     ["game-day", "Lineup", "lineup"], ["schedule", "Schedule"], ["opening-five", "Opening Five"], ["results", "Results"],
     ["game-day", "Elo", "elo"], ["game-day", "Comparisons", "comparison"]

@@ -1,12 +1,12 @@
-import { metricLegend } from "./stat-help.js?v=20261226-film2";
+import { metricLegend } from "./stat-help.js?v=20261226-room1";
 // Only the selected edition supplies evidence. Roster data can decorate
 // its cards but never supply new statistics.
 import PptxGenJS from "./vendor/pptxgen.bundle.js?v=4.0.1";
-import { finishSlides } from "./board-slide-package.js?v=20261223-slides";
+import { finishSlides } from "./board-slide-package.js?v=20261226-room1";
 import { meeting1, selectedEvidence } from "./board-data.js?v=20261223-board";
-import { teamArt } from "./board-pdf.js?v=20261226-film2";
+import { teamArt } from "./board-pdf.js?v=20261226-room1";
 import { renderPortrait } from "./portraits/index.mjs?v=20261225-analytics";
-import { targetFrequency } from "./season.js?v=20261226-film2";
+import { targetFrequency } from "./season.js?v=20261226-room1";
 
 const FONT = "Arial", INK = "14283F", MUTED = "465E73", PAPER = "FFFFFF", PALE = "EDF3F8";
 const LEFT = 4.60, X = 5.10, W = 7.72, HEIGHT = 7.50;

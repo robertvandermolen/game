@@ -158,7 +158,9 @@ test('an already posted and reviewed recording without a sync id remains unchang
   for(let n=1;n<=8;n++)Coach.apply(f.world,f.state,choose(read(f),n).action);
   Coach.apply(f.world,f.state,delegate(read(f),9).action);
   Coach.apply(f.world,f.state,{stage:'finish',step:'finish'});
-  Coach.apply(f.world,f.state,{stage:'review',step:'review',defend:0,reconsider:1});
+  // The prior release stored personal indices. New submissions use the Film Room.
+  delete f.state.coach.film;
+  f.state.coach.review = {defend:0,reconsider:1};
   const archive=clone(f.state);
   f.state=League.validate(clone(archive),f.org);
   const complete=read(f);

@@ -1,9 +1,9 @@
 // The four panels supply four editable slides, including real chart data
 // and distinct presenter cues. No roster lookup or game request is needed.
 import PptxGenJS from "./vendor/pptxgen.bundle.js?v=4.0.1";
-import { finishSlides } from "./board-slide-package.js?v=20261225-board2";
-import { teamArt } from "./board-pdf.js?v=20261226-film2";
-import { palette, meetingTitle, subheading, fanQuote, scaleFor, columnWidths } from "./board-brief-layout.js?v=20261225-board2";
+import { finishSlides } from "./board-slide-package.js?v=20261226-room1";
+import { teamArt } from "./board-pdf.js?v=20261226-room1";
+import { palette, meetingTitle, subheading, fanQuote, scaleFor, columnWidths } from "./board-brief-layout.js?v=20261226-room1";
 
 const L=.56, W=13.333333-2*L, MUTED="50637B", WHITE="FFFFFF", FONT="Arial";
 const hex=value=>value.slice(1);
@@ -48,7 +48,8 @@ function banner(ctx, index, panel) {
   const description=index===0 && report.week===4 ?
     panel.subtitle+"    /    "+margin.label+"   "+margin.value : subheading(panel);
   const double=ctx.measure(description,18,false)>W*69;
-  const top=double?2.46:2.12;
+  const longFilm=report.variant==="film-v1" && index>=2 && ctx.measure(description,18,false)>W*130;
+  const top=longFilm?2.8:double?2.46:2.12;
   paragraph(ctx,description,"Subtitle",L,1.53,W,top-1.62,18.5,{color:MUTED});
   if (index===0 && report.week===8) {
     // Keep cumulative and period records visible even when the chart
@@ -66,10 +67,11 @@ function chart(ctx,c,area) {
   const unit=percent?100:1, format=fmt[c.format] || "0";
   const data=c.series.map(s=>({name:s.name || c.title,labels:c.categories.map(String),
     values:s.values.map(v=>v==null?null:v/unit)}));
-  const {x,y,w,h}=area, labels=!line || !many;
+  const {x,y,w,h}=area, labels=!c.timeline && (!line || !many);
   const note=ctx.report.week===4?"Through Game 5":"Through the coached final";
   ctx.charts.push({category:c.title || "Comparison",source:"Source: SM 400, "+meetingTitle(ctx.report)+
-    ". "+note+". "+ctx.panel.title+".",rows:c.categories.length,format,percent});
+    ". "+note+". "+ctx.panel.title+".",rows:c.categories.length,format,percent,
+    timeline:!!c.timeline,markerSeries:c.timeline && c.marker!==null ? data.length-1 : null});
   text(ctx,c.title,"Chart measure",x,y,w,.34,15.5,{color:ctx.accent,bold:true,align:"center"});
   const categoryFont=c.categories.length>=7 ? 12 : w<8 ? 13 : 14;
   const padding=scale.step*(horizontal ? .68 : .53);
@@ -93,7 +95,13 @@ function chart(ctx,c,area) {
     dataLabelFormatCode:stacked?format+";-"+format+";;":format,showValue:labels,
     lineDataSymbol:"circle",lineDataSymbolSize:7,lineSize:2.8,showMarker:line,
     showLegend:many,legendPos:"b",legendFontFace:FONT,legendColor:ctx.ink,legendFontSize:14,
-    showCatName:false,showPercent:false,showSerName:false,showLeaderLines:false
+    showCatName:false,showPercent:false,showSerName:false,showLeaderLines:false,
+    ...(c.timeline ? {
+      chartColors:[ctx.accent,...(data[1]?.name==="Draw"?["72869B"]:[]),"A24C00"],
+      valAxisMinVal:0,valAxisMaxVal:1,valAxisMajorUnit:.25,valAxisLabelFormatCode:"0%",
+      catAxisLabelFrequency:Math.ceil(data[0].values.length / 6),
+      lineDataSymbol:"none",lineSize:2,showMarker:false
+    } : {})
   });
 }
 function tables(ctx, list, {x,y,w,h}) {
@@ -155,7 +163,7 @@ function contents(ctx,index) {
   ctx.slide=ctx.deck.addSlide();
   ctx.slide.background={color:WHITE};
   const start=banner(ctx,index,panel), fan=report.fanPanel===index, last=index===3;
-  const fanAside=fan && panel.chart && (last || !panel.portraits?.length) && !panel.tables?.length;
+  const fanAside=fan && panel.chart && !panel.chart.timeline && (last || !panel.portraits?.length) && !panel.tables?.length;
   const bodyW=fanAside?W*.605:W;
   let end=7.24;
   if (last) {
@@ -187,7 +195,8 @@ function contents(ctx,index) {
   const cues=panel.prep.map(item=>item.task+" "+item.question);
   const sources=panel.prep.map(item=>item.source);
   if (fan) cues.push("Which fact beyond the handout would help you respond to this fan? What is still unknown?");
-  if (last) cues.push("What further evidence would change your plan?");
+  if (last) cues.push(report.variant==="film-v1" ?
+    "Our staff had 30 minutes. Why did this part of the game deserve that time?" : "What further evidence would change your plan?");
   ctx.notes.push({cues,sources:[...new Set(sources)]});
 }
 

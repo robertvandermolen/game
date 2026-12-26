@@ -89,8 +89,9 @@ function page(report, measure) {
 
 function masthead(p, report, n) {
   const {team, sportLabel, week} = report;
-  const title = week === 4 ? ["First five games","Personnel decisions"] : ["Since Meeting 1","Coaching review"];
-  const topic = week === 4 ? ["Team performance","Roster report"] : ["Team development","Game decisions"];
+  const film = report.variant === "film-v1";
+  const title = week === 4 ? ["First five games","Personnel decisions"] : ["Since Meeting 1",film?"Film Room":"Coaching review"];
+  const topic = week === 4 ? ["Team performance","Roster report"] : ["Team development",film?"Practice plan":"Game decisions"];
   p.text("SM 400     /     WEEK " + week + " BOARD REPORT", L,36,10,243,true,p.accent);
   p.text((sportLabel + "     /     " + topic[n-1]).toUpperCase(),R,36,10,290,true,muted,"right");
   p.line(L,47,R,47,1.7,p.accent);
@@ -194,7 +195,32 @@ function bars(p, c, area, scale) {
     });
   });
 }
+// The timeline has many more observations than our comparison charts.
+// Keep them all, labeling only the scale and the practice marker.
+function timeline(p,c,{x,y,w,h}) {
+  const end=c.categories.length-1, high=y+27, bottom=y+h-18;
+  const xx=i=>x+36+(w-51)*i/end, yy=v=>bottom-(bottom-high)*v/100;
+  const colors=[p.accent,"#72869B"], marker="#A24C00";
+  const lines=c.series.slice(0,c.marker===null ? undefined : -1);
+  chartLegend({...p,colors:c.marker===null?colors:[...colors.slice(0,lines.length),marker]},c,y,x,w);
+  [0,50,100].forEach(t=>{
+    p.line(xx(0),yy(t),xx(end),yy(t),.7,grid);
+    p.text(t+"%",xx(0)-6,yy(t)+3.2,9.5,30,false,muted,"right");
+  });
+  [0,.25,.5,.75,1].forEach(portion=>{
+    const i=Math.round(end*portion);
+    p.text(i||"Start",xx(i),bottom+14,9.8,34,false,muted,"center");
+  });
+  lines.forEach(({values},j)=>{
+    for(let i=1;i<=end;i++) p.line(xx(i-1),yy(values[i-1]),xx(i),yy(values[i]),j?1.2:1.7,colors[j]);
+  });
+  if (c.marker!==null) {
+    const i=c.marker, dot={kind:"dot",x:xx(i),y:yy(lines[0].values[i]),r:5.3};
+    p.marks.push({...dot,color:"#FFFFFF"},{...dot,color:marker,r:3.9});
+  }
+}
 function plot(p, chart, area) {
+  if (chart.timeline) return timeline(p,chart,area);
   chartLegend(p,chart,area.y,area.x,area.w);
   const draw=["bar","stacked"].includes(chart.type)?bars:columns;
   draw(p,chart,{...area,y:area.y+20,h:area.h-20},scaleFor(chart));
@@ -288,7 +314,7 @@ export function layoutBrief(report, measure) {
   panel(b,panels[2],2,third+(before?fanH:0),split+(before?fanH:0));
   panel(b,panels[3],3,split+fanH,planTop);
   b.line(L,planTop,R,planTop,.8,b.accent);
-  b.text(report.week===4?"PLAYING TIME AFTER GAME 5":"WHAT WE’LL WATCH NEXT",L,planTop+19,10.4,W,true,b.accent);
+  b.text(report.week===4?"PLAYING TIME AFTER GAME 5":report.variant==="film-v1"?"SCHEDULED PRACTICE":"WHAT WE’LL WATCH NEXT",L,planTop+19,10.4,W,true,b.accent);
   plan.draw(planTop+26);
   return {pages:[a.marks,b.marks],title:meetingTitle(report),width:612,height:792};
 }

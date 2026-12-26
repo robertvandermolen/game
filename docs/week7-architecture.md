@@ -60,7 +60,7 @@ nor a projection advances the contest.
 | `call` | `delegate` | Validate the scope, tactical plan, frequency, pause preference and playback mode. Record assistant decisions up to the next stop. |
 | `call` | `batch` | Replay 1–16 ordered choices or handoffs for this game, then commit the group under one revision. |
 | `finish` | `finish` | Post the recorded final, other scheduled games and the new poll and ranking history. |
-| `review` | `review` | Save distinct personal call indices for Defend and Reconsider. |
+| `review` | `review` | Schedule 30 minutes of practice from the posted film. Engines 1 and 2 keep Defend and Reconsider. |
 | `complete` | Read only | Retain the game and review for replay and Board Meeting 2. |
 
 [CoachCore](../backend/apps_script/Coach.gs) owns access to the fixture,
@@ -226,12 +226,35 @@ a second vote retain that vote. The separate round history preserves
 the original forecast, results and updated ranking snapshot. Standings,
 logs and news read the same season results.
 
-The shared review in [coach.js](../site/assets/coach.js) keeps the
-original personal call indices through filtering and sorting. Only a
-saved review with two distinct selections after posting completes Week 7.
-There is no win requirement or grade. [Board Meeting 2](week8-architecture.md)
-uses these indices, the frozen alternatives and forecasts, the actual
-outcomes and replay references. Week 8 remains independently gated.
+## Film Room
+
+For a new engine 3 final, [FilmRoom.gs](../backend/apps_script/FilmRoom.gs)
+makes one forward pass over the recorded observations during the official
+post. It verifies the original scores, choices, outcomes and deltas with
+the pregame inputs. It never draws a new sample. The selector ranks
+situations across the full recording and keeps up to three separate
+ranges with sport-specific practice options. The chronological event
+index identifies a clip. A personal call has a matching reverse reference
+and a staff call has no personal index. Caller identity gives no preference.
+
+The saved shortlist carries a fixture ID, recording revision, selector and
+catalog versions. Legacy unreviewed finals without a stored shortlist use
+the same deterministic projection in memory until their first practice save.
+Reading the record does not write a shortlist. If clips cannot be verified,
+a supported box-score observation can supply a Team totals drill. If neither
+source is usable, the final remains on file and completion stays pending.
+
+[Film Room](../site/assets/film-room.js) connects graph markers to the
+original sequences. Compare identifies recorded and reconstructed estimates
+and separates estimates with different targets. The full archive stays
+available. Schedule Practice sends the bound clip and emphasis IDs through
+the existing revision and receipt checks. Only server confirmation of the
+30-minute plan completes Week 7. [Board Meeting 2](week8-architecture.md)
+uses that frozen plan, the alternatives and the original event ranges.
+
+Earlier engines and already saved Defend and Reconsider reviews keep
+their original two personal call indices, even for completed engine 3
+reviews. Reopening preserves their report evidence and replay links.
 
 Relocking Week 7 projects earlier checkpoints without deleting progress.
 Earlier gates still control the full season logs, news and poll views.
@@ -393,7 +416,7 @@ unresolved play or saved final. Committing a play shows the selected
 animation with skip and reduced-motion paths. A short recap of recorded
 events replaces playback of intervening action. Full playback, single-call
 replay, statistics and the transcript remain available on demand.
-The timeline defaults to personal calls in order. Filters, sorting and
+The legacy timeline defaults to personal calls in order. Filters, sorting and
 keyboard-accessible graph markers retain the original call index. Review
 selections are distinct indices into that list. Week 8 preserves those
 indices, the pre-call forecasts, the selected option and the observed

@@ -90,6 +90,19 @@ function pointLabels(series, line, stacked) {
   return series.replace("<c:dLbls>", "<c:dLbls>" + formats);
 }
 
+// A line chart normally applies the same marker to every series. Keep
+// the full win/draw lines unmarked and the one-point clip series visible,
+// including a clip at 0%. Nothing is drawn as a floating overlay.
+function timelineSeries(series, markerSeries) {
+  const selected = series.includes('<c:order val="' + markerSeries + '"/>');
+  return series.replace('<c:invertIfNegative val="0"/>','')
+    .replace(/(<c:dLbls>[^]*?<\/c:dLbls>)(<c:marker>[^]*?<\/c:marker>)/, (_,labels,marker) => {
+      if (selected) marker = marker.replace('val="none"','val="circle"').replace('<c:size val="7"','<c:size val="13"')
+        .replace(/<a:ln [^]*?<\/a:ln>/,'<a:ln w="19050"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln>');
+      return marker + labels;
+    });
+}
+
 export async function finishSlides(deck, cards, charts, notes = []) {
   const zip = await JSZip.loadAsync(await deck.write({ outputType: "arraybuffer" }));
   // PptxGenJS can declare one master per slide when they share just one.
@@ -117,15 +130,19 @@ export async function finishSlides(deck, cards, charts, notes = []) {
   if (books.length !== charts.length) throw new Error("Missing chart data");
   // Each chart uses one category column. Use the matching single-level
   // string reference for editors that cannot read a multi-level cache.
-  for (const file of zip.file(/^ppt\/charts\/chart\d+\.xml$/)) {
+  const files = zip.file(/^ppt\/charts\/chart\d+\.xml$/)
+    .sort((a,b) => a.name.localeCompare(b.name,"en",{ numeric:true }));
+  for (const [i,file] of files.entries()) {
     let xml = await file.async("string");
     if (notes.length) {
       // Missing opportunities create gaps in the plotted series and empty
       // worksheet cells. A recorded zero keeps its own point.
       const line = xml.includes('<c:lineChart>'), stacked = xml.includes('<c:grouping val="stacked"/>');
       xml = xml.replace(/<c:pt idx="\d+"><c:v><\/c:v><\/c:pt>/g, "")
-        .replace(/<c:ser>[^]*?<\/c:ser>/g, series => pointLabels(series, line, stacked))
+        .replace(/<c:ser>[^]*?<\/c:ser>/g, series => charts[i]?.timeline ?
+          timelineSeries(series,charts[i].markerSeries) : pointLabels(series, line, stacked))
         .replace('<c:dispBlanksAs val="span"/>','<c:dispBlanksAs val="gap"/>');
+      if (charts[i]?.timeline) xml = xml.replace(/(<c:noMultiLvlLbl [^>]+\/>)\s*(<c:tickLblSkip [^>]+\/>)/, "$2$1");
     }
     zip.file(file.name, xml.replaceAll("c:multiLvlStr", "c:str").replace(/<\/?c:lvl>/g, ""));
   }

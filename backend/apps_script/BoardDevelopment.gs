@@ -762,6 +762,189 @@ var BoardDevelopment = (function () {
     });
     return result;
   }
+
+  // Freeze the graph once, independently of both the recording and the
+  // evidence choices. Point 0 is the published pregame estimate. Each
+  // subsequent point is the estimate after that numbered event.
+  function filmGraph(c, clip, number) {
+    var saved = c.state.coach, tape = saved.game.tape;
+    if (!tape.length) return null;
+    var prediction = saved.forecast.predictions.find(function (p) { return p.id === saved.gameId; });
+    var win = saved.game.home === 0 ? prediction.homeWin : prediction.awayWin;
+    return { win: [win].concat(tape.map(function (r) { return r.win; })),
+      draw: c.soccer ? [prediction.draw].concat(tape.map(function (r) { return r.draw; })) : null,
+      marker: clip.anchor === null ? null : clip.anchor + 1, number: number };
+  }
+  function filmFacts(c, clip) {
+    var score = clip.score.join('–');
+    if (clip.origin === 'totals') return 'Team totals · Final ' + score + ' · ' + clip.outcome;
+    var caller = clip.owner === 'staff' ? 'Staff call' : 'Your call';
+    var context = clip.context.replace(/^You pitch\b/,'Pitching').replace(/^You bat\b/,'Batting').replace(/^You field\b/,'Fielding');
+    var sameName = c.clubs[0].nickname.toLowerCase() === c.clubs[1].nickname.toLowerCase();
+    var us = !sameName ? 'us' : c.final.homeId === 'student' ? 'home' : 'away';
+    return [clip.phase, score + ' before play (' + us + ' first)', context, caller + ' · ' + clip.action]
+      .filter(Boolean).join(' · ') + '. ' + clip.outcome;
+  }
+  function frequency(clip) {
+    if (!(clip.n > 0 && clip.total >= clip.n)) return '';
+    return 'Our coaching team chose “' + clip.action + '” on ' + clip.n + ' of ' + clip.total +
+      ' matching opportunities. This counts calls by the head coach and staff, regardless of outcome.';
+  }
+  function filmCue(c, clip, number, task, question) {
+    var saved = c.state.coach, totals = clip.origin === 'totals';
+    var label = totals ? 'Team totals' : 'Clip ' + number + ' · ' + clip.phase;
+    var source = 'Week 7 → Film Room → ' + label + ' · ' + c.final.date + ' vs. ' + c.name(opponent(c.final));
+    var sources = [table(label, ['Evidence','Game detail'], [
+      ['Situation',filmFacts(c, clip)], ['Practice',clip.drill], ['Technique',clip.help]
+    ])];
+    if (totals) {
+      if (c.sources.finalBox) sources.push('finalBox');
+    } else {
+      var after = saved.game.tape[clip.anchor];
+      var headers = ['Game estimate','Win'].concat(c.soccer ? ['Draw'] : []);
+      function row(label, point) { return [label,pct(point.win,2)].concat(c.soccer ? [pct(point.draw,2)] : []); }
+      sources.push(table('Estimated final result at this point', headers,
+        [row('Before this call',clip),row('After this play',after)]));
+      if (clip.options.length) sources.push(table(
+        (clip.origin === 'reconstructed' ? 'Reconstructed estimates from the replay' : 'Recorded estimates') +
+          ' · only “' + clip.action + '” was played',
+        ['Play','Immediate target','Chance'], clip.options.map(function (o) {
+          return [o.label, o.target || clip.metric, o.display || pct(o.chance,2)];
+        })));
+      if (frequency(clip)) sources.push(table('Calls by you and staff · matching options and targets',
+        ['Play','Times called','Opportunities'], [[clip.action,clip.n,clip.total]]));
+    }
+    var cue = prep(label + ' · ' + clip.title, source, task, question, sources);
+    if (!totals) cue.replay = {gameId:saved.gameId, eventIndex:clip.anchor,
+      start:clip.start, end:clip.end, clipId:clip.id};
+    return cue;
+  }
+  function filmPanels(c, bank) {
+    var saved = c.state.coach, review = saved.review;
+    var clip = review.clips.find(function (item) { return item.id === review.clipId; });
+    var number = review.clips.indexOf(clip) + 1, totals = clip.origin === 'totals';
+    var emphasis = clip.emphases.find(function (item) { return item.id === review.emphasisId; });
+    var final = 'Final vs. ' + c.name(opponent(c.final)) + ' · ' + result(c.final);
+    var evidence = [], alternatives = [];
+    bank.variant = 'film-v1';
+    bank.practice = review.minutes + ' minutes · ' + clip.drill + ' · ' + emphasis.label;
+    bank.timeline = filmGraph(c, clip, number);
+    var visual = bank.timeline, title = totals ? 'Team totals' : 'Clip ' + number + ' · ' + clip.title;
+    var read = visual ? 'Read game progress from pregame through each play. The vertical axis shows our win probability' +
+      (c.soccer ? ' and draw probability separately' : '') + '. ' +
+      (totals ? 'The plan uses totals, so no play is marked.' : 'The marker shows the estimate just after play ' + visual.marker + '.') :
+      'Compare the final scores with the team totals.';
+    var credited;
+    if (!totals) {
+      // Only show a roster portrait for an observed contribution to the
+      // marked play. Floor time and participation do not identify an actor.
+      var delta = saved.game.tape[clip.anchor].deltas.find(function (entry) {
+        return entry[0] === 0 && Object.keys(entry[2]).some(function (key) {
+          return !/^(gp|minutes|snaps|sets|passBlockSnaps)$/.test(key) && entry[2][key];
+        });
+      });
+      var player = delta && c.rosters[0].find(function (p) { return p.id === delta[1]; });
+      if (player) {
+        credited = portrait(player,player.positionLabel || player.position);
+        if (/^c-/.test(player.id)) credited.number = str(c.rosters[0].indexOf(player)+1);
+      }
+    }
+    function support(id, label, fact, question) {
+      var panel = {title:title, subtitle:filmFacts(c,clip), caption:fact,
+        prep:[filmCue(c,clip,number,read,question)]};
+      if (credited) panel.portraits = [credited];
+      if (!visual) panel.tables = [table('Final score',['Us',c.name(opponent(c.final))], [clip.score])];
+      evidence.push(option(id,id,label,fact,panel,question));
+    }
+    if (totals) {
+      support('score','Final score',final,'What does the final score leave out about our practice priority?');
+      support('record','Season record', 'Our record through this final was ' + record(c.own,c.soccer) + '.',
+        'Which team total helps explain where we should spend 30 minutes?');
+    } else {
+      var after = saved.game.tape[clip.anchor];
+      support('context','Game situation', final + '. Before this call · ' + model(c,clip.win,clip.draw) +
+        '. After the play · ' + model(c,after.win,after.draw) + '.',
+        'What does the ' + clip.score.join('–') + ' score in clip ' + number + ' tell us that the final alone cannot?');
+      if (frequency(clip)) support('calls','How often we used this play',frequency(clip),
+        'We called ‘' + clip.action + '’ ' + clip.n + ' of ' + clip.total + ' times here. What else would tell us how well it worked?');
+      else support('result','Score and final',final + '. The marker follows “' + clip.action + '”.',
+        'Why did “' + clip.action + '” deserve practice time in this game?');
+    }
+
+    // Use a common scale only when the recording supports one immediate
+    // target. Otherwise chart calls, or show a factual box-score comparison.
+    function exhibit(panel) {
+      if (clip.comparable && clip.options.length >= 2 && clip.options.every(function (o) {
+        return !o.display && Number.isFinite(o.chance);
+      })) {
+        panel.chart = chart('bar','Clip ' + number + ' · ' + clip.metric + ' · ' +
+          (clip.origin === 'reconstructed' ? 'reconstructed estimates' : 'pre-play estimates'),
+          clip.options.map(function (o) { return o.label; }), [['Chance',pctSeries(clip.options,'chance')]],'percent1');
+        panel.caption = 'Only “' + clip.action + '” was played. ' + emphasis.detail;
+      } else if (frequency(clip)) {
+        panel.chart = chart('bar','Clip ' + number + ' · Calls by you and staff · ' + clip.total + ' matching opportunities',
+          [clip.action,'Other choices'],[['Times called',[clip.n,clip.total - clip.n]]]);
+        panel.caption = 'The bars count choices, regardless of outcome. ' + emphasis.detail;
+      } else {
+        panel.tables = [table('Coached final · ' + c.unit, ['Us',c.name(opponent(c.final))],
+          [[points(c.final),allowed(c.final)]])];
+        panel.caption = emphasis.detail;
+      }
+    }
+    function competing(other, index) {
+      var name = 'Clip ' + (index+1) + ' · ' + other.drill;
+      var question = clip.drill === other.drill ?
+        'For ‘' + clip.drill + '’, why rehearse clip ' + number + ' instead of clip ' + (index+1) + '?' :
+        'Why spend 30 minutes on ‘' + clip.drill + '’ instead of ‘' + other.drill + '’ from clip ' + (index+1) + '?';
+      var panel = {title:'Practice · ' + clip.drill, subtitle:'Alternative · ' + name + '. ' + filmFacts(c,other),
+        prep:[filmCue(c,other,index+1,'Compare this sequence with “' + clip.title + '”. Describe what the team would rehearse in each drill.', question)]};
+      exhibit(panel);
+      alternatives.push(option(other.id,other.skill,name,filmFacts(c,other),panel,question));
+    }
+    review.clips.forEach(function (other,index) { if (other.id !== clip.id) competing(other,index); });
+    if (!alternatives.length) {
+      // With only one reliable situation, weigh a different emphasis using
+      // the recorded final. Never promote a second clip or invent a call.
+      clip.emphases.forEach(function (other) {
+        if (other.id === emphasis.id) return;
+        var question = 'Why devote the session to ‘' + emphasis.label + '’ instead of ‘' + other.label + '’?';
+        var panel = {title:'Practice · ' + clip.drill, subtitle:'Another emphasis · ' + other.label + '. ' + other.detail,
+          prep:[prep('Compare two ways to run this drill',final + ' · Team totals',
+            'Use one team total to explain your choice. Consider what a different emphasis would change.',
+            question,c.sources.finalBox ? ['finalBox'] : ['results'])]};
+        exhibit(panel);
+        alternatives.push(option('emphasis-' + other.id,other.id,other.label,other.detail,panel,question));
+      });
+      // A positive opportunity count in the official box can support a
+      // second real drill. No comparison to an unobserved rate is implied.
+      var box = ownBox(c.final), family = /^(softball|baseball)$/.test(c.family) ? 'diamond' : c.family;
+      var candidates = {
+        diamond:[['pitch','pitches','pitches'],['bat','ab','at-bats']],
+        basketball:[['putback','offensiveRebounds','offensive rebounds'],['shot','fga','shots from the field'],['handle','turnovers','turnovers']],
+        soccer:[['keeper','shotsFaced','shots faced'],['pass','passAttempts','pass attempts'],['finish','shots','shots']],
+        volleyball:[['serve','serves','serves'],['attack','attacks','attacks'],['receive','receptions','receptions']],
+        football:[['snap','rushAttempts','rushing attempts'],['read','passAttempts','pass attempts'],['stop','tackles','tackles']]
+      }[family];
+      var source = box && candidates.find(function (row) {
+        var n = box.totals[row[1]];
+        return clip.skill !== family + '-' + row[0] && Number.isSafeInteger(n) && n > 0;
+      });
+      if (source) {
+        var catalog = typeof FilmRoom !== 'undefined' ? FilmRoom : require('./FilmRoom.gs');
+        var skill = family + '-' + source[0], drill = catalog.drill(skill), n = box.totals[source[1]];
+        var fact = 'Team totals · ' + source[2] + ' · ' + n;
+        var question = 'Why spend 30 minutes on ‘' + clip.drill + '’ instead of ‘' + drill + '’?';
+        var panel = {title:'Practice · ' + clip.drill, subtitle:'Alternative · ' + drill + '. ' + fact,
+          prep:[prep('A competing drill · ' + drill,final + ' · Team totals',
+            'Compare the recorded total with the evidence for the scheduled practice.',question,
+            [table('Coached final',['Team',source[2]],[[c.name('student'),n]])])]};
+        exhibit(panel);
+        alternatives.push(option('totals-' + skill,skill,drill,fact,panel,question));
+      }
+    }
+    bank.groups.push({key:'film', label:totals ? 'Team totals' : 'Game film', options:evidence},
+      {key:'tradeoff',label:'Practice tradeoff',options:alternatives});
+  }
   function build(state, league) {
     if (!state || !league || !state.season || !state.poll || !state.gameDay || !coach().complete(state.coach)) return null;
     var end = state.coach.history[0].round;
@@ -784,19 +967,24 @@ var BoardDevelopment = (function () {
       name: name, teams: view.teams, clubs: [league.roster[0].team,club(opponent(final))],
       rosters: [league.roster,club(opponent(final)).roster], sources: {},
       editions: state.poll.editions.filter(function (e) { return e.round <= end; }) };
-    var reconsider = callOptions(c,'reconsider');
-    return copy({
+    var bank = {
       metrics: [{ label: soccer ? 'Overall W–L–D' : 'Overall record', value: record(own,soccer) },
         { label: 'Games 6–' + own.length, value: record(own.slice(5),soccer) },
         { label: unitLabel(c) + ' differential', value: str(signed(sum(own,difference))) },
         { label: 'Standings · ' + final.date, value: 'No. ' + standing.rank }],
       groups: [{ key: 'team', label: 'Since Meeting 1', options: updates(c) },
-        { key: 'ranking', label: 'Rankings and predictions', options: ranking(c) },
+        { key: 'ranking', label: 'Rankings and predictions', options: ranking(c) }],
+      sources: c.sources
+    };
+    if (state.coach.review.version === 'film-v1') filmPanels(c,bank);
+    else {
+      var reconsider = callOptions(c,'reconsider');
+      bank.groups.push(
         { key: 'defend', label: 'Defend · Call ' + (state.coach.review.defend + 1), options: callOptions(c,'defend') },
         { key: 'reconsider', label: 'Reconsider · Call ' + (state.coach.review.reconsider + 1), options: reconsider },
-        { key: 'plan', label: 'What would you do today?', options: plans(c,reconsider) }],
-      sources: c.sources
-    });
+        { key: 'plan', label: 'What would you do today?', options: plans(c,reconsider) });
+    }
+    return copy(bank);
   }
   return { build: build };
 }());

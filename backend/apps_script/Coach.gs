@@ -7,6 +7,7 @@ var CoachCore = (function () {
   function day() { return typeof GameDayCore !== 'undefined' ? GameDayCore : require('./GameDay.gs'); }
   function math() { return typeof RankingCore !== 'undefined' ? RankingCore : require('../../site/assets/rankings.js'); }
   function live() { return typeof ContinuousCoach !== 'undefined' ? ContinuousCoach : require('./Continuous.gs'); }
+  function filmRules() { return typeof FilmRoom !== 'undefined' ? FilmRoom : require('./FilmRoom.gs'); }
   function engine(game) { if (game && game.version === 3) return live(); return typeof CoachEngine !== 'undefined' ? CoachEngine : require('./CoachEngine.gs'); }
   function copy(value) { return JSON.parse(JSON.stringify(value)); }
   function fail(message) {
@@ -33,14 +34,46 @@ var CoachCore = (function () {
     if (!saved.history.length) return 'finish';
     return saved.review ? 'complete' : 'review';
   }
-  function validReview(game, review) {
+  // A reset creates a new sync ID even when it reproduces the same fixture.
+  // Recordings from before background saves retain their original opening.
+  function recording(game) {
+    return (game.syncId || 'original-' + game.opening.slice(0, 3).join('-')) + '-' + game.tape.length;
+  }
+  function shortlist(saved, input) {
+    return { version: 'film-v1', gameId: saved.gameId, recording: recording(saved.game), selector: 1,
+      catalog: 1, clips: filmRules().select(saved.game, input) };
+  }
+  function validFilm(saved, film, sport, allowUnavailable) {
+    return !!(saved.game && saved.game.version === 3 && saved.game.finished && saved.history.length &&
+      film && film.version === 'film-v1' && film.selector === 1 && film.catalog === 1 &&
+      film.gameId === saved.gameId && film.recording === recording(saved.game) &&
+      // An unverifiable shortlist must never prevent posting a real final.
+      // It cannot complete the week or supply practice evidence.
+      ((allowUnavailable && Array.isArray(film.clips) && !film.clips.length) ||
+        filmRules().valid(saved.game, film.clips, sport)));
+  }
+  function selection(film, action) {
+    if (!film || !action || action.version !== film.version || action.gameId !== film.gameId ||
+        action.recording !== film.recording) return null;
+    return film.clips.find(function (clip) {
+      return clip.id === action.clipId && clip.emphases.some(function (e) { return e.id === action.emphasisId; });
+    });
+  }
+  function validReview(saved, review, sport) {
+    var game = saved.game;
     function index(i) { return Number.isInteger(i) && i >= 0 && i < game.calls.length; }
-    return !!(game && game.finished && Array.isArray(game.calls) && (game.version >= 2 ? game.calls.length >= 8 : game.version === 1 && game.calls.length === 3) && review && index(review.defend) &&
-      index(review.reconsider) && review.defend !== review.reconsider);
+    if (!game || !game.finished || !Array.isArray(game.calls) || !review ||
+        !(game.version >= 2 ? game.calls.length >= 8 : game.version === 1 && game.calls.length === 3)) return false;
+    if (review.version === 'film-v1') {
+      if (review.minutes !== 30 || !validFilm(saved, review, sport)) return false;
+      var chosen = selection(review, review);
+      return !!chosen && chosen.skill === review.skill;
+    }
+    return review.version === undefined && index(review.defend) && index(review.reconsider) && review.defend !== review.reconsider;
   }
   function complete(saved) {
     return !!(saved && [1, 2, 3, 4].indexOf(saved.version) >= 0 && saved.history && saved.history.length &&
-      validReview(saved.game, saved.review));
+      validReview(saved, saved.review));
   }
   function gamePlan(world, saved, played) {
     if (!saved || !saved.game) return season().activePlan(world, played);
@@ -145,13 +178,17 @@ var CoachCore = (function () {
         pollRank: row.pollRank, customRank: row.rank, elo: row.elo, eloRank: row.eloRank },
         scouting(c.view, team.id));
     });
-    return copy({ version: 1, stage: stage(saved), sportKey: input.sportKey, gameId: c.fixture.id,
+    var view = { version: 1, stage: stage(saved), sportKey: input.sportKey, gameId: c.fixture.id,
       round: c.fixture.round, date: 'Season Day ' + c.fixture.round * 7, home: input.home,
       teams: teams, players: input.players.map(function (roster) { return players(roster, !!(saved && saved.game && saved.game.version === 3)); }),
       starterIds: ids, starters: input.starters, slots: slots(world), plan: c.plan,
       win: input.win, draw: input.draw, rankingName: state.gameDay.formula.name, pollNumber: before.pollNumber,
       game: saved && saved.game ? engine(saved.game).project(input, saved.game) : null,
-      review: saved && saved.review ? { defend: saved.review.defend, reconsider: saved.review.reconsider } : null });
+      review: saved && saved.review || null };
+    // Older posted finals have no stored shortlist. Derive their evidence
+    // without writing to the account. Saved reviews always carry their own.
+    if (view.stage === 'review' && saved.game.version === 3) view.film = saved.film || shortlist(saved, input);
+    return copy(view);
   }
   // During a play the rest of the league is unchanged. Use projections
   // of newly committed events only, including the next unresolved choice.
@@ -209,9 +246,21 @@ var CoachCore = (function () {
       state.poll = polls().advance(world, state.poll, 'coach', saved.starterIds,
         { id: final.fixture.id, result: engine(saved.game).result(final.input, saved.game), plan: final.frozen });
       saved.history = history(world, state.poll, state.gameDay.formula, saved);
+      // Work only on the official posted result, never on play or sync.
+      if (saved.game.version === 3) saved.film = shortlist(saved, final.input);
+    } else if (current === 'review' && action.step === 'review' && saved.game.version === 3) {
+      fields(action, base.concat(['version', 'gameId', 'recording', 'clipId', 'emphasisId']));
+      var film = saved.film || shortlist(saved, context(world, state, saved.starterIds).input);
+      var clip = selection(film, action);
+      if (!clip || !validFilm(saved, film, world.sportKey)) {
+        fail('Open the saved final and choose a practice emphasis for one of its situations.');
+      }
+      saved.review = Object.assign({}, film, { clipId: clip.id, skill: clip.skill,
+        emphasisId: action.emphasisId, minutes: 30 });
+      delete saved.film;
     } else if (current === 'review' && action.step === 'review') {
       fields(action, base.concat(['defend', 'reconsider']));
-      if (!validReview(saved.game, action)) fail('Select one call to defend and a different call to reconsider.');
+      if (!validReview(saved, action)) fail('Select one call to defend and a different call to reconsider.');
       // These references point into the game's immutable archive of choices,
       // estimates and outcomes. Future meetings never depend on later games.
       saved.review = { defend: action.defend, reconsider: action.reconsider };
@@ -223,6 +272,13 @@ var CoachCore = (function () {
     if (!saved || [1, 2, 3, 4].indexOf(saved.version) < 0 || !state.gameDay || !state.poll ||
         !season().validStarters(world, saved.starterIds) || !Array.isArray(saved.history)) fail();
     var allowed = ['version', 'gameId', 'starterIds', 'forecast', 'game', 'history', 'review'];
+    var filmFields = ['version','gameId','recording','selector','catalog','clips'];
+    if (saved.film !== undefined) {
+      fields(saved.film, filmFields);
+      if (saved.review !== null || !validFilm(saved, saved.film, world.sportKey, true)) fail(
+        'The recording and team totals could not be verified. Reload the saved final or contact your instructor.');
+      allowed.push('film');
+    }
     if (saved.game && saved.game.version !== (saved.version >= 3 ? saved.version - 1 : 1)) fail();
     if (saved.version >= 2 && saved.game) {
       fields(saved.plan, ['statisticId', 'usageAdjustment']);
@@ -241,8 +297,9 @@ var CoachCore = (function () {
       if (!day().same(stored, vector) || !day().same(part.starterIds, saved.starterIds) ||
           !day().same(c.frozen, season().planSnapshot(part))) fail();
       if (saved.review !== null) {
-        fields(saved.review, ['defend', 'reconsider']);
-        if (!validReview(saved.game, saved.review)) fail();
+        fields(saved.review, saved.review.version === 'film-v1' ?
+          filmFields.concat(['clipId','skill','minutes','emphasisId']) : ['defend', 'reconsider']);
+        if (!validReview(saved, saved.review, world.sportKey)) fail();
       }
     } else if (saved.history.length || saved.review !== null) fail();
     // Reuse the validated, private inputs for this one locked request only.

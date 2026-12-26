@@ -767,11 +767,23 @@ for (const [idx, sport] of sports.entries()) test(sport + ' · Week 7 transport,
   assert.equal(posted.league.poll.editions.length, 5);
   assert.equal(posted.league.gameDay.history.length, 3);
   assert.deepEqual(posted.league.gameDay.history.slice(0, 2), ready.league.gameDay.history);
-  const complete = commit({ stage: 'review', step: 'review', defend: 1, reconsider: 0 }, idx === 0);
+  const film = posted.league.coach.film;
+  const practice = require('./fixtures/film.cjs').practice(film);
+  if (idx === 0) {
+    f.override('week7', false);
+    reject(practice, 'FEATURE_LOCKED');
+    const locked = get(), before = copy(f.db);
+    assert.equal(locked.league.coach, undefined);
+    assert.deepEqual(f.detail().progress.coach.film, film);
+    assert.deepEqual(f.db, before);
+    f.override('week7', true);
+  }
+  const complete = commit(practice, idx === 0);
   assert.equal(complete.progression.completedWeeks.week7, true);
   assert.equal(complete.progression.availableWeeks.week8, false);
   assert.equal(complete.league.coach.stage, 'complete');
-  assert.deepEqual(complete.league.coach.review, { defend: 1, reconsider: 0 });
+  assert.deepEqual(complete.league.coach.review, { ...film, clipId:practice.clipId, skill:film.clips[0].skill,
+    emphasisId:practice.emphasisId, minutes:30 });
   assert.deepEqual(complete.league.coach.game, posted.league.coach.game);
   f.override('week7', false);
   if (idx === 0) {

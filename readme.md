@@ -24,8 +24,8 @@ access checks. The existing nine-sport fixtures cover reopening and relocking.
 
 **Week 8 — Board Meeting 2** opens after the coached final, saved Coaching
 Review and Week 8 unlock. Students show what changed since the opening five,
-investigate one poll or prediction story and revisit both calls they chose to
-defend and reconsider. They can compare their Week 5 vote with their locked
+investigate one poll or prediction story and explain how they spent practice
+time and what they left out. Earlier reports retain their two personal calls. They can compare their Week 5 vote with their locked
 rankings, the poll and Elo even if all four agree. The report separates what
 they knew at the time from the result. See [the follow-up report](docs/week8-architecture.md).
 
@@ -34,8 +34,10 @@ and the Week 7 unlock. Students scout the next scheduled opponent, set a
 lineup and make eight coaching calls during an overhead ASPN broadcast.
 After eight calls they can simulate, coach a share of the remaining plays
 or take every eligible decision. The assistant can return control for
-critical plays even at 0%. A timeline connects personal decisions to the
-original forecasts, outcomes, replays and the Week 8 meeting. See the
+critical plays even at 0%. After posting the final, students review clips
+from the entire game in the Film Room. They choose a drill and an emphasis
+for 30 minutes of practice. The graph, comparisons and full archive remain
+available. See the
 [coached game architecture](docs/week7-architecture.md).
 
 **Week 6 — Can You Beat the Experts?** opens Game Day after the first

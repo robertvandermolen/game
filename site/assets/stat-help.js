@@ -61,7 +61,7 @@ const COMMON = Object.freeze({
   recentForm: ["Last five games", "Results run from oldest to newest. W means a win, L a loss and D a draw. Byes do not count."],
   scoutStrength: ["Relative strength", "A team’s highest league rank among the scouting measures. Each is a total divided by games played. Fewer errors, turnovers or scores allowed improve the rank for those measures."],
   scoutWeakness: ["Relative weakness", "A team’s lowest league rank among the scouting measures. Compare the per-game figure and rank with the opponent. A tie is possible."],
-  personalCalls: ["Your calls", "Plays you personally chose and committed, including any close-game returns. Only these calls qualify for the Coaching Review."],
+  personalCalls: ["Your calls", "Plays you personally chose and committed, including any close-game returns. Staff calls appear in the recording and do not count toward your minimum."],
   automaticCalls: ["Assistant calls", "Eligible decisions handled by the assistant coach. This excludes routine events with no coaching choice."],
   callDraw: ["Draw probability", "Estimated chance of finishing level. The forecast weights each possible outcome by its chance. The after-play estimate uses the observed result."],
   callPlay: ["Immediate event probability", "The chance that the event named for this play happens. Add the probabilities of the branches that meet that condition."],
