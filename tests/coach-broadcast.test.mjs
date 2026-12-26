@@ -6,7 +6,7 @@ import { broadcast, bindBroadcast, playbook, callAction, startCursor, frameAt, m
   recap, transcript, probabilityChart, bindProbabilityChart, breakdown, livePanel, totals } from "../site/assets/coach-broadcast.js";
 const require = createRequire(import.meta.url);
 const Coach = require("../backend/apps_script/Coach.gs");
-const { sports, coachFixture } = require("./fixtures/coach.cjs");
+const { sports, coachFixture, historicalStart } = require("./fixtures/coach.cjs");
 
 // Only the authoritative fixture advances. Presentation tests never create an
 // application, start a clock, load assets, post a result or call a service.
@@ -14,7 +14,8 @@ function start(sport) {
   const f = coachFixture(sport,{generatorVersion:4});
   const read = () => Coach.project(f.world,f.state);
   const save = change => { Coach.apply(f.world,f.state,change); return read(); };
-  return {save,first:save({stage:"pregame",step:"start",starterIds:read().starterIds})};
+  historicalStart(f,read().starterIds);
+  return {save,first:read()};
 }
 
 for (const sport of sports) test(sport + " · the broadcast moves directly between personal calls and replays only on request", () => {
