@@ -19,38 +19,279 @@ next scheduled matchup, currently in round 13. Scouting uses only prior
 results, including form, points or runs scored and allowed, sport-specific
 team totals, Elo, the published poll and the student's locked ranking system.
 The student starts with the last managed lineup. Its summary opens into
-a position editor. Football uses offense, defense and special teams tabs. Changes must use distinct
-players eligible for the original slots. The latest confirmed playing-time
-plan applies when its starter and reserve retain their respective roles.
+a position editor. Football uses offense, defense and special teams tabs.
+Changes must use distinct players eligible for the original slots.
+The latest confirmed playing-time plan applies when its starter and
+reserve retain their respective roles.
 The start action records that plan with the lineup. Later edits affect only
 unstarted games. Every call, resumed broadcast, posted box score and replay
 uses the plan captured at the start. Older games without an explicit plan
 use their original Week 3 confirmation.
 
-## Saved transitions
+## Record versions
 
-`student.league.coach` uses the existing expected version, request ID,
+The server chooses the engine from the saved game. A pregame draft has
+no recorded plays and can start on the current engine. An unfinished game
+stays on its original engine, including after a relock or deployment.
+
+| Coaching record | Game engine | Coached statistics | Personal decisions |
+| --- | --- | --- | --- |
+| 4 | 3, continuous play | 4 | Every tactical choice by default, with a minimum of eight |
+| 3 | 2, selected opportunities | 3 | Eight scheduled stops, then a configurable share |
+| 1 or 2 | 1, original format | Original vector for the game | Three |
+
+The public coach projection has its own schema version. The browser
+dispatches on `coach.game.version`. Older projections with no game version
+use the original broadcast. The season segment's `coachVersion` identifies
+the fixture format and is independent of the game engine.
+
+## Saved transitions for engine 3
+
+`student.league.coach` uses the existing game revision, request ID,
 durable receipts, shared script lock and recoverable transaction journal.
-The server validates the current stage and accepts only fields for that step.
-Neither page entry nor a projection advances the contest.
+The server validates the stage and the allowed inputs. Neither page entry
+nor a projection advances the contest.
 
 | Stage | Step | Committed change |
 | --- | --- | --- |
-| `pregame` | `draft` | Save the game lineup and pregame forecast without playing. |
-| `pregame` | `start` | Record the starters, playing-time plan and events through the first unresolved call. |
-| `call` | `choose` | Check the call index and option ID, resolve that play once, then record events to the next call or final. |
-| `call` | `continue` | After the eighth personal call, enable the chosen nonzero share and close-game preference. |
-| `call` | `simulate` | At or after eight personal calls, hand off at 0%. The server can still return control if enabled. |
-| `finish` | `finish` | Post the recorded result, other scheduled games and the new poll and ranking history. |
-| `review` | `review` | Save two distinct call indices, one to defend and one to reconsider. |
+| `pregame` | `draft` | Save the eligible starters and pregame forecast without playing. |
+| `pregame` | `start` | Capture the plan and lineup, resolve the opening and stop at the first tactical decision. |
+| `call` | `choose` | Check the personal call index, event index and option ID. Apply any legal pitch target, resolve one personal choice and follow any active delegation. |
+| `call` | `delegate` | Validate the scope, tactical plan, frequency, pause preference and playback mode. Record assistant decisions up to the next stop. |
+| `finish` | `finish` | Post the recorded final, other scheduled games and the new poll and ranking history. |
+| `review` | `review` | Save distinct personal call indices for Defend and Reconsider. |
 | `complete` | Read only | Retain the game and review for replay and Board Meeting 2. |
 
-New starts use coaching record 3, game engine 2 and coached statistics
-version 3. Legacy coaching records 1 and 2 with a saved game retain engine
-1 and its original three personal calls. The absence of a game still
-allows a new start. No read, deploy or reset upgrades a recorded result.
+[CoachCore](../backend/apps_script/Coach.gs) owns access to the fixture,
+the saved stages and the season handoff.
+[ContinuousCoach](../backend/apps_script/Continuous.gs) owns the opening,
+snapshots, server resolution and result for engine 3. Its public counterpart,
+[LiveFilm](../site/assets/live-film.js), links the same sport routines to the
+browser's drawing callbacks. The shared files run on both sides.
 
-The first eight personal decisions are spread across regulation. Target
+| Sport module | Opening, regulation and finish | Short handoff | Extended handoff |
+| --- | --- | --- | --- |
+| [Court](../site/assets/live-court.js) · basketball | Opening tip. Men's teams play two 20-minute halves and women's teams four 10-minute quarters. Ties add five-minute overtimes. | Possession | Half, quarter or overtime |
+| Court · men's and women's volleyball | Opening serve. First to three sets, to 25 in the first four and 15 in the fifth, always by two. | Rally | Set |
+| [Field](../site/assets/live-field.js) · football | Coin toss and kickoff. Four 15-minute quarters, then paired possessions from the 25. Two-point tries follow touchdowns in the second overtime. From the third, teams alternate two-point attempts. | Up to two snaps | Drive |
+| Field · men's and women's soccer | Kickoff, two 45-minute halves and a possible draw. | Attack | Half |
+| [Diamond](../site/assets/live-diamond.js) · baseball and softball | Visitors bat first. Nine innings in baseball and seven in softball. Play continues through a tie, skips an unnecessary home half and stops on a walk-off. | At-bat | Half-inning |
+
+### Personal calls and delegation
+
+The opening ceremony receives no credit. A tactical decision such as
+receiving or deferring after winning the toss does count. The game stops
+at each unresolved decision, including follow-up reads within the same
+possession. The eighth personal choice unlocks additional controls without
+interrupting play. Every later personal choice remains available for review.
+
+Before eight, only a short `unit` is available. The server checks the
+sport's lower bound on remaining opportunities before each delegated call,
+leaves room for the outstanding personal decisions and rejects a final with
+fewer than eight. An urgent short handoff covers one choice. An available
+`period` handoff after eight stops when the current stretch ends.
+
+A `game` handoff offers two tactical instructions and a personal share of
+0%, 25%, 50%, 75% or 100%, initially 50%. The explicit handoff delegates
+the current opportunity unless the student keeps every play. Later
+opportunities use a separate draw for the share. The middle values describe
+a probability per eligible stop, so the final proportion varies. At an
+intermediate share the saved policy can resume after a personal call.
+A manual takeover clears it on the next submitted choice.
+
+Automatic returns default on, including at 0%. The current sport routine
+identifies a reason to pause before a later decision, such as a fourth
+down, a late shot, a play at home or set point. The student can turn
+pauses off. Only engine 2 uses a threshold based on the range of win
+estimates.
+
+At 0% for the rest of the game, watching commits batches of up to four
+assistant calls. The active viewing sequence requests the next batch when
+the previous one finishes. Skipping can resolve the remaining stretch in a
+single request. The play draws depend on the recorded event index, so the
+same decisions produce the same play history across batch boundaries.
+Takeover acts at the next unresolved opportunity. Committed calls stand
+even if their animations have yet to play. Reopening a saved checkpoint
+alone never requests more assistant play.
+
+## Event history and replay
+
+The private game holds `opening`, `tape`, `calls` and `pending`. The
+opening records the draws consumed before the first choice. Each tape row
+records one personal or assistant selection and can span several animation
+scenes. It carries the active participants, score before and after, choice,
+pitch target when used, consumed samples, event labels, commentary,
+statistic changes and the resulting estimates. Assistant selections carry
+a plan and a null personal call index. A personal call preserves the
+pre-call situation, all alternatives and forecasts, selected option,
+outcome, post-play estimates and event index. The pending snapshot points
+to the next event and personal call positions.
+
+Only the server extends the tape. The private season seed and fixture
+identity supply separate draws for the opening, each play and coaching
+frequency. The projection includes consumed samples and the current
+decision. The seed, unused draws and future results stay private.
+Reconstruction starts from the recorded opening and advances the shared
+callbacks with each recorded selection and its samples. Missing or unused
+samples signal an incompatible replay. Drawing a frame must consume no
+play draws. Changes to the order or number of draws require a compatible
+reader for saved films.
+
+[The browser broadcast](../site/assets/live-game.js) mounts inside the
+existing management screen. [Shared drawing code](../site/assets/live-art.js)
+renders numbered athletes, equipment, result banners and changes of
+possession on an 824 × 640 surface at double resolution. Team zero is the
+student. The scheduled home index controls venue and batting order. Similar
+uniform colors use a contrasting opponent kit. Matching nicknames get home
+and away qualifiers.
+
+Selecting a play gives immediate progress feedback and disables repeat
+submission. Outcome-dependent animation waits for confirmation. The
+play log, previous comparison, replay speed and reduced-motion display
+affect only presentation. Replay uses an in-memory reader and can revisit
+a single call or a sequence without earning credit. The final remains at
+`finish` until an explicit post.
+
+## What the probabilities measure
+
+**Immediate chance.** The sport module builds the playbook and resolves
+the chosen action using the same situational rates. Compare supplies
+secondary risks and the continuation assumption when the named event
+extends past the immediate choice. For example, the batting estimate
+assumes contact swings on subsequent pitches and ends before a decision
+to take an extra base. A known possession order or penalty spot can be
+shown directly. Its archive uses one certain branch.
+
+The rate helper combines a raw count `x` over `n` opportunities with a
+baseline `r` weighted by `w` prior opportunities, giving
+`(x + r × w) / (n + w)`. Missing counts or absent opportunities retain
+the baseline. The engines bound many adjustments. Inputs are recorded
+roster statistics for the athletes in the selected roles. Prior season
+results also inform pregame scouting and the matchup outlook. The game
+does not infer new historical statistics from a lineup choice.
+
+**Win and draw estimates.** These are approximations for the review.
+Basketball, football, volleyball and the diamond sports use a logistic
+estimate with a pregame term that fades as play progresses. The margin
+and remaining opportunity terms depend on the sport. Football also
+considers field position. Volleyball combines set and point margins.
+Soccer uses two independent Poisson goal counts, summing from zero to
+23 additional goals per club, and keeps draw probability separate.
+At the final, the estimate reflects the recorded result.
+
+For an uncertain option, let `p` be its card chance, `m` the mean card
+chance at that decision, and `s` a sport-specific scale. The continuation
+model applies opportunity shifts of `s × (1 − m)` and `−s × m` to the
+current situation. It weights the two resulting estimates by `p` and
+`1 − p`. This groups all other outcomes together and gives alternatives
+at that stop the same two conditional estimates. It cannot distinguish
+all consequences of gaining yards, scoring different point values or
+choosing actions with different immediate targets. The ordering of the
+win forecasts can therefore follow the card chances closely. The model
+uses these heuristics without simulating all remaining plays. The observed change
+compares the pre-call estimate with the estimate after the recorded
+action. Only the chosen option has an observed result.
+
+Other simplifications also matter. Soccer compresses midfield play into
+23 attacks per half and limits follow-ups within an attack. The football
+model treats a rushing fumble as lost. The diamond model uses missed outs
+and runner history to classify unearned runs and limits ordinary foul
+draws to the first three pitches. Its playbook has no steal, sacrifice or
+hit-by-pitch sequence. Unsupported categories must remain unavailable
+when pooling historical observations.
+
+## Season integrity, review and resets
+
+`ContinuousCoach.result` sums the recorded player changes and converts
+student-first scores to the scheduled home and away order. Volleyball
+records points within each set and sets won for the match.
+[SeasonCore](../backend/apps_script/Season.gs) inserts this result for
+the exact fixture in `playSegment` and simulates only other scheduled
+games. Coached statistics version 4 uses position-specific integer
+vectors, including signed rushing yardage. Participation distinguishes
+a recorded zero from no appearance. Older vectors keep their original
+columns. Validation compares the posted vector, plan and starters to
+the archive.
+
+`PollCore` publishes an automatic edition with the standing ballot.
+This is normally the original Week 5 vote. Older leagues that submitted
+a second vote retain that vote. The separate round history preserves
+the original forecast, results and updated ranking snapshot. Standings,
+logs and news read the same season results.
+
+The shared review in [coach.js](../site/assets/coach.js) keeps the
+original personal call indices through filtering and sorting. Only a
+saved review with two distinct selections after posting completes Week 7.
+There is no win requirement or grade. [Board Meeting 2](week8-architecture.md)
+uses these indices, the frozen alternatives and forecasts, the actual
+outcomes and replay references. Week 8 remains independently gated.
+
+Relocking Week 7 projects earlier checkpoints without deleting progress.
+Earlier gates still control the full season logs, news and poll views.
+A Week 7 reset restores the Week 6 poll and removes the coached game,
+review and dependent work. Earlier resets clear dependent weeks first.
+
+## Saving and recovering long games
+
+The server acquires the shared script lock before any Sheets access,
+including readiness and recovery. Under that lock a coaching request
+reads the account index and loads the target archive. The server checks
+the account, effective access, request fingerprint, receipt and game
+revision. The student record retains the latest 16 save receipts.
+While a receipt is retained, a repeated request ID with the same contents
+returns the current permitted record. An unrecognized request with a
+stale revision fails.
+
+During an engine 3 call the server can reuse the validated private inputs
+within that request and validate the new game without rebuilding the
+unchanged league. Engines 2 and 3 support compact responses when the
+configured weeks and feature flags still match. The response includes
+the prior event and call counts, appended entries and the new checkpoint.
+[The client](../site/assets/api.js) checks account, fixture, revision,
+engine, offsets and the merged projection. A replayed receipt or changed
+permissions require a full projection on success. Busy retries reuse the
+same request ID. A transport failure leaves the pending request in memory
+until confirmation or an explicit reload.
+
+A compact response reduces network traffic. Storage still rewrites the
+target record and activity metadata. Journal version 2 captures the
+single row, retaining adjoining private columns and formulas. It checks
+account identity before redo, flushes the update, verifies the stored
+manifest, chunks and metadata, and then marks the journal complete.
+The next lock holder recovers any unfinished operation before serving
+new work. Other transactions keep their existing full-image or
+metadata-only journals.
+
+Plain JSON records and v1 manifests remain readable. A v1 manifest can
+address 12 segments. Saved engines 2 and 3 use a v2 manifest, gzip and
+web-safe base64. The row-bound checksum covers the encoded payload and
+the reader also checks the original length. Limits are 80 segments of
+up to 40,000 payload characters each and 16 million uncompressed UTF-16
+code units for the record. A capacity failure prevents the replacement
+write. Oversized archives are never shortened to fit.
+
+The browser validator accepts up to 16,000 engine 3 events and personal
+calls and up to 8,192 samples per opening or event. Engine 2 retains its
+2,400-event limit. Storage size and runtime can constrain a game sooner.
+Rebuilding the current situation processes the recorded plays from the
+start. Longer histories increase work, and the shared lock serializes
+competing requests. Compact responses include timings for lock wait,
+reads, validation, resolution, projection, persistence and total server
+time. Persistence includes row preparation, journaling, writes and
+verification. Server timing excludes browser rendering and network delay.
+
+## Legacy games on engines 1 and 2
+
+These paths remain available only to previously started games.
+`CoachEngine.gs` resolves them and `coach-broadcast.js` plays them.
+Engine 1 retains three personal decisions. Engine 2 retains its original
+`choose` requests and the `continue` and `simulate` controls. Their
+statistics and archives remain in their existing formats, including
+legacy diamond observations of steals and sacrifice hits.
+
+### Engine 2 decision windows
+
+Engine 2 spreads the first eight personal decisions across regulation. Target
 windows use elapsed game time, set progress or half-inning. Possession,
 personnel options, corners and fourth downs help select the actual stop.
 The eighth typically occurs early in the second half, late in set two,
@@ -81,15 +322,12 @@ percentage points. Sport-specific spacing limits repeated prompts.
 | Football | Final five minutes within eight, fourth downs, critical tries, red zone and overtime. |
 | Baseball and softball | Last two innings and extras with a realistic tying run, runners in scoring position or a possible walk-off. |
 
-The student can play the returned decision, adjust the share or hand it
-back. Turning off returns and simulating takes the game to `finish` in
-one batch. Refreshing an unanswered decision never runs this operation.
-The saved `finish` stage holds the result until the student posts it.
-Once posted, the result appears alongside the updated record and the pregame
-win estimate above the review. Only a saved review completes Week 7. There is no win requirement, written
-response, rating of the student's choices or automatic Week 8 access.
+After the eighth call, `continue` enables a nonzero share and
+`simulate` hands off at 0%. The student can adjust the share or hand a
+returned decision back. Turning off returns and simulating takes the game
+to `finish` in one batch.
 
-## Event history and forecasts
+### Legacy event history and forecasts
 
 `CoachEngine.gs` handles nine sport variants with six families of rules.
 It uses the private season seed and fixture identity. At a call it records
@@ -114,7 +352,7 @@ chances for both teams. Volleyball uses a rally probability and the
 win-by-two rule for each set. The recorded contest can continue through
 overtime, deciding sets or extra innings. Soccer can finish level.
 
-The versioned archive stores formations once and packs player statistic
+The legacy archive stores formations once and packs player statistic
 changes by roster index and statistic key. The public projection includes
 recorded events, resolved calls and the next unanswered call. It omits the
 private cursor and seed. Team index zero always represents the student.
@@ -122,7 +360,7 @@ The home index controls venue branding and conversion to home and away
 order for the season. Volleyball event scores show points within a set,
 while the match score counts sets won.
 
-## Broadcast and replay
+### Legacy broadcast and replay
 
 `site/assets/coach-broadcast.js` advances an in-memory playback position
 over the confirmed events. Opening or resuming goes directly to the next
@@ -134,7 +372,7 @@ The timeline defaults to personal calls in order. Filters, sorting and
 keyboard-accessible graph markers retain the original call index. Review
 selections are distinct indices into that list. Week 8 preserves those
 indices, the pre-call forecasts, the selected option and the observed
-result, even when either selection comes after the eighth call.
+result, even when either selection comes after the eighth call in engine 2.
 
 `coach-surface.js` paints the home markings, textures and tactical surface.
 `coach-routes.js` maps the active lineup and play to motion paths.
@@ -145,46 +383,15 @@ surface beneath the stationary formation. Reduced motion keeps the text
 and results available. Reference animations and stills remain outside
 the publication artifact.
 
-## Season integrity and resets
+## Verification
 
-`SeasonCore.playSegment` inserts the recorded box score for the selected
-fixture and simulates only the other fixtures in the interval. The coached
-segment stores its fixture ID and format version. Validation compares the
-posted vector with the archived event totals. Coached diamond vectors add
-steals and sacrifice hits without changing the length of older vectors.
-Football scoring includes successful two-point tries. `PollCore` publishes
-an automatic edition with the previous ballot. This is normally the original
-Week 5 vote. Older leagues that submitted a second vote retain that vote.
-The separate round history
-preserves the original forecast, final scores and updated ranking snapshot.
-Standings, logs and news use the same season results.
-
-Relocking Week 7 projects earlier checkpoints without deleting progress.
-Earlier feature gates still control the full season logs, news and poll
-views. A Week 7 reset restores the Week 6 poll and removes the coached game
-and review. Earlier resets clear dependent weeks first.
-
-## Saving and recovering long games
-
-Calls can request a compact response using the configured weeks and feature
-flags of their current projection. The server always authorizes the save
-and checks the revision and receipt first. If permissions still match, the
-response carries the fixture identity, previous event and call counts,
-append-only observations and the new checkpoint. The browser validates
-those offsets and the merged projection. Changed permissions and replays
-receive full projections. Short lock retries reuse the request ID.
-
-Under the shared lock, a coaching write reads the account index and the
-target archive. Journal version 2 records that row and activity metadata,
-checks its identity before redo and verifies the committed state before
-marking the journal complete. Other transactions retain their existing
-full-image or metadata journal. Adjacent formulas and private columns
-survive both paths.
-
-Unsegmented records and v1 manifests remain readable. New engine saves
-use a v2 manifest and gzip with web-safe base64. The row-bound checksum
-covers the encoded data and the reader also checks the original length.
-Each segment carries up to 40,000 characters. The old twelve-segment
-limit is unchanged for v1. The new format permits 80 segments and up to
-16 million uncompressed UTF-16 units. The engine limits events to 2,400.
-Exceeding a bound stops the transaction before replacing the saved game.
+[Continuous game tests](../tests/continuous.test.mjs) exercise all nine
+variants through manual and delegated play, reopening, incremental
+responses, replay, the official final, Coaching Review and Week 8.
+The [court](../tests/live-court.test.cjs), [field](../tests/live-field.test.cjs)
+and [diamond](../tests/live-diamond.test.cjs) suites check both teams,
+scoring, participants and selected forecast frequencies. Their movement
+checks render multiple frames when the native canvas dependency is present.
+[Adapter tests](../tests/instructor-adapter.test.cjs) exercise persistence
+with mocked services. The original coaching tests continue to cover
+saved engines 1 and 2.

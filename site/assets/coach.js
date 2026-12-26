@@ -1,10 +1,10 @@
-import { statTerm } from "./stat-help.js?v=20261226-film";
+import { statTerm } from "./stat-help.js?v=20261226-film2";
 import { simulationCard } from "./simulation.js?v=20261225-sideline";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261225-sideline";
+import { aspnMark } from "./broadcast.js?v=20261226-film2";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
-import { bindBroadcast, broadcast, box, probabilityChart, bindProbabilityChart, likelihood, player, percent, breakdown, transcript } from "./coach-broadcast.js?v=20261226-film";
+import { bindBroadcast, broadcast, box, probabilityChart, bindProbabilityChart, likelihood, player, percent, breakdown, transcript } from "./coach-broadcast.js?v=20261226-film2";
 
 const logo = t => `<span class="c7-mark" data-logo-id="${esc(t.logoId)}" data-logo-primary="${esc(t.primaryColor)}" data-logo-secondary="${esc(t.secondaryColor)}"></span>`;
 const button = (step, label, blocked) => `<button type="button" data-coach-save="${step}"${blocked ? " disabled" : ""}>${label}</button>`;
@@ -112,7 +112,15 @@ function context(c, call) {
   const overtime = /^OT/.test(e.period);
   const offense = e.side === 0;
   let time, state, late;
-  if (c.game.version===3) return {time:e.period,state:e.clock,score,lead,offense,late:call.closeReturn};
+  if (c.game.version===3) {
+    const clock = /(\d+):(\d+)/.exec(e.period);
+    const seconds = clock ? Number(clock[1])*60+Number(clock[2]) : null;
+    late = f==="volleyball" ? period===5 || Math.max(us,them)>=20 :
+      f==="baseball" || f==="softball" ? period>=(f==="baseball"?8:6) :
+      f==="soccer" ? seconds>=4500 :
+      overtime || (period===(c.sportKey==="mens-basketball"?2:4) && seconds!=null && seconds<=(f==="football"?300:120));
+    return {time:e.period,state:e.clock,score,lead,offense,late:late||call.closeReturn};
+  }
   if (e.bases) {
     const occupied = e.bases.map((id,i) => id && ["1st","2nd","3rd"][i]).filter(Boolean);
     time = e.period.replace("BOT ","Bottom ").replace("TOP ","Top ") + " · " + e.outs + (e.outs === 1 ? " out" : " outs");
@@ -162,6 +170,11 @@ function participants(c, call) {
   // Only name players on the recorded play. Time and participation deltas
   // may include a full lineup, so they cannot identify the actors.
   const ids = new Set([o.playerId, e.playerId, e.defenderId, e.passerId, e.batterId, e.receiver].filter(Boolean));
+  if (c.game.version===3) {
+    const volume = new Set(['minutes','snaps','sets','gp','passBlockSnaps']);
+    for (const [,id,d] of e.deltas) if (Object.keys(d).some(k=>!volume.has(k)&&d[k])) ids.add(id);
+    if (!ids.size) return '<p>No individual action was credited on this play.</p>';
+  }
   return c.players.map((roster,i) => {
     const names = roster.filter(p => ids.has(p.id)).map(p => `#${p.number} ${p.name}`);
     return names.length ? `<p><b>${esc(c.teams[i].nickname)}</b> · ${esc(names.join(" · "))}</p>` : "";
@@ -436,7 +449,7 @@ export function bindCoach(root, c, view, rerender, options = {}) {
   const host = el.querySelector(".c7-film");
   if (host) {
     let cancelled = false, dispose;
-    import("./live-game.js?v=20261226-film").then(({mountGame}) => {
+    import("./live-game.js?v=20261226-film2").then(({mountGame}) => {
       if (!cancelled) dispose = mountGame(host,c,view,rerender,options);
     }).catch(error => {
       if (!cancelled) {

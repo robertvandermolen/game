@@ -323,8 +323,10 @@ main{max-width:100%}
 #stage{outline-offset:-4px}
 #stage:focus-visible{outline:3px solid var(--gold)}
 #metric{padding:0;text-align:left;text-decoration:underline dotted #93bbd5;text-underline-offset:3px}
-#rail .working-notice{position:static;margin:8px 0;max-width:none}
-#rail[aria-busy=true] #calls{opacity:.65}
+#rail .working-notice{position:static;margin:8px 0;max-width:100%}
+@media(max-width:850px){#rail #saving .working-notice{position:fixed;max-width:90vw;margin:0 auto}}
+#rail .desc .working-notice{display:inline-flex;font-size:inherit;color:var(--gold);padding:0;border:0;margin:0;background:transparent;box-shadow:none}
+#rail[aria-busy=true] .choice:not([aria-pressed=true]){opacity:.5}
 #rail[aria-busy=true] .choice[aria-pressed=true]{opacity:1;border-color:var(--gold)}
 @media(prefers-reduced-motion:no-preference){
  .field.pending:after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(105deg,transparent 37%,#9ed8ff35 50%,transparent 63%);background-size:260% 100%;animation:preplay 1.7s linear infinite}

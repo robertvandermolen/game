@@ -1,8 +1,8 @@
 // The only playback state is an in-memory cursor over confirmed, immutable events.
-import { statTerm, seasonStatHelp, helpTerm } from "./stat-help.js?v=20261226-film";
+import { statTerm, seasonStatHelp, helpTerm } from "./stat-help.js?v=20261226-film2";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261225-sideline";
+import { aspnMark } from "./broadcast.js?v=20261226-film2";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 import { createField } from "./coach-motion.js?v=20261225-sideline";
 

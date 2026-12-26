@@ -1,22 +1,22 @@
-import { renderMeeting, bindMeeting } from "./meeting.js?v=20261225-sideline";
-import { bindCoach, renderCoach } from "./coach.js?v=20261226-film";
+import { renderMeeting, bindMeeting } from "./meeting.js?v=20261226-film2";
+import { bindCoach, renderCoach } from "./coach.js?v=20261226-film2";
 import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261225-depth";
 import { nextStep } from "./next-step.js?v=20261225-sideline";
-import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261225-sideline";
+import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261226-film2";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo } from "./branding.js?v=20261221-week2";
 import { createPortraitObserver } from "./player-portraits.js?v=20261225-analytics";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 
-import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261226-film";
-import { renderPoll, bindPoll } from "./poll.js?v=20261225-sideline";
-import { currentLeague, renderOpeningFive, bindOpeningReveal, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261225-sideline";
+import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261226-film2";
+import { renderPoll, bindPoll } from "./poll.js?v=20261226-film2";
+import { currentLeague, renderOpeningFive, bindOpeningReveal, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261226-film2";
 
-import { bindSportsCentral } from "./broadcast.js?v=20261225-sideline";
-import { renderPressRow, bindPressRow } from "./press-row.js?v=20261225-sideline";
+import { bindSportsCentral } from "./broadcast.js?v=20261226-film2";
+import { renderPressRow, bindPressRow } from "./press-row.js?v=20261226-film2";
 
-import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261225-sideline";
+import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261226-film2";
 import { workingButton, workingNotice } from "./working.js?v=20261223-progress";
 
 // New mutations get a visible default. Long forms also mark the active button.

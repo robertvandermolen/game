@@ -9,7 +9,7 @@ import {liveLayout} from './live-layout.js';
 import {renderLogo} from './branding.js?v=20261221-week2';
 import {sportLabel} from './catalog.js?v=20261221-week2';
 import {workingNotice} from './working.js?v=20261223-progress';
-import {bindStatHelp,statTerm} from './stat-help.js?v=20261226-film';
+import {bindStatHelp,statTerm} from './stat-help.js?v=20261226-film2';
 
 const canvas=(w,h)=>{const el=document.createElement('canvas');el.width=w;el.height=h;return el;};
 export function mountGame(host,coach,view,rerender,{save,blocked,readOnly}){
@@ -25,12 +25,13 @@ export function mountGame(host,coach,view,rerender,{save,blocked,readOnly}){
  const art=liveArt(input,canvas,crests,reduced);
  const {mint,gold,sky,clamp}=art;
  root.innerHTML=liveLayout;
- for(const path of ['live-game.css?v=20261226-film','working.css?v=20261223-progress']){
+ for(const path of ['live-game.css?v=20261226-film2','working.css?v=20261223-progress']){
    const link=document.createElement('link');
    link.rel='stylesheet';
    link.href=new URL(path, import.meta.url).href;
    if(path.startsWith('live-game'))link.onload=()=>{
-     if(!disposed&&host.isConnected)host.scrollIntoView?.({block:'start',behavior:'instant'});
+     if(!disposed&&!blocked&&host.isConnected&&
+        !host.closest('.management-shell')?.querySelector('.management-feedback.is-error'))host.scrollIntoView?.({block:'start',behavior:'instant'});
    };
    root.prepend(link);
  }
@@ -71,7 +72,12 @@ export function mountGame(host,coach,view,rerender,{save,blocked,readOnly}){
    $('rail').setAttribute('aria-busy','true');
    root.querySelector('.field').classList.add('pending');
    for(const b of root.querySelectorAll('button'))b.disabled=true;
-   setFeedback(action.step==='choose'?'Saving your call…':'Playing the assistant’s calls…');
+   if(action.step==='choose'){
+     // Keep the preview selected after the pointer leaves or focus moves.
+     const card=$('calls').children[hover];
+     const caption=card.querySelector('.desc');
+     caption.innerHTML=workingNotice('Saving your call…');
+   } else setFeedback('Playing the assistant’s calls…');
    save({stage:'call',index:game.calls.length,eventIndex:game.events.length,...action});
  }
  function call(i){
@@ -452,7 +458,7 @@ function show(){
  $('heading').textContent=o.title;$('copy').textContent=o.body||'';
  $('stage').setAttribute('aria-label',o.title+(/[.!?]$/.test(o.title)?' ':'. ')+(o.body||''));
  $('progress').hidden=!run;$('progress').firstElementChild.style.transform='scaleX(0)';
- $('hint').textContent=run?'Watch the play unfold.':end?'Review any recorded play in the log.':'Hover to preview. Click or use '+(o.choices.length===2?'1 or 2':'1, 2 or 3')+' to play.';
+ $('hint').textContent=run?'Watch the play unfold.':end?'Review any recorded play in the log.':'Hover to preview. Click or use '+(o.choices.length===2?'1 or 2':o.choices.length===4?'1, 2, 3 or 4':'1, 2 or 3')+' to play.';
  if(o.beat||o.shift||o.breakCard)$('hint').textContent='Tap the field to skip this animation.';
  if(!run)echo=false;
  if(m==='turn')o.choices.forEach((opt,i)=>{
@@ -462,7 +468,7 @@ function show(){
    btn.querySelector('strong').textContent=opt.name;btn.querySelector('.desc').textContent=opt.desc;btn.querySelector('.rate').textContent=optionText(opt);
    btn.setAttribute('aria-keyshortcuts',String(i+1));
    btn.setAttribute('aria-label',opt.name+'. '+o.metric+' '+optionText(opt)+'. '+opt.desc);
-   const enter=()=>{if(scene===o)hover=i},leave=()=>{if(hover===i)hover=-1};
+   const enter=()=>{if(!locked&&scene===o)hover=i},leave=()=>{if(!locked&&hover===i)hover=-1};
    btn.onmouseenter=btn.onfocus=btn.onpointerdown=enter;btn.onmouseleave=btn.onblur=leave;
    btn.onclick=()=>{if(scene===o)call(i)};calls.append(btn)
  });
@@ -474,7 +480,11 @@ function show(){
  if(locked||readOnly)for(const b of calls.querySelectorAll('button'))b.disabled=true;
  updatePlanControls();
  $('coachButton').disabled ||= locked||readOnly||!scene.coach||!canDelegate();
- $('takeControl').hidden=game.activePlan===null||mode!=='turn'||locked||readOnly;
+ $('takeControl').hidden=view.manual||game.activePlan===null||mode!=='turn'||locked||readOnly;
+ if(!run&&game.pending?.closeReturn&&mode==='turn'){
+   $('roundNote').hidden=false;
+   $('roundNote').textContent=game.reason||'Close game. The assistant has paused for your call.';
+ }
  $('stage').tabIndex=scene.aim?0:-1;
  if(scene.aim)$('stage').setAttribute('aria-label',o.title+'. Use arrow keys to adjust pitch location. Escape clears it.');
 }
@@ -528,6 +538,7 @@ function show(){
    if(prior?.group) {
      const group=prior.group;
      if(game.resume&&!prior.stop&&coach.stage==='call'){
+       group.action.watch=prior.watch;
        view.group=group;submit({...group.action,watch:prior.watch});return
      }
      delete view.group;
