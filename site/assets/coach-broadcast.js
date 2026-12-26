@@ -1,5 +1,5 @@
 // The only playback state is an in-memory cursor over confirmed, immutable events.
-import { statTerm, seasonStatHelp, helpTerm } from "./stat-help.js?v=20261225-sideline";
+import { statTerm, seasonStatHelp, helpTerm } from "./stat-help.js?v=20261226-film";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261221-week2";
 import { aspnMark } from "./broadcast.js?v=20261225-sideline";
@@ -15,7 +15,7 @@ export function percent(n, decimals = 1) {
 }
 const soccer = c => sportFamily(c.sportKey) === "soccer";
 export const likelihood = (c, w, d) => `${percent(w)} win${soccer(c) ? " · " + percent(d) + " draw" : ""} · ${percent(Math.max(0, 1 - w - d))} loss`;
-const label = (c, o) => "#" + (player(c,o.side,o.playerId)?.number ?? "–");
+const label = (c, o) => !o.playerId ? "Team" : "#" + (player(c,o.side,o.playerId)?.number ?? "–");
 const optionFor = call => call.options.find(o => o.id === call.selection);
 
 export function breakdown(c, call, review = false) {
@@ -23,7 +23,7 @@ export function breakdown(c, call, review = false) {
   const participants = [...new Map(call.options.map(o => [o.side + "-" + o.playerId,o])).values()];
   return `<div class="c7-breakdown"><p>${esc(c.teams[0].nickname)} before the call · ${esc(likelihood(c,call.win,call.draw))}. Each outcome shows its probability and your chances if it happens.</p>
     ${call.options.map(o => `<article><h4>${esc(o.label)} · ${esc(label(c,o))} ${esc(player(c,o.side,o.playerId)?.name || "")}${review && call.selection === o.id ? " · Your call" : ""}</h4>
-      <p>${esc(o.description)} ${statTerm(call.metric,"callPlay")} · ${esc(percent(o.chance,2))}</p>
+      <p>${esc(o.description)} ${statTerm(call.metric,"callPlay")} · ${esc(o.display || percent(o.chance,2))}</p>
       <dl>${o.branches.map(b => `<div><dt>${esc(percent(b.chance,2))} · ${esc(b.label)}</dt>
         <dd>${esc(likelihood(c,b.win,b.draw))}</dd></div>`).join("")}</dl>
       <p>${statTerm("Expected win chance","forecast")} · ${o.branches.map(b => "("+esc(percent(b.chance,2))+" × "+esc(percent(b.win,2))+")").join(" + ")} ≈ <b>${esc(percent(o.win,2))}</b>${soccer(c) ? " · " + esc(percent(o.draw,2)) + " draw" : ""}</p>
@@ -143,6 +143,9 @@ export function box(c, end) {
   if (c.game.statsVersion >= 2 && newColumns[family]) keys.push(...newColumns[family].split(" "));
   if (c.game.statsVersion >= 3 && family === "basketball") keys.push("ftm","fta","offensiveRebounds");
   if (c.game.statsVersion >= 3 && family === "football") keys.push("interceptions","interceptionsThrown");
+  if (c.game.version===3 && family==="baseball") {
+    for (const key of ["sacHits","steals","caughtStealing","runnersCaught","stealsAllowed"]) if (keys.includes(key)) keys.splice(keys.indexOf(key),1);
+  }
   const appearances = [new Set(),new Set()];
   for (const e of c.game.events.slice(0,end)) {
     if (family === "baseball") e.active.forEach((ids,i) => ids.forEach(id => appearances[i].add(id)));
@@ -204,7 +207,7 @@ export function probabilityChart(c, end, interactive = false) {
           <title>${title}</title><circle r="${numbered ? 10 : Math.max(1.5,Math.min(5,180/calls.length))}" fill="#ffcd68"/>
           ${numbered ? `<text text-anchor="middle" y="4" fill="#07101c">${i+1}</text>` : ""}</g>`;
       }).join("")}
-    </svg><small>Pregame → ${end} plays · Gold marks your calls · Green ticks show scoring${c.game.version === 2 ? " · Gray ticks show assistant calls" : ""}${soccer(c) ? " · Dashes show draws" : ""}
+    </svg><small>Pregame → ${end} plays · Gold marks your calls · Green ticks show scoring${c.game.version >= 2 ? " · Gray ticks show assistant calls" : ""}${soccer(c) ? " · Dashes show draws" : ""}
     ${markers ? " · Select a call or use the arrow keys and Enter." : ""}</small></figure>`;
 }
 
@@ -254,7 +257,7 @@ export function playbook(c, call, selected, locked) {
   const close = call.closeReturn === true;
   // At high save rates the whole-number percentages can all look identical.
   const distinct = precision => new Set(call.options.map(o => percent(o.chance,precision))).size;
-  const precision = c.game.version === 2 && distinct(1) > distinct(0) ? 1 : 0;
+  const precision = c.game.version >= 2 && distinct(1) > distinct(0) ? 1 : 0;
   return `<div class="c7-small c7-label${close ? " c7-close" : ""}">${close ? "Your call · Close game" : progress(c.game,call.eventIndex === c.game.events.length ? c.game.calls.length : e.callIndex)}
       <span>${possession(c,e)}</span></div><h2>${esc(call.title)}</h2><p class="c7-sub">${esc(call.situation)}</p>
     <div class="c7-fact"><span>${esc(call.contextLabel)}</span><b>${esc(call.contextValue)}</b></div>

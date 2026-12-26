@@ -134,12 +134,19 @@ function instructorInfrastructure_(dependencies, initialProperties) {
       var verified;
       if (single) {
         var stored = target.getRange(at, 1, 1, plan.image.width).getValues()[0];
-        verified = [{ gameId:stored[0], codeHash:stored[1], enabled:stored[2], state:readGameState_(stored) }];
+        // Compare the manifest and compressed chunks byte for byte. Do
+        // not include unrelated private columns or decompress twice.
+        var expected = plan.image.values[0], manifest = gameManifest_(expected[3]);
+        if (expected.slice(0,4).some(function (v,i) { return v !== stored[i]; }) ||
+            manifest && expected.slice(manifest.start,manifest.start+manifest.count).some(function(v,i) {
+              return v !== stored[manifest.start+i];
+            })) throw new Error('Coaching transaction verification failed.');
+        readGameState_(stored);
       } else verified = repository.readAll();
-      if (verified.length !== plan.image.values.length || verified.some(function (row, index) {
+      if (!single && (verified.length !== plan.image.values.length || verified.some(function (row, index) {
         var cells = plan.image.values[index];
         return row.gameId !== cells[0] || row.codeHash !== cells[1] || row.enabled !== cells[2] || JSON.stringify(row.state) !== JSON.stringify(readGameState_(cells));
-      })) throw new Error('Instructor transaction verification failed.');
+      }))) throw new Error('Instructor transaction verification failed.');
     }
     if (JSON.stringify(readJson('_InstructorState')) !== JSON.stringify(plan.nextMeta)) throw new Error('Instructor metadata verification failed.');
     writeJson('_InstructorJournal', { complete: true, requestId: plan.requestId });
@@ -156,18 +163,22 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     var plan = readJson('_InstructorJournal');
     if (plan && plan.complete !== true) applyPlan(plan);
   }
-  function commit(plan) {
+  function commit(plan, timing) {
+    var tick = Date.now();
     assertLocked();
     var metadataOnly = plan.metadataOnly === true;
     var persisted = { schemaVersion: plan.coachRow ? 2 : 1, requestId: plan.requestId,
       image: metadataOnly ? null : gamesImage(plan.rows, plan.coachRow), nextMeta: plan.nextMeta,
       nextFeatureState: plan.nextFeatureState || null };
     if (metadataOnly) persisted.metadataOnly = true;
+    if (timing) { timing.image = Date.now() - tick; tick = Date.now(); }
     // All business validation precedes this durable redo journal. A failed
     // response is retried with the same request ID; redo completes BEFORE reads.
     writeJson('_InstructorJournal', persisted);
     SpreadsheetApp.flush();
+    if (timing) { timing.journal = Date.now() - tick; tick = Date.now(); }
     applyPlan(persisted);
+    if (timing) timing.writeVerify = Date.now() - tick;
   }
   function backup(reason, options) {
     var rows = repository.readAll();
@@ -278,14 +289,14 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     }
     return admin.handle(request, rows, { authorized: true, subjectHash: dependencies.hash(actor.actorId), actor: actor });
   };
-  dependencies.recordStudentActivity = function (row, request, rows, nextState) {
+  dependencies.recordStudentActivity = function (row, request, rows, nextState, timing) {
     var updatedRows = rows.map(function (candidate) {
       return candidate.gameId === row.gameId && nextState ? Object.assign({}, candidate, { state: nextState }) : candidate;
     });
     var nextMeta = AdminCore.recordStudentEvent(readMeta(), row, request, dependencies.now(), nextState, updatedRows);
     var coaching = request.action === 'student.league.coach' && nextState;
     commit({ requestId: request.requestId, rows: coaching ? [Object.assign({},row,{state:nextState})] : updatedRows,
-      coachRow: coaching ? row.rowIndex : undefined, nextMeta: nextMeta, metadataOnly: !nextState });
+      coachRow: coaching ? row.rowIndex : undefined, nextMeta: nextMeta, metadataOnly: !nextState }, timing);
   };
   dependencies.backup = backup;
 }

@@ -113,7 +113,7 @@ var SportsStorage = (function () {
     }
   }
 
-  function normalizeState(state) {
+  function normalizeState(state, coaching) {
     if (!plainObject(state) || !validVersion(state.version) || !validSport(state.sport, true) ||
         typeof state.updatedAt !== 'string' || !Array.isArray(state.receipts) || state.receipts.length > MAX_RECEIPTS ||
         (state.saveSchemaVersion !== undefined && [1, 2, SAVE_SCHEMA_VERSION].indexOf(state.saveSchemaVersion) === -1)) {
@@ -142,7 +142,7 @@ var SportsStorage = (function () {
     }
     var league = state.league == null ? null : state.league;
     if (league && (!organization || typeof LeagueCore === 'undefined')) throw new Error('Stored league is invalid.');
-    if (league) league = LeagueCore.validate(league, organization);
+    if (league) league = LeagueCore.validate(league, organization, coaching);
     return Object.assign({}, state, {
       saveSchemaVersion: SAVE_SCHEMA_VERSION,
       stage: stage,
@@ -272,11 +272,11 @@ var SportsStorage = (function () {
     return flags;
   }
 
-  function publicRecord(row, features, includeLeague) {
+  function publicRecord(row, features, includeLeague, normalized) {
     if (!GAME_PATTERN.test(row.gameId)) {
       throw new Error('Stored record does not match the storage schema.');
     }
-    var state = normalizeState(row.state);
+    var state = normalized || normalizeState(row.state);
     var organization = null;
     if (state.organization) {
       organization = Object.assign({
@@ -374,10 +374,10 @@ var SportsStorage = (function () {
       return Object.assign({ featureVersion: raw.featureVersion, receipts: raw.receipts.slice() }, normalizeFeatures(raw));
     }
 
-    function recordFor(row, includeLeague) {
+    function recordFor(row, includeLeague, normalized) {
       var flags = featureState().features;
       if (dependencies.effectiveFeatures) flags = dependencies.effectiveFeatures(row, flags);
-      return publicRecord(row, flags, includeLeague);
+      return publicRecord(row, flags, includeLeague, normalized);
     }
 
     function features(request) {
@@ -406,14 +406,20 @@ var SportsStorage = (function () {
       }
     }
 
-    function locked(operation, propertiesOnly) {
-      if (!dependencies.lock.tryLock(3000)) {
+    function locked(operation, propertiesOnly, timing) {
+      var started = Date.now();
+      if (!dependencies.lock.tryLock(timing ? 14000 : 3000)) {
         fail('BUSY', 'Storage is busy. Please wait briefly and retry.', true);
       }
       try {
+        if (timing) timing.lock = Date.now() - started;
         var result = operation();
         // Commit state and its mutation receipt before releasing exclusive access.
         if (!propertiesOnly) dependencies.flush();
+        if (timing && result.coachUpdate) {
+          timing.server = Date.now() - started;
+          result.coachUpdate.timing = timing;
+        }
         return result;
       } finally {
         dependencies.lock.releaseLock();
@@ -559,15 +565,18 @@ var SportsStorage = (function () {
       return { seed: allocate(), leagueId: allocate() };
     }
 
-    function leagueSave(row, request, rows) {
-      var state = normalizeState(row.state);
+    function leagueSave(row, request, rows, timing) {
+      var tick = Date.now(), coaching = timing ? {} : null;
+      var state = normalizeState(row.state, coaching);
+      var append = coaching && coaching.input && request.change.stage === 'call';
       var isReport = request.action === 'student.league.boardReport';
       var isAdvance = request.action === 'student.league.pollAdvance';
       var isBallot = request.action === 'student.league.ballot';
       var isDay = request.action === 'student.league.gameDay';
       var isCoach = request.action === 'student.league.coach';
       var compact = isReport || isAdvance || isBallot || isDay || isCoach;
-      var current = recordFor(row, !compact);
+      var current = recordFor(row, !compact, state);
+      if (timing) { timing.validate = Date.now() - tick; tick = Date.now(); }
       var canonical = { action: request.action, gameId: row.gameId, expectedVersion: request.expectedVersion };
       if (request.playerId !== undefined) canonical.playerId = request.playerId;
       if (request.selected !== undefined) canonical.selected = request.selected;
@@ -627,7 +636,10 @@ var SportsStorage = (function () {
           // first save. No class or other account data enters a report.
           var usage = isReport && request.selection.start === true ?
             LeagueCore.boardRules().usage(rows, state.league.sportKey, request.meeting) : null;
-          league = LeagueCore.apply(state.league, state.organization, action, usage);
+          // For a continuous call the feature gate and normalized state above
+          // already validate the full league. Only the game can change.
+          league = append ? LeagueCore.coachRules().append(coaching.input, state.league, action.change) :
+            LeagueCore.apply(state.league, state.organization, action, usage);
         } catch (error) {
           if (error && ['VALIDATION', 'ALREADY_SIGNED', 'ROSTER_FULL', 'NO_OPENING', 'INSUFFICIENT_FUNDS', 'NO_VALID_COMPLETION', 'INVALID_LINEUP', 'INSUFFICIENT_COVERAGE'].indexOf(error.leagueCode) !== -1) {
             fail(error.leagueCode, error.message, false);
@@ -638,11 +650,12 @@ var SportsStorage = (function () {
       // A fresh request ID must not duplicate a confirmation or its activity.
       if (isBallot && state.league.poll && JSON.stringify(league.poll) === JSON.stringify(state.league.poll))
         return { record: recordFor(row), replayed: true };
-      var next = Object.assign({}, state, { league: LeagueCore.validate(league, state.organization),
+      if (timing) { timing.resolve = Date.now() - tick; tick = Date.now(); }
+      var next = Object.assign({}, state, { league: append ? league : LeagueCore.validate(league, state.organization),
         updatedAt: timestamp(), version: state.version + 1,
         receipts: state.receipts.concat([{ requestId: request.requestId, fingerprint: fingerprint, version: state.version + 1 }]).slice(-MAX_RECEIPTS) });
       // The Sheets adapter validates segmented images before journaling.
-      var modern = league.coach && league.coach.game && league.coach.game.version === 2;
+      var modern = league.coach && league.coach.game && league.coach.game.version >= 2;
       var capacity = modern ? 16000000 : repository.maxStateLength ||
         (league.poll || league.boardReports && league.boardReports.briefing1 ? 480000 : 49000);
       if (JSON.stringify(next).length > capacity)
@@ -651,12 +664,14 @@ var SportsStorage = (function () {
       var response = { replayed: false };
       if (isCoach && modern && request.change.stage === 'call' && request.coachBase === bits(current.weeks)+'/'+bits(current.features)) {
         var old = state.league.coach.game;
-        var world = Object.assign({}, LeagueCore.project(league,state.organization), {season:league.season});
+        var world = append ? null : Object.assign({}, LeagueCore.project(league,state.organization), {season:league.season});
         response.coachUpdate = {gameId:row.gameId, version:next.version, updatedAt:next.updatedAt,
           delta:LeagueCore.coachRules().delta(world,league,old.tape.length,old.calls.length)};
       } else response.record = recordFor({ gameId: row.gameId, state: next });
-      if (dependencies.recordStudentActivity) dependencies.recordStudentActivity(row, request, rows, next);
+      if (timing) { timing.project = Date.now() - tick; tick = Date.now(); }
+      if (dependencies.recordStudentActivity) dependencies.recordStudentActivity(row, request, rows, next, timing);
       else repository.writeState(row, next);
+      if (timing) timing.persist = Date.now() - tick;
       return response;
     }
 
@@ -813,7 +828,9 @@ var SportsStorage = (function () {
         fail('VALIDATION', 'Choose a supported feature, enabled flag, and current feature version.', false);
       }
       if (request.action.indexOf('admin.') === 0) adminAuthentication(request.adminToken);
+      var timing = request.action === 'student.league.coach' ? {} : null;
       return locked(function () {
+        var readAt = Date.now();
         // Readiness can touch Sheets and prime an execution's read cache. It
         // must share the same lock as the subsequent version read and write.
         requireConfigured();
@@ -831,7 +848,8 @@ var SportsStorage = (function () {
             if (dependencies.recordStudentActivity) dependencies.recordStudentActivity(ownRow, request, rows);
             return request.action === 'student.logout' ? { loggedOut: true } : { record: recordFor(ownRow) };
           }
-          if (request.action.indexOf('student.league.') === 0) return leagueSave(ownRow, request, rows);
+          if (timing) timing.read = Date.now() - readAt;
+          if (request.action.indexOf('student.league.') === 0) return leagueSave(ownRow, request, rows, timing);
           return save(ownRow, request, rows, branding);
         }
         throttle('admin:' + dependencies.adminTokenHash);
@@ -860,7 +878,7 @@ var SportsStorage = (function () {
           fail('VALIDATION', 'The fictional game was not found.', false);
         }
         return save(selected[0], request, rows, branding);
-      });
+      }, false, timing);
     }
 
     function handle(request) {

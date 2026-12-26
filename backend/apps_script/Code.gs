@@ -50,7 +50,7 @@ function gameCells_(row, extras, reservedWidth) {
   var cells = [row.gameId, row.codeHash, row.enabled, value].concat(extras || []);
   if (value.length <= 49000 && !(row.state.league && row.state.league.poll)) return cells;
   var league = row.state.league;
-  var compressed = league && league.coach && league.coach.game && league.coach.game.version === 2;
+  var compressed = league && league.coach && league.coach.game && league.coach.game.version >= 2;
   var original = value.length;
   if (compressed) {
     var blob = Utilities.newBlob(value, 'application/json', 'game.json');

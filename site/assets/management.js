@@ -1,5 +1,5 @@
 import { renderMeeting, bindMeeting } from "./meeting.js?v=20261225-sideline";
-import { bindCoach, renderCoach } from "./coach.js?v=20261225-sideline";
+import { bindCoach, renderCoach } from "./coach.js?v=20261226-film";
 import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261225-depth";
 import { nextStep } from "./next-step.js?v=20261225-sideline";
 import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261225-sideline";
@@ -9,7 +9,7 @@ import { renderLogo } from "./branding.js?v=20261221-week2";
 import { createPortraitObserver } from "./player-portraits.js?v=20261225-analytics";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 
-import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261225-sideline";
+import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261226-film";
 import { renderPoll, bindPoll } from "./poll.js?v=20261225-sideline";
 import { currentLeague, renderOpeningFive, bindOpeningReveal, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261225-sideline";
 
@@ -29,7 +29,7 @@ function saveProgress({ type, confirmed, step }) {
     case "opening": return ["Playing games 6 and 7 and saving league results…", "[data-poll-open]"];
     case "ballot": return [confirmed ? "Submitting your ballot and counting votes…" : "Saving your ballot draft…", '[data-save-ballot="' + mode + '"]'];
     case "coach": return [{ draft: "Saving your lineup…", start: "Starting the game…",
-      choose: "Saving your call…", continue: "Setting your coaching pace…", simulate: "Simulating play…",
+      delegate: "Playing the assistant’s calls…", choose: "Saving your call…", continue: "Setting your coaching pace…", simulate: "Simulating play…",
       finish: "Recording the final…", review: "Saving Coaching Review…" }[step],
       '[data-coach-save="' + step + '"]'];
     case "gameDay": return [{ prepare: "Simulating league games and updating the poll…", draft: "Saving Game Day draft…",
@@ -979,7 +979,7 @@ export function createManagement({ root, session, onLogout }) {
       root.querySelector(".game-day")?.scrollIntoView?.({ block: "start" });
     } else if (top && resumeTask?.page === route.page) focusSection(resumeTask.selector);
     if ((top && !resumeTask || focusToRestore === "coach") && route.page === "coach")
-      (root.querySelector(".c7-stage") || root.querySelector(".c7"))?.scrollIntoView?.({ block: "start", behavior: "instant" });
+      (root.querySelector(".c7-stage, .c7-film") || root.querySelector(".c7"))?.scrollIntoView?.({ block: "start", behavior: "instant" });
     if (top) resumeTask = null;
     if (route.page === "press-row" && pressRowView.storyId) {
       const story = [...root.querySelectorAll("[data-press-story]")].find(element => element.dataset.pressStory === pressRowView.storyId);
@@ -1302,7 +1302,11 @@ export function createManagement({ root, session, onLogout }) {
         !window.confirm("Saving this decision will discard unsaved Board Report edits. Continue?")) return;
     focusToRestore = document.activeElement?.dataset?.focusKey || (intent.type === "sign" ? "sign-" + intent.playerId : null);
     lastIntent = intent;
-    beginWork(...saveProgress(intent));
+    // Keep the tactical preview moving on the mounted canvas while the
+    // original request waits. The viewer already owns the working notice.
+    if (intent.type==="coach" && ["choose","delegate"].includes(intent.step) && league()?.coach?.game?.version===3) {
+      busy=true;error=false;message=saveProgress(intent)[0];
+    } else beginWork(...saveProgress(intent));
     try {
       await operation();
       if (disposed) return;
@@ -1345,7 +1349,10 @@ export function createManagement({ root, session, onLogout }) {
     if (intent?.type === "coach") {
       // Only the newly acknowledged call gets automatic playback. Opening a
       // saved game always goes straight to the actual unresolved situation.
-      coachView = { speed: coachView.speed, justCalled: intent.step === "choose" && route.page === "coach" };
+      coachView = { speed: coachView.speed, justCalled: intent.step === "choose" && route.page === "coach",
+        opening:intent.step==="start"&&route.page==="coach",
+        justSaved:["choose","delegate"].includes(intent.step)&&route.page==="coach",
+        group:intent.step==="delegate"?coachView.group:null };
       pollView = {};
       dayView = {};
       message = intent.step === "draft" ? "Starting lineup saved." : "";

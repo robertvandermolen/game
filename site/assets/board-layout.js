@@ -1,4 +1,4 @@
-import { metricLegend } from "./stat-help.js?v=20261225-sideline";
+import { metricLegend } from "./stat-help.js?v=20261226-film";
 // Fixed point-space pages shared by preview, print and PDF.
 import {meeting1, selectedEvidence} from "./board-data.js?v=20261223-board";
 const ink="#122335", muted="#465563", rule="#BEC9D1", light="#F0F3F5";

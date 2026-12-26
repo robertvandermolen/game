@@ -725,7 +725,7 @@ for (const [idx, sport] of sports.entries()) test(sport + ' · Week 7 transport,
   for (let i = 0; i < 8; i++) {
     const game = record.league.coach.game;
     const optionId = game.pending.options[(idx + i) % game.pending.options.length].id;
-    const change = { stage: 'call', step: 'choose', index: i, optionId };
+    const change = { stage: 'call', step: 'choose', index: i, eventIndex:i, optionId };
     if (i === 1 && idx === 0) {
       f.override('week7', false);
       reject(change, 'FEATURE_LOCKED');
@@ -753,7 +753,7 @@ for (const [idx, sport] of sports.entries()) test(sport + ' · Week 7 transport,
       assert.deepEqual(validateRecord(restored), record);
     }
   }
-  record = commit({ stage: 'call', step: 'simulate', index: 8, frequency: 0, returnClose: false });
+  record = commit({ stage: 'call', step: 'delegate', scope:'game', plan:1, watch:false, index: 8, eventIndex:8, frequency: 0, returnClose: false });
   assert.equal(record.league.coach.stage, 'finish');
   assert.equal(f.db.rows[0].state.league.poll.checkpoint, 'forecast');
   if (idx === 0) {
@@ -836,7 +836,7 @@ test('Week 7 lost response retry, View as Student and instructor inspection neve
   const starterIds = (await student.login(accessCode)).league.coach.starterIds;
   const initial = await student.saveCoach({ stage: 'pregame', step: 'start', starterIds });
   const optionId = initial.league.coach.game.pending.options[0].id;
-  const action = { stage: 'call', step: 'choose', index: 0, optionId };
+  const action = { stage: 'call', step: 'choose', index: 0, eventIndex:0, optionId };
   await Promise.all([assert.rejects(student.saveCoach(action), /lost response/),
     assert.rejects(student.saveCoach(action), { code: 'BUSY' })]);
   assert.equal(student.hasPendingSave, true);
@@ -956,8 +956,8 @@ test('Coaching append responses match a full reload, recover under contention an
   for (let index=0;index<=8;index++) {
     const previous=record.league.coach.game;
     if (index===3) f.override('week3',false);
-    record=await session.saveCoach(index<8 ? {stage:'call',step:'choose',index,optionId:previous.pending.options[0].id} :
-      {stage:'call',step:'simulate',frequency:0,returnClose:false,index});
+    record=await session.saveCoach(index<8 ? {stage:'call',step:'choose',index,eventIndex:index,optionId:previous.pending.options[0].id} :
+      {stage:'call',step:'delegate',scope:'game',plan:1,watch:false,frequency:0,returnClose:false,index,eventIndex:index});
     if (index===3) assert.ok(wire[index].record && !record.league.season);
     else {
       const {delta}=wire[index].coachUpdate;

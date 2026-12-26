@@ -65,7 +65,7 @@ for (const status of ["locked","results","reviewed","draft","confirmed"]) {
     assert.deepEqual(reset.poll.ballot,raw.poll.editions[0].ballot);
     const before = structuredClone(f.state);
     const coach = change => {f.state = League.apply(f.state,org,{type:"coach",change});};
-    coach({stage:"pregame",step:"start",starterIds});
+    require("./fixtures/coach.cjs").historicalStart(f,starterIds);
     for(let index=0;index< 8;index++) {
       const optionId=f.state.coach.game.pending.options[0].id;
       coach({stage:"call",step:"choose",index,optionId});

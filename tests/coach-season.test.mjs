@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { validateCoach, validateGameDay, validatePoll, validateSeason } from '../site/assets/api.js';
 import { currentLeague, renderPlayerSeason } from '../site/assets/season.js';
-import { coachFixture, sports } from './fixtures/coach.cjs';
+import { coachFixture, historicalStart, sports } from './fixtures/coach.cjs';
 const require = createRequire(import.meta.url);
 const League = require('../backend/apps_script/League.gs');
 const Coach = require('../backend/apps_script/Coach.gs');
@@ -77,11 +77,11 @@ for (const sport of sports) {
     assert.throws(() => League.validate(damaged, f.org), bad);
   });
 
-  test(sport + ' · resumable coached game posts exactly one final and preserves earlier history', () => {
+  test(sport + ' · resumable version 2 coached game posts exactly one final and preserves earlier history', () => {
     const f = coachFixture(sport), original = copy(f.state);
     const pregame = read(f, original), starterIds = pregame.starterIds;
     const start = { stage: 'pregame', step: 'start', starterIds };
-    let state = change(f, original, start);
+    let state = historicalStart({...f, state:copy(original)}, starterIds);
     const first = read(f, state), firstSave = copy(state);
     assert.equal(first.stage, 'call');
     assert.throws(() => Coach.apply(f.world, copy(state), start), bad);
@@ -262,6 +262,6 @@ test('Legacy calls survive reopening, posting, review, Board Meeting 2 and an au
   f.state=Reset.resetFrom(f.state,f.org,'week7').league;
   assert.deepEqual(f.state,original);
   send({stage:'pregame',step:'start',starterIds:current().starterIds});
-  assert.equal(current().game.version,2);
+  assert.equal(current().game.version,3);
   assert.equal(current().game.calls.length,0);
 });

@@ -26,17 +26,23 @@ function coachFixture(sport, options) {
 }
 module.exports = { coachFixture, sports };
 
-// Build a real unfinished historical record without a version switch on the public API.
-function legacyStart(f, starterIds = f.state.gameDay.starterIds) {
+// Only the test VM supplies the original start function. Every subsequent
+// projection, decision, posting and reset goes through the normal dispatcher.
+function historicalStart(f, starterIds = f.state.gameDay.starterIds, version = 2) {
   const vm = require('node:vm'), fs = require('node:fs');
   const engine = require('../../backend/apps_script/CoachEngine.gs');
   const scope = { SeasonCore:require('../../backend/apps_script/Season.gs'), PollCore:Poll, GameDayCore:Day,
-    RankingCore:Rank, CoachEngine:{...engine,start:engine.startLegacy} };
+    RankingCore:Rank, CoachEngine:engine,
+    ContinuousCoach:{start:version === 1 ? engine.startLegacy : engine.start} };
   vm.runInNewContext(fs.readFileSync(require.resolve('../../backend/apps_script/Coach.gs'),'utf8'),scope);
   const world = {...f.league,season:f.state.season};
   scope.CoachCore.apply(world,f.state,{stage:'pregame',step:'start',starterIds});
   f.state.coach = JSON.parse(JSON.stringify(f.state.coach));
-  f.state.coach.version = 2;
+  f.state.coach.version = version + 1;
   return f.state;
 }
+function legacyStart(f, starterIds) {
+  return historicalStart(f, starterIds, 1);
+}
+module.exports.historicalStart = historicalStart;
 module.exports.legacyStart = legacyStart;

@@ -1,10 +1,10 @@
-import { statTerm } from "./stat-help.js?v=20261225-sideline";
+import { statTerm } from "./stat-help.js?v=20261226-film";
 import { simulationCard } from "./simulation.js?v=20261225-sideline";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { aspnMark } from "./broadcast.js?v=20261225-sideline";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
-import { bindBroadcast, broadcast, box, probabilityChart, bindProbabilityChart, likelihood, player, percent, breakdown, transcript } from "./coach-broadcast.js?v=20261225-sideline";
+import { bindBroadcast, broadcast, box, probabilityChart, bindProbabilityChart, likelihood, player, percent, breakdown, transcript } from "./coach-broadcast.js?v=20261226-film";
 
 const logo = t => `<span class="c7-mark" data-logo-id="${esc(t.logoId)}" data-logo-primary="${esc(t.primaryColor)}" data-logo-secondary="${esc(t.secondaryColor)}"></span>`;
 const button = (step, label, blocked) => `<button type="button" data-coach-save="${step}"${blocked ? " disabled" : ""}>${label}</button>`;
@@ -112,6 +112,7 @@ function context(c, call) {
   const overtime = /^OT/.test(e.period);
   const offense = e.side === 0;
   let time, state, late;
+  if (c.game.version===3) return {time:e.period,state:e.clock,score,lead,offense,late:call.closeReturn};
   if (e.bases) {
     const occupied = e.bases.map((id,i) => id && ["1st","2nd","3rd"][i]).filter(Boolean);
     time = e.period.replace("BOT ","Bottom ").replace("TOP ","Top ") + " · " + e.outs + (e.outs === 1 ? " out" : " outs");
@@ -191,7 +192,7 @@ function callDetail(c, view, i, {readOnly, blocked}) {
         picks.defend === i ? "Defend" : picks.reconsider === i ? "Reconsider" : ""}
     </div>
     <dl>
-      ${line(call.metric, "callPlay",percent(chosen.chance,2))}
+      ${line(call.metric, "callPlay",chosen.display||percent(chosen.chance,2))}
       ${line("Win chance before the call", "chance",percent(call.win,2))}
       ${line("Expected after your choice", "forecast",percent(chosen.win,2))}
       ${line("After the actual play", "chance",percent(call.afterWin,2))}
@@ -281,7 +282,7 @@ function review(c, view, options) {
         ${final && ["review","complete"].includes(c.stage) ? count("Record","record",record.join("–")) : ""}
         ${count("Pregame win chance","eloWin",percent(c.win))}
         ${count("Your calls","personalCalls",g.calls.length)}
-        ${g.version === 2 ? count("Assistant calls","automaticCalls",g.automaticCount) : ""}
+        ${g.version >= 2 ? count("Assistant calls","automaticCalls",g.automaticCount) : ""}
       </div>
       ${probabilityChart(c,g.events.length,true)}
       ${g.events.length ? `<div class="c7-archive">
@@ -305,7 +306,7 @@ export function renderCoach(c, view = {}, options = {}) {
       "Committed calls are saved. Return here to resume at the last checkpoint." });
   const showGame = view.replay != null || (!inspect && ["call","finish"].includes(c.stage));
   return `<main class="c7">${status}${readOnly ? '<p class="c7-guide">Read only · No results or decisions will be saved.</p>' : ""}
-    ${showGame ? broadcast(c,view,options) : `<div class="c7-content">${c.game ? review(c,view,options) : pregame(c,view,options)}</div>`}
+    ${showGame ? c.game.version===3 ? '<div class="c7-film"><p role="status">Opening the recorded game…</p></div>' : broadcast(c,view,options) : `<div class="c7-content">${c.game ? review(c,view,options) : pregame(c,view,options)}</div>`}
     </main>`;
 }
 
@@ -432,6 +433,19 @@ function bindReview(el,c,view,options,play) {
 export function bindCoach(root, c, view, rerender, options = {}) {
   const el = root.querySelector(".c7");
   if (!el) return;
+  const host = el.querySelector(".c7-film");
+  if (host) {
+    let cancelled = false, dispose;
+    import("./live-game.js?v=20261226-film").then(({mountGame}) => {
+      if (!cancelled) dispose = mountGame(host,c,view,rerender,options);
+    }).catch(error => {
+      if (!cancelled) {
+        console.error("Week 7 playback unavailable",error);
+        host.textContent="Playback could not load. Reload your saved progress to resume.";
+      }
+    });
+    return () => { cancelled=true; dispose?.(); };
+  }
   if (el.querySelector(".c7-stage")) return bindBroadcast(root, c, view, rerender, options);
   const {blocked, readOnly, save} = options;
   if (c.game) {
@@ -441,7 +455,7 @@ export function bindCoach(root, c, view, rerender, options = {}) {
       view.replaySingle = single;
       delete view.cursor;
       rerender();
-      root.querySelector(".c7-stage")?.scrollIntoView({block:"start"});
+      root.querySelector(".c7-stage, .c7-film")?.scrollIntoView({block:"start"});
     };
     el.querySelector("[data-c7-full-replay]")?.addEventListener("click", () => play(0,false));
     el.querySelector(".c7-log")?.addEventListener("click", event => {

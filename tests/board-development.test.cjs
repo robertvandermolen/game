@@ -132,7 +132,7 @@ test('soccer · tied ranks, a draw, one eligible game and a single weighted fact
   const formula = {...Rank.defaults(league.sportKey),name:'Test System',winPct:100,margin:0,elo:0,sos:0};
   apply('lab','lock',{formula});
   apply('second','simulate',{starterIds});
-  Coach.apply(world,state,{stage:'pregame',step:'start',starterIds});
+  require('./fixtures/coach.cjs').historicalStart({league,state},starterIds);
   for (let index=0;index< 8;index++) {
     Coach.apply(world,state,{stage:'call',step:'choose',index,optionId:state.coach.game.pending.options[0].id});
   }

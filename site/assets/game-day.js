@@ -1,6 +1,6 @@
 import { renderLogo } from "./branding.js?v=20261221-week2";
 import { simulationCard, byeCard } from "./simulation.js?v=20261225-sideline";
-import { statTerm } from "./stat-help.js?v=20261225-sideline";
+import { statTerm } from "./stat-help.js?v=20261226-film";
 import "./rankings.js?v=20261225-experts";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";

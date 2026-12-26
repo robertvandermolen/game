@@ -133,7 +133,7 @@ var AdminCore = (function () {
       request.confirmed ? 'board-report-confirmed' : 'board-report-saved'];
     else if (action === 'student.league.pollAdvance') types = [request.checkpoint === 'nightOff' ? 'poll-night-off' : 'poll-started'];
     else if (action === 'student.league.coach') {
-      types = [{ draft: 'coach-lineup', start: 'coach-start', choose: 'coach-call', continue: 'coach-control', simulate: 'coach-control',
+      types = [{ draft: 'coach-lineup', start: 'coach-start', choose: 'coach-call', continue: 'coach-control', delegate: 'coach-control', simulate: 'coach-control',
         finish: 'coach-final', review: 'coach-review' }[request.change.step]];
     }
     else if (action === 'student.league.gameDay') {

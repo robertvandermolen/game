@@ -2,7 +2,7 @@ import {} from "./meeting-data.js?v=20261225-experts";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { workingButton } from "./working.js?v=20261223-progress";
-import { reportTerm } from "./stat-help.js?v=20261225-sideline";
+import { reportTerm } from "./stat-help.js?v=20261226-film";
 
 const load = () => import("./board-brief.js?v=20261225-sideline");
 const data = globalThis.MeetingData;

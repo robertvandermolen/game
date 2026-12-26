@@ -1,4 +1,4 @@
-import { metricLegend } from "./stat-help.js?v=20261225-sideline";
+import { metricLegend } from "./stat-help.js?v=20261226-film";
 // Only the selected edition supplies evidence. Roster data can decorate
 // its cards but never supply new statistics.
 import PptxGenJS from "./vendor/pptxgen.bundle.js?v=4.0.1";

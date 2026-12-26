@@ -52,7 +52,7 @@ export function validateBranding(value, final = false) {
   return { homeCity: value.homeCity, nickname: value.nickname, primaryColor: value.primaryColor.toUpperCase(), secondaryColor: value.secondaryColor.toUpperCase(), logoId: value.logoId };
 }
 
-const statKeys = new Set("gp minutes fga fgm threePa threePm fta ftm points offensiveRebounds defensiveRebounds rebounds assists steals blocks turnovers ppg rpg apg fgPct goals shotsOnTarget shots saves goalsAllowed cleanSheets savePct sets attacks kills attackErrors hitPct aces serviceErrors digs soloBlocks blockAssists passAttempts passCompletions passYards passTd interceptionsThrown rushAttempts rushYards rushTd receptions receivingYards receivingTd tackles sacks interceptions sacksAllowed fgMade fgAttempts punts puntYards ab hits hr triples doubles rbi walks hbp sacFlies avg obp slg outs ip earnedRuns strikeouts era snaps plateAppearances runs hitsAllowed walksAllowed pointsAllowed extraPoints extraPointAttempts sacHits shotsFaced tacklesWon keyPasses clearances receptionErrors targets passBlockSnaps inside20 battingStrikeouts caughtStealing errors putouts fieldingAssists stealsAllowed runnersCaught battersFaced unearnedRuns".split(" "));
+const statKeys = new Set("gp minutes fga fgm threePa threePm fta ftm points offensiveRebounds defensiveRebounds rebounds assists steals blocks turnovers ppg rpg apg fgPct goals shotsOnTarget shots saves goalsAllowed cleanSheets savePct sets attacks kills attackErrors hitPct aces serviceErrors digs soloBlocks blockAssists passAttempts passCompletions passYards passTd interceptionsThrown rushAttempts rushYards rushTd receptions receivingYards receivingTd tackles sacks interceptions sacksAllowed fgMade fgAttempts punts puntYards ab hits hr triples doubles rbi walks hbp sacFlies avg obp slg outs ip earnedRuns strikeouts era snaps plateAppearances runs hitsAllowed walksAllowed pointsAllowed extraPoints extraPointAttempts sacHits shotsFaced tacklesWon keyPasses clearances receptionErrors targets passBlockSnaps inside20 battingStrikeouts caughtStealing errors putouts fieldingAssists stealsAllowed runnersCaught battersFaced unearnedRuns fouls travels doubleDribbles charges shotClockViolations outOfBounds heldBalls ballHandlingErrors netViolations rotationFaults footFaults serves ownGoals yellowCards redCards offsides corners blockedShots fumbles puntReturns puntReturnYards kickReturns kickReturnYards returnYards defensiveTd recoveries blockedKicks safeties defensiveTries kickoffs penalties penaltyYards pitches wildPitches passedBalls".split(" "));
 
 function projectionError() { throw new ApiError("TRANSPORT", "The server returned an invalid recruiting league.", { uncertain: true }); }
 function object(value) { if (!value || typeof value !== "object" || Array.isArray(value)) projectionError(); return value; }
@@ -291,8 +291,9 @@ const standingProjection = team => { object(team); return { teamId: text(team.te
 const scheduleProjection = game => { if (!['final', 'scheduled'].includes(game.status)) projectionError(); return { ...gameBase(game), status: game.status, ...(game.status === 'final' ? { homeScore: number(game.homeScore, true), awayScore: number(game.awayScore, true) } : {}) }; };
 const gameProjection = game => { object(game); const details = {}; if (game.details?.sets !== undefined) details.sets = list(game.details.sets, 5, set => Array.isArray(set) ? list(set, 2, item => number(item, true)) : { home: number(set.home, true), away: number(set.away, true) });
       if (game.details?.twoPoints) details.twoPoints = list(game.details.twoPoints, 2, n => number(n, true));
-      if (game.details?.lineScore) { object(game.details.lineScore); details.lineScore = { home: list(game.details.lineScore.home, 30, finiteOrNull), away: list(game.details.lineScore.away, 30, finiteOrNull) }; }
-      for (const key of ['regulationMinutes', 'overtimes', 'substitutions', 'quarters', 'regulationInnings', 'innings']) if (game.details?.[key] !== undefined) details[key] = number(game.details[key], true);
+      if (game.details?.lineScore) { object(game.details.lineScore); details.lineScore = { home: list(game.details.lineScore.home, 4000, finiteOrNull), away: list(game.details.lineScore.away, 4000, finiteOrNull) }; }
+      if (Array.isArray(game.details?.substitutions)) details.substitutions = list(game.details.substitutions,2,n=>number(n,true));
+      for (const key of ['regulationMinutes', 'overtimes', 'substitutions', 'quarters', 'regulationInnings', 'innings']) if (game.details?.[key] !== undefined && !Array.isArray(game.details[key])) details[key] = number(game.details[key], true);
       for (const key of ['format', 'scoring']) if (game.details?.[key] !== undefined) details[key] = text(game.details[key], 300);
       if (game.details?.designatedHitter !== undefined) details.designatedHitter = boolean(game.details.designatedHitter);
       return { ...gameBase(game), homeScore: number(game.homeScore, true), awayScore: number(game.awayScore, true), details,
@@ -885,7 +886,7 @@ export function createSession(api) {
         typeof update.updatedAt !== "string" || !Number.isFinite(Date.parse(update.updatedAt)) ||
         delta.gameId !== previous.gameId || !["call","finish"].includes(delta.stage) ||
         delta.events !== old.events.length || delta.calls !== old.calls.length ||
-        delta.game?.version !== 2 || !Array.isArray(delta.game.events) || !Array.isArray(delta.game.calls) ||
+        delta.game?.version !== old.version || ![2,3].includes(old.version) || !Array.isArray(delta.game.events) || !Array.isArray(delta.game.calls) ||
         delta.game.calls.length !== (pending.change.step === "choose" ? 1 : 0)) projectionError();
     const game = { ...delta.game, events: old.events.concat(delta.game.events), calls: old.calls.concat(delta.game.calls) };
     const coach = validateCoach({ ...previous, stage:delta.stage, game }, previous.sportKey, record.league.roster);
@@ -1053,7 +1054,7 @@ export function createSession(api) {
         if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
         if (!record.features.coach || !record.progression?.availableWeeks.week7 ||
             change?.stage !== record.league?.coach?.stage) throw new ApiError("FEATURE_LOCKED", "This coaching step is closed.");
-        const compact = change.stage === "call" && record.league.coach.game.version === 2;
+        const compact = change.stage === "call" && record.league.coach.game.version >= 2;
         const bits = flags => Object.keys(flags).sort().map(key => +flags[key]).join("");
         const base = compact ? {coachBase: bits(record.weeks) + "/" + bits(record.features)} : {};
         pending = api.makeRequest("student.league.coach", { accessCode, ...base, change: structuredClone(change), expectedVersion: record.version });
@@ -1161,9 +1162,11 @@ export function validateCoach(raw, sportKey, roster) {
     elo: number(t.elo), eloRank: count(t.eloRank), customRank: count(t.customRank),
     strength: text(t.strength, 500), weakness: text(t.weakness, 500)
   }));
+  const live = v.game?.version === 3;
+  const samples = xs => list(xs, 8192, n => count(n) <= 4294967295 ? n : projectionError());
   const players = pair(v.players, xs => list(xs, 50, p => ({
     id: id(object(p).id), name: text(p.name, 150), number: text(p.number, 5),
-    position: text(p.position, 15), positionLabel: text(p.positionLabel, 80)
+    position: text(p.position, 15), positionLabel: text(p.positionLabel, 80), ...(live ? {stats:seasonStatistics(p.stats)} : {})
   })));
   const starters = pair(v.starters, ids);
   const starterIds = ids(v.starterIds);
@@ -1179,11 +1182,11 @@ export function validateCoach(raw, sportKey, roster) {
   function actors(x) {
     return {side: side(x.side), playerId: optional(x.playerId), passerId: optional(x.passerId), defenderId: optional(x.defenderId)};
   }
-  const modern = v.game?.version === 2;
+  const modern = live || v.game?.version === 2;
   function event(x, complete) {
     const row = {
-      ...actors(object(x)), active: pair(x.active, ids), period: text(x.period, 40), clock: text(x.clock, 40),
-      clockEnd: text(x.clockEnd, 40), seconds: number(x.seconds), scoreBefore: pair(x.scoreBefore, count),
+      ...actors(object(x)), active: pair(x.active, ids), period: text(x.period, 40), clock: text(x.clock, live ? 500 : 40),
+      clockEnd: text(x.clockEnd, live ? 500 : 40), seconds: number(x.seconds), scoreBefore: pair(x.scoreBefore, count),
       callIndex: x.callIndex == null ? null : count(x.callIndex),
       targets: Object.fromEntries(list(Object.entries(object(x.targets)), 40, ([key, value]) => [id(key), optional(value)]))
     };
@@ -1200,14 +1203,19 @@ export function validateCoach(raw, sportKey, roster) {
     if (x.bases) row.bases = list(x.bases, 3, optional);
     if (x.batterId) row.batterId = id(x.batterId);
     if (!complete) return row;
-    return { ...row, ...forecast(x), play: id(x.play), success: boolean(x.success), result: id(x.result),
-      title: text(x.title, 150), description: text(x.description, 500), headline: text(x.headline, 150),
-      outcome: text(x.outcome, 500), score: pair(x.score, count),
-      beats: list(x.beats, 20, b => [chance(b[0]), text(b[1], 500)]),
+    if (live) {
+      if (x.aim != null && (!Array.isArray(x.aim) || x.aim.length!==2 || ![377,441,505].includes(x.aim[0]) || ![313,393,473].includes(x.aim[1]))) projectionError();
+      Object.assign(row,{choice:count(x.choice),film:samples(x.film),aim:x.aim?.slice()||null,plan:x.plan==null?null:text(x.plan,200),
+        kinds:list(x.kinds,500,([k,s])=>[id(k),s==null?null:side(s)])});
+    }
+    return { ...row, ...forecast(x), play: id(x.play), ...(live ? {} : {success: boolean(x.success), result: id(x.result)}),
+      title: text(x.title, 150), description: live ? "" : text(x.description, 500), headline: text(x.headline, 150),
+      outcome: text(x.outcome, live ? 4096 : 500), score: pair(x.score, count),
+      beats: live ? [] : list(x.beats, 20, b => [chance(b[0]), text(b[1], 500)]),
       deltas: list(x.deltas, 100, ([s,k,values]) => [side(s), id(k), Object.fromEntries(
         Object.entries(object(values)).map(([key,n]) => {
           if (!/^[a-z][a-zA-Z0-9]{0,40}$/.test(key) || key === "constructor") projectionError();
-          return [key, number(n)];
+          return [key, live && Number.isSafeInteger(n) && statKeys.has(key) ? n : number(n)];
         })
       )])
     };
@@ -1219,34 +1227,40 @@ export function validateCoach(raw, sportKey, roster) {
       }));
       if (Math.abs(branches.reduce((a,b) => a + b.chance, 0) - 1) > 1e-5) projectionError();
       return {...actors(o), ...forecast(o), id: id(o.id), play: id(o.play), label: text(o.label, 120),
-        ...(o.gain == null ? {} : {gain: number(o.gain)}), chance: chance(o.chance), description: text(o.description, 500), branches};
+        ...(o.gain == null ? {} : {gain: number(o.gain)}), chance: chance(o.chance), description: text(o.description, live ? 2048 : 500), ...(live ? {display:o.display==null?null:text(o.display,150)} : {}), branches};
     });
     if (options.length < 2 || resolved && !options.some(o => o.id === c.selection)) projectionError();
     return { ...forecast(c), ...(modern ? {closeReturn:boolean(c.closeReturn)} : {}), options, event: event(c.event, false), eventIndex: count(c.eventIndex), title: text(c.title, 150),
       metric: text(c.metric, 120), situation: text(c.situation, 500), contextLabel: text(c.contextLabel, 150),
-      contextValue: text(c.contextValue, 150), ...(resolved ? { selection: id(c.selection), outcome: text(c.outcome, 500),
+      contextValue: text(c.contextValue, 150), ...(resolved ? { selection: id(c.selection), outcome: text(c.outcome, live ? 4096 : 500),
         afterWin: chance(c.afterWin), afterDraw: chance(c.afterDraw) } : {}) };
   }
   const g = v.game, game = !g ? null : {
-    ...forecast(g), ...(modern ? { version:2, frequency:count(g.frequency), returnClose:boolean(g.returnClose),
-      awaitingControls:boolean(g.awaitingControls), automaticCount:count(g.automaticCount) } : {}),
-    statsVersion: modern ? 3 : g.statsVersion === 2 ? 2 : 1, finished: boolean(g.finished), score: pair(g.score, count), segmentStart: count(g.segmentStart),
-    events: list(g.events, modern ? 2400 : 1200, x => event(x, true)), calls: list(g.calls, modern ? 2400 : 3, c => call(c, true)),
+    ...(live ? {opening:samples(g.opening),resume:boolean(g.resume),reason:text(g.reason,500),
+      activePlan:g.activePlan==null?null:side(g.activePlan)} : {}),
+    ...forecast(g), ...(modern ? { version:live?3:2, frequency:count(g.frequency), returnClose:boolean(g.returnClose),
+      awaitingControls:live?false:boolean(g.awaitingControls), automaticCount:count(g.automaticCount) } : {}),
+    statsVersion: live ? 4 : modern ? 3 : g.statsVersion === 2 ? 2 : 1, finished: boolean(g.finished), score: pair(g.score, count), segmentStart: count(g.segmentStart),
+    events: list(g.events, live ? 16000 : modern ? 2400 : 1200, x => event(x, true)), calls: list(g.calls, live ? 16000 : modern ? 2400 : 3, c => call(c, true)),
     pending: g.pending ? call(g.pending, false) : null
   };
   if (modern) {
     const n = game.calls.length;
-    if (g.statsVersion !== 3 || ![0,25,50,75,100].includes(game.frequency) ||
+    if (g.statsVersion !== (live ? 4 : 3) || ![0,25,50,75,100].includes(game.frequency) ||
         game.finished && n < 8 || game.awaitingControls && (n !== 8 || game.finished) ||
         (n < 8 || game.awaitingControls) && (game.frequency !== 50 || !game.returnClose) ||
         game.pending && (game.pending.event.callIndex !== n ||
-          game.pending.closeReturn && (n < 8 || !game.returnClose || game.awaitingControls || game.frequency === 100)) ||
+          !live && game.pending.closeReturn && (n < 8 || !game.returnClose || game.awaitingControls || game.frequency === 100)) ||
         game.automaticCount !== game.events.filter(e => e.automatic).length ||
         game.events.some((e,i) => e.callIndex != null && (e.automatic || game.calls[e.callIndex]?.eventIndex !== i)) ||
-        game.calls.some((c,i) => c.event.callIndex !== i || c.closeReturn && i < 8 ||
+        game.calls.some((c,i) => c.event.callIndex !== i || !live && c.closeReturn && i < 8 ||
           c.selection !== game.events[c.eventIndex]?.play || c.outcome !== game.events[c.eventIndex]?.outcome ||
           i && game.calls[i-1].eventIndex >= c.eventIndex)) projectionError();
   }
+  if (live && (game.events.some((e,i) => e.choice>3 || e.play!=="play-"+e.choice ||
+      e.automatic!==!!e.plan || e.scoreBefore.some((s,j)=>s!==(i?game.events[i-1].score[j]:0)) ||
+      e.deltas.some(([side,id])=>!players[side].some(p=>p.id===id))) ||
+      game.score.some((n,i)=>n!==(game.events.at(-1)?.score[i]??0)))) projectionError();
   const review = v.review ? { defend: count(v.review.defend), reconsider: count(v.review.reconsider) } : null;
   if (!!review !== (v.stage === "complete") || !game !== (v.stage === "pregame") ||
       game && (game.finished !== (v.stage !== "call") || game.finished === !!game.pending ||

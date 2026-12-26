@@ -84,7 +84,7 @@ for (const sport of sports) test(sport + ' · revised plans affect only unstarte
   const read = () => League.projectCoach(c.state, c.f.league);
   const preview = c.preview('coach', { coach: read() });
   assert.equal(preview.plan.direction, 'same');
-  c.coach('pregame', 'start', { starterIds });
+  require('./fixtures/coach.cjs').historicalStart({league:c.world(),state:c.state},starterIds);
   const started = read();
   c.edit('more');
   assert.equal(c.view().activeDecision.usageAdjustment.effectiveAfterGame, 10);

@@ -12,7 +12,8 @@ const CLIENT = '123456789012-adapter_fixture.apps.googleusercontent.com';
 const SECRET = 'GOCSPX-adapter-test-only-secret';
 const MODULES = ['Week2.gs', 'News.gs', '../../site/assets/performance-options.js', 'Season.gs', '../../site/assets/meeting-data.js',
   'BoardOpening.gs', 'BoardDevelopment.gs', 'Board.gs', 'Poll.gs', '../../site/assets/rankings.js',
-  'GameDay.gs', 'CoachEngine.gs', 'Coach.gs', 'League.gs', 'WeekReset.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
+  'GameDay.gs', '../../site/assets/live-court.js', '../../site/assets/live-field.js', '../../site/assets/live-diamond.js',
+  '../../site/assets/live-film.js', 'Continuous.gs', 'CoachEngine.gs', 'Coach.gs', 'League.gs', 'WeekReset.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
 const SOURCES = MODULES.map(name => [name, fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8')]);
 
 function fixture({ google = true } = {}) {
@@ -848,10 +849,10 @@ test('Week 7 journal restores interrupted calls and a final before any read, kee
   submit({ stage: 'pregame', step: 'start', starterIds: record.league.coach.starterIds });
   for (let index = 0; index < 8; index++) {
     const optionId = record.league.coach.game.pending.options[0].id;
-    submit({ stage: 'call', step: 'choose', index, optionId }, index === 1 && 'Games');
+    submit({ stage: 'call', step: 'choose', index, eventIndex:index, optionId }, index === 1 && 'Games');
     assert.equal(record.league.coach.game.calls.length, index + 1);
   }
-  submit({ stage: 'call', step: 'simulate', index: 8, frequency: 0, returnClose: false });
+  submit({ stage: 'call', step: 'delegate', scope:'game', plan:1, watch:false, index:8, eventIndex:8, frequency: 0, returnClose: false });
   const finish = submit({ stage: 'finish', step: 'finish' }, '_InstructorState');
   const review = submit({ stage: 'review', step: 'review', defend: 0, reconsider: 2 });
   assert.equal(record.progression.completedWeeks.week7, true);
@@ -894,9 +895,9 @@ test('Thirty queued coaching saves write one verified row each and leave all oth
   save({stage:'pregame',step:'start',starterIds:input.state.gameDay.starterIds});
   const game=()=>input.state.coach.game;
   const choose=index=>({stage:'call',step:'choose',index,optionId:game().pending.options[0].id,
-    ...(index>=8?{frequency:100,returnClose:false}:{})});
+    eventIndex:index});
   for (let index=0;index<8;index++) save(choose(index));
-  save({stage:'call',step:'continue',index:8,frequency:100,returnClose:false});
+  assert.equal(game().version,3); // Direct coaching remains the default after eight.
   for(let i=8;i<22;i++) save(choose(i));
   state.league=input.state;
   const codes = Array.from({length:30},(_,i)=>hash('mock-class-'+i));

@@ -429,6 +429,8 @@ var BoardDevelopment = (function () {
   // These questions belong to real Week 7 option sets. Avoid converting a
   // conversion rate, a safe advance, or an ace into a chance to win the game.
   function issue(c, call) {
+    if (c.continuous) return ['playbook','What did the alternatives change about '+call.metric.toLowerCase()+' in that situation?',
+      'Compare the projected outcomes with the next five similar decisions.'];
     var ids = call.options.map(function (o) { return o.id; });
     function has(id) { return ids.indexOf(id) >= 0; }
     var score = call.event.scoreBefore;
@@ -539,6 +541,7 @@ var BoardDevelopment = (function () {
       'Compare hits and extra bases per at-bat in our next two games.'];
   }
   function situation(c, call) {
+    if (c.continuous) return call.event.period+' · '+call.event.clock+' · '+call.event.scoreBefore.join('–');
     var e = call.event, p = e.period.toLowerCase(), score = e.scoreBefore.join('–');
     if (c.family === 'volleyball') return e.period + ' · points ' + score + ' · sets ' + e.clock;
     if (e.bases) {
@@ -635,9 +638,9 @@ var BoardDevelopment = (function () {
       ['Call','Player',call.metric].concat(kinds.slice(1)), call.options.map(function (o) {
         var player = c.rosters[o.side].find(function (p) { return p.id === o.playerId; });
         o.branches.forEach(function (b) {
-          branchRows.push([o.label, b.label, pct(b.chance, 2)].concat(odds(b.win,b.draw)));
+          branchRows.push([o.label, b.label, o.display ? 'Fixed' : pct(b.chance, 2)].concat(odds(b.win,b.draw)));
         });
-        return [o.label, player ? '#' + player.number + ' ' + player.name : 'Unavailable',pct(o.chance, 2)].concat(odds(o.win,o.draw));
+        return [o.label, player ? '#' + player.number + ' ' + player.name : c.continuous ? 'Team' : 'Unavailable',o.display || pct(o.chance, 2)].concat(odds(o.win,o.draw));
       }));
     c.sources[risks] = table('Before play · win estimates conditional on each possible outcome',
       ['Call','If this happened','Event chance'].concat(kinds.slice(1)), branchRows);
@@ -660,20 +663,20 @@ var BoardDevelopment = (function () {
     var outcome = playOutcome(c,call) + ' After play ' + model(c,call.afterWin,call.afterDraw) + '. Final · ' + result(c.final) + '.';
     var names = options.map(function (o) { return o.label; });
     var fan = fanQuestion(c,call,selected,problem[1]);
-    var compare = ['Play success','Play succeeds','Convert or kick'].indexOf(call.metric) < 0;
+    var compare = !selected.display && ['Play success','Play succeeds','Convert or kick'].indexOf(call.metric) < 0;
     var metric = {'Chance of a stop':'Stop','Chance to make':'Make','Chance of a goal':'Goal','Chance of an ace':'Ace',
       'Kill chance':'Kill','Chance to convert':'Convert','Chance of a hit':'Hit','Chance of an out':'Out',
       'Runner stays safe':'Safe','Reach second':'To second','Clean stop':'Stop','Score':'Score',
       'Score a goal':'Goal','Prevent a goal':'Stop','Win the point':'Point','Deny conversion':'Stop',
       'Convert':'Convert','Stop or short gain':'Stop or short gain','Reach base':'Reach','Record an out':'Out',
-      'Reach without a tag':'Reach safely'}[call.metric] || 'Success';
+      'Reach without a tag':'Reach safely'}[call.metric] || (c.continuous ? call.metric : 'Success');
     function offer(id, title, detail, exhibit, extra, question, concern) {
       var panel = { title: label, subtitle: subtitle, caption: (extra ? extra + ' ' : '') + outcome,
         prep: [Object.assign({}, cue, { question: question + ' What evidence would change your plan?' })] };
       if (exhibit.series) panel.chart = exhibit;
       else panel.tables = [exhibit];
       if (defend && player && selected.side === 0) panel.portraits = [portrait(player, selected.label)];
-      if (!defend) panel.diagram = diagram(c,call,selected);
+      if (!defend && !c.continuous) panel.diagram = diagram(c,call,selected);
       choices.push(option(id, problem[0] + '-' + id, title, detail, panel, concern || fan));
     }
     var predicted = options.map(function (o) { return pct(o.win,2); }).join(' / ');
@@ -724,6 +727,7 @@ var BoardDevelopment = (function () {
         if (other.id === selected.id) return;
         var pair = [selected,other];
         var immediate = pair.map(function (o) {
+          if (c.continuous) return o.display || call.metric;
           if (!c.modern) return immediateLabel(o);
           if (compare) return call.metric;
           if (o.play === 'punt') return 'Punt ' + o.gain + ' yd';
@@ -731,7 +735,7 @@ var BoardDevelopment = (function () {
           return 'Gain ≥ ' + o.gain + ' yd';
         });
         var cells = pair.map(function (o, i) {
-          return [o.label,immediate[i],pct(o.chance,2),pct(o.win,2)].concat(c.soccer ? [pct(o.draw,2)] : []);
+          return [o.label,immediate[i],o.display ? 'Fixed' : pct(o.chance,2),pct(o.win,2)].concat(c.soccer ? [pct(o.draw,2)] : []);
         });
         var headers = ['Play','Immediate event','Chance','Win'].concat(c.soccer ? ['Draw'] : []);
         offer('compare-' + other.id,'Weigh ' + other.label,selected.label + ' vs. ' + other.label + ' · win estimates ' +
@@ -775,7 +779,7 @@ var BoardDevelopment = (function () {
     var standing = teamRow(polls().standings(view.teams,games,league.sportKey), 'student');
     var soccer = /soccer$/.test(league.sportKey), family = league.sportKey.replace(/^(mens|womens)-/, '');
     var c = { state: state, games: games, own: own, final: final, family: family, soccer: soccer,
-      modern: state.coach.game.version === 2,
+      modern: state.coach.game.version >= 2, continuous: state.coach.game.version === 3,
       sport: league.sportKey, spec: SPORTS[family], unit: math().limits(league.sportKey).unit.replace(/^./,function (s) { return s.toUpperCase(); }),
       name: name, teams: view.teams, clubs: [league.roster[0].team,club(opponent(final))],
       rosters: [league.roster,club(opponent(final)).roster], sources: {},

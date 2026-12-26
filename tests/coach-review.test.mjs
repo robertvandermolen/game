@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { ControllerElement } from "./fixtures/controller.mjs";
-import { coachFixture, sports } from "./fixtures/coach.cjs";
+import { coachFixture, historicalStart, sports } from "./fixtures/coach.cjs";
 import { renderCoach, bindCoach } from "../site/assets/coach.js";
 import { nextStep } from "../site/assets/next-step.js";
 import { samplePlay } from "../site/assets/coach-routes.js";
@@ -86,7 +86,7 @@ for (const sport of sports) test(sport+" • review, chart and Board replay use 
   const f = coachFixture(sport,{generatorVersion:4});
   const initial = read(f);
   assert.ok(renderCoach(initial).includes("eight calls"));
-  save(f,"pregame","start",{starterIds:initial.starterIds});
+  historicalStart(f,initial.starterIds);
   assert.match(next(read(f)),/call 1 of 8/);
   const controls = {frequency:100,returnClose:true};
   for (let i=0; i<13; i++) {

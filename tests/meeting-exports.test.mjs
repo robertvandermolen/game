@@ -107,7 +107,7 @@ test("new meetings retain two Letter pages, four editable slides, accurate workb
     const f = submitted ? legacy("womens-basketball","confirmed") : ready("baseball",8);
     if (submitted) {
       const coach = change => { f.state = League.apply(f.state,f.org,{type:"coach",change}); };
-      coach({stage:"pregame",step:"start",starterIds:f.state.gameDay.starterIds});
+      require("./fixtures/coach.cjs").historicalStart(f);
       for (let index=0;index< 8;index++) coach({stage:"call",step:"choose",index,
         optionId:f.state.coach.game.pending.options[0].id});
       coach({ stage: 'call', step: 'simulate', index: 8, frequency: 0, returnClose: false });

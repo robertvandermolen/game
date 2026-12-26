@@ -1,4 +1,4 @@
-import { statTerm } from './stat-help.js?v=20261225-sideline';
+import { statTerm } from './stat-help.js?v=20261226-film';
 import { escapeText as esc } from './athletic-type.js?v=20261221-week2';
 
 const color = value => /^#[a-f\d]{6}$/i.test(value || '') ? value : '#173c62';

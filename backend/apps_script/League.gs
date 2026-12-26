@@ -884,7 +884,7 @@ var LeagueCore = (function () {
     if (event.type === 'shortlist') row.push(event.selected);
     return row;
   }
-  function validate(state, organization) {
+  function validate(state, organization, coaching) {
     if (!object(state) || state.schemaVersion !== 1 || ([1,2,3,4].indexOf(state.generatorVersion) === -1) ||
         (state.seasonProfileVersion !== undefined && (state.seasonProfileVersion !== 1 || state.generatorVersion !== 4)) ||
         typeof state.seed !== 'string' || state.seed.length < 16 || state.seed.length > 200 ||
@@ -930,7 +930,7 @@ var LeagueCore = (function () {
     } else if (state.gameDay !== undefined) fail('VALIDATION', 'The saved Game Day needs a Coaches Poll.');
     if (state.coach !== undefined || (state.poll && state.poll.checkpoint === 'coach')) {
       if (!state.gameDay || !state.poll) fail('VALIDATION', 'The coached game requires the ranking archive.');
-      coachRules().validate(world, state);
+      coachRules().validate(world, state, coaching);
     }
     // Reads (including instructor inspection) only normalize a copy. The next
     // ordinary save persists any filled assignments through the existing journal.

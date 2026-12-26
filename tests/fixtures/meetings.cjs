@@ -1,6 +1,6 @@
 // Nonplayable fixtures. No browser, account or transport.
 const {fixture, at, sports} = require('./board.cjs');
-const {coachFixture} = require('./coach.cjs');
+const {coachFixture, historicalStart} = require('./coach.cjs');
 const League = require('../../backend/apps_script/League.gs');
 const Board = require('../../backend/apps_script/Board.gs');
 const Data = require('../../site/assets/meeting-data.js');
@@ -9,7 +9,7 @@ function ready(sport, week, options = {}) {
   const f = (week === 4 ? fixture : coachFixture)(sport, {generatorVersion: 3, ...options});
   if (week === 8) {
     const coach = change => { f.state = League.apply(f.state, f.org, {type:'coach', change}); };
-    coach({stage:'pregame',step:'start',starterIds:f.state.gameDay.starterIds});
+    historicalStart(f);
     for (let index = 0; index < 8; index++) {
       const options = League.projectCoach(f.state, f.league).game.pending.options;
       coach({stage:'call', step:'choose', index, optionId:options[index % options.length].id});
