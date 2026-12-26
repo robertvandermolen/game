@@ -90,7 +90,7 @@ function gameDay(league) {
 function coaching({ coach }) {
   if (!coach) return null;
   const played = coach.game?.calls.length || 0;
-  const minimum = coach.game?.version === 2 ? 8 : 3;
+  const minimum = coach.game?.version >= 2 ? 8 : 3;
   const copy = {
     pregame: "Scout your opponent and start the game with your lineup.",
     call: played < minimum ? `Resume the game and make coaching call ${played + 1} of ${minimum}.` :

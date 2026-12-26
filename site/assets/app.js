@@ -1,11 +1,11 @@
-import { createApi, createSession, DEFAULT_BRANDING } from "./api.js?v=20261226-film2";
+import { createApi, createSession, DEFAULT_BRANDING } from "./api.js?v=20261226-film3";
 import { SPORTS, LOGOS, sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 import { renderLogo, renderSportIcon } from "./branding.js?v=20261221-week2";
 import { renderJersey } from "./jerseys.js?v=20261221-week2";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { stageForRecord, normalizeTeamName, validTeamName } from "./progression.js?v=20261221-week2";
 import { workingButton } from "./working.js?v=20261223-progress";
-import { createManagement } from "./management.js?v=20261226-film2";
+import { createManagement } from "./management.js?v=20261226-film3";
 import { LIVE_GAME_URL, isCanonicalGameLocation, bootstrapGame } from "./deployment.js?v=20261221-week2";
 
 const root = document.getElementById("app");

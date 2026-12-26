@@ -164,3 +164,16 @@ for (const sport of sports) test(sport + " resumes the next saved step through a
   league = Reset.resetFrom(league, organization, "week4").league;
   check(4, "board-report", "brief-start");
 });
+
+test("Team Home follows the saved coaching engine and only counts personal decisions", () => {
+  const record = { features: { coach: true }, league: { coach: { stage: "call" } },
+    progression: { currentWeek: "week7", completedWeeks: {}, unlockedWeeks: { week7: true }, availableWeeks: { week7: true } } };
+  for (const [version, minimum] of [[undefined, 3], [1, 3], [2, 8], [3, 8]]) {
+    const game = record.league.coach.game = { version, calls: [], automaticCount: 4 };
+    assert.match(nextStep(record).task.description, new RegExp("call 1 of " + minimum));
+    game.calls.length = minimum - 1;
+    assert.match(nextStep(record).task.description, new RegExp("call " + minimum + " of " + minimum));
+    game.calls.length = minimum;
+    assert.doesNotMatch(nextStep(record).task.description, /call [0-9]+ of/);
+  }
+});

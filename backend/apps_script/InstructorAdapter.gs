@@ -5,6 +5,9 @@ function instructorInfrastructure_(dependencies, initialProperties) {
   var properties = PropertiesService.getScriptProperties();
   var memoMeta, memoBook, dashboardRows;
   var memoSheets = Object.create(null);
+  // Dimensions are valid only during one acquisition of the shared lock.
+  // The verification read always fetches the cells from Sheets again.
+  var extents = Object.create(null);
   var chunkSize = 35000;
   function assertLocked() {
     if (!dependencies.lock.hasLock()) throw new Error('Instructor storage requires the script lock.');
@@ -31,7 +34,8 @@ function instructorInfrastructure_(dependencies, initialProperties) {
   function readJson(name) {
     var target = jsonSheet(name, false);
     if (!target) return null;
-    var count = target.getLastRow();
+    var count = extents[name] ? extents[name].used : target.getLastRow();
+    extents[name] = {used:count, capacity:extents[name] ? extents[name].capacity : count};
     if (count < 2) return null;
     var values = target.getRange(1, 1, count, 2).getValues();
     if (values[0][0] !== 'private-json-v1') throw new Error('Private storage header is invalid.');
@@ -63,10 +67,12 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     if (chunks.length > 5000) SportsStorage.fail('CAPACITY', 'The private storage limit has been reached.', false);
     var cells = [['private-json-v1', JSON.stringify({ chunks: chunks.length, hash: hashToken_(text) })]];
     chunks.forEach(function (chunk, index) { cells.push([String(index), chunk]); });
-    var count = Math.max(cells.length, target.getLastRow());
+    var used = cells.length, prior = extents[name];
+    var count = Math.max(used, prior ? prior.used : target.getLastRow());
     while (cells.length < count) cells.push(['', '']);
-    var maxRows = target.getMaxRows();
+    var maxRows = prior && prior.capacity >= count ? prior.capacity : target.getMaxRows();
     if (maxRows < count) target.insertRowsAfter(maxRows, count - maxRows);
+    extents[name] = {used:used,capacity:Math.max(count,maxRows)};
     // One setValues call includes manifest, payload, and clearing old chunks.
     target.getRange(1, 1, count, 2).setNumberFormat('@').setValues(cells);
   }
@@ -76,10 +82,15 @@ function instructorInfrastructure_(dependencies, initialProperties) {
   }
   function gamesImage(rows, rowIndex) {
     var target = jsonSheet(STORAGE_SHEET_NAME_, false);
-    var width = Math.max(4, target.getLastColumn());
+    var snapshot = rowIndex && repository.coachImage && repository.coachImage(rowIndex);
+    var width = snapshot ? snapshot.length : Math.max(4, target.getLastColumn());
     var oldCount = rowIndex ? 1 : Math.max(0, target.getLastRow() - 1);
-    var old = oldCount ? target.getRange(rowIndex || 2, 1, oldCount, width).getValues() : [];
-    var formulas = oldCount ? target.getRange(rowIndex || 2, 1, oldCount, width).getFormulas() : [];
+    var old = snapshot ? [snapshot] : oldCount ? target.getRange(rowIndex || 2, 1, oldCount, width).getValues() : [];
+    // Formula lookup is necessary even for an empty-looking private
+    // cell. It can be skipped only when the entire tail is owned.
+    var saved = snapshot && gameManifest_(snapshot[3]);
+    var owned = saved && saved.start === 4 && saved.count + 4 === width;
+    var formulas = owned ? [[]] : oldCount ? target.getRange(rowIndex || 2, 1, oldCount, width).getFormulas() : [];
     if (rowIndex && (rows.length !== 1 || rows[0].gameId !== old[0][0] || rows[0].codeHash !== old[0][1]))
       throw new Error('Coaching transaction account changed.');
     var extras = Object.create(null);
@@ -98,7 +109,7 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     [headers].concat(values).forEach(function (cells) { while (cells.length < width) cells.push(''); });
     return { width: width, headers: headers, previousCount: oldCount, values: values, rowIndex: rowIndex };
   }
-  function applyPlan(plan) {
+  function applyPlan(plan, freshWidth) {
     if (!plan || plan.complete === true) return;
     // Older image journals retain their original redo/verification contract.
     // Metadata-only plans never read, rewrite, or normalize any Games cells.
@@ -112,15 +123,21 @@ function instructorInfrastructure_(dependencies, initialProperties) {
       while (values.length < count) values.push(Array(plan.image.width).fill(''));
       if (single) {
         var at = plan.image.rowIndex;
-        if (count !== 1 || !Number.isSafeInteger(at) || at < 2 || at > target.getLastRow())
+        if (count !== 1 || !Number.isSafeInteger(at) || at < 2 || (!freshWidth && at > target.getLastRow()))
           throw new Error('Invalid coaching journal.');
         var account = target.getRange(at, 1, 1, 3).getValues()[0];
         if (account.some(function(v,i){return v !== values[0][i];})) throw new Error('Coaching journal account changed.');
       }
-      var maxRows = target.getMaxRows();
-      if (maxRows < count + 1) target.insertRowsAfter(maxRows, count + 1 - maxRows);
-      var maxColumns = target.getMaxColumns();
-      if (maxColumns < plan.image.width) target.insertColumnsAfter(maxColumns, plan.image.width - maxColumns);
+      // A verified single account row already exists. Use the range
+      // width observed under this lock unless expanding or recovering.
+      if (!single) {
+        var maxRows = target.getMaxRows();
+        if (maxRows < count + 1) target.insertRowsAfter(maxRows, count + 1 - maxRows);
+      }
+      if (!freshWidth || freshWidth < plan.image.width) {
+        var maxColumns = target.getMaxColumns();
+        if (maxColumns < plan.image.width) target.insertColumnsAfter(maxColumns, plan.image.width - maxColumns);
+      }
       // Invalidate before writing: a partial Sheets failure must not leave a
       // repository snapshot available to a later read in this execution.
       if (repository.invalidate) repository.invalidate();
@@ -158,6 +175,7 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     memoMeta = undefined;
     dashboardRows = undefined;
     memoSheets = Object.create(null);
+    extents = Object.create(null);
     // Inspect the durable journal after every lock acquisition, including work
     // left by an older deployment that waited for this same lock.
     var plan = readJson('_InstructorJournal');
@@ -177,7 +195,8 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     writeJson('_InstructorJournal', persisted);
     SpreadsheetApp.flush();
     if (timing) { timing.journal = Date.now() - tick; tick = Date.now(); }
-    applyPlan(persisted);
+    var prior = plan.coachRow && repository.coachImage && repository.coachImage(plan.coachRow);
+    applyPlan(persisted, prior && prior.length);
     if (timing) timing.writeVerify = Date.now() - tick;
   }
   function backup(reason, options) {

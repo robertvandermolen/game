@@ -88,8 +88,8 @@ function hashToken_(value) {
 }
 
 function sheetRepository_(spreadsheetId, lock) {
-  var spreadsheet, gameSheet, memoReady, memoLastRow, memoRows;
-  function invalidate() { memoReady = undefined; memoLastRow = undefined; memoRows = undefined; }
+  var spreadsheet, gameSheet, memoReady, memoLastRow, memoRows, coachImage;
+  function invalidate() { memoReady = undefined; memoLastRow = undefined; memoRows = undefined; coachImage = undefined; }
   function book() {
     // No Sheets call, including a header/readiness check, may precede the
     // script lock: even an early metadata read can prime a stale read cache.
@@ -131,8 +131,13 @@ function sheetRepository_(spreadsheetId, lock) {
         var state = null;
         if (cells[1] === coachHash) {
           var manifest = gameManifest_(cells[3]);
-          if (manifest) cells = cells.concat(target.getRange(index + 2, 5, 1, manifest.start + manifest.count - 4).getValues()[0]);
+          // One range supplies both decoding and the locked journal's
+          // private tail. A full repository read never uses this snapshot.
+          var width = Math.max(4, target.getLastColumn());
+          if (manifest && width < manifest.start + manifest.count) throw new Error('Incomplete coaching archive.');
+          if (width > 4) cells = cells.concat(target.getRange(index + 2, 5, 1, width - 4).getValues()[0]);
           state = readGameState_(cells);
+          coachImage = { row: index + 2, values: cells };
         }
         return { rowIndex:index + 2, gameId:cells[0], codeHash:cells[1], enabled:cells[2], state:state };
       });
@@ -161,6 +166,10 @@ function sheetRepository_(spreadsheetId, lock) {
       var row = lastRow(target) + 1;
       invalidate();
       target.getRange(row, 1, values.length, STORAGE_HEADERS_.length).setValues(values);
+    },
+    coachImage: function (row) {
+      if (lock && !lock.hasLock()) throw new Error('Coaching image requires the script lock.');
+      return coachImage && coachImage.row === row ? coachImage.values.slice() : null;
     },
     getBook: book,
     invalidate: invalidate,

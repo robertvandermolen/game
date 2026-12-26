@@ -449,7 +449,7 @@ export function bindCoach(root, c, view, rerender, options = {}) {
   const host = el.querySelector(".c7-film");
   if (host) {
     let cancelled = false, dispose;
-    import("./live-game.js?v=20261226-film2").then(({mountGame}) => {
+    import("./live-game.js?v=20261226-film3").then(({mountGame}) => {
       if (!cancelled) dispose = mountGame(host,c,view,rerender,options);
     }).catch(error => {
       if (!cancelled) {

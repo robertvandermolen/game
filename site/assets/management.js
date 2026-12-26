@@ -1,7 +1,7 @@
 import { renderMeeting, bindMeeting } from "./meeting.js?v=20261226-film2";
-import { bindCoach, renderCoach } from "./coach.js?v=20261226-film2";
+import { bindCoach, renderCoach } from "./coach.js?v=20261226-film3";
 import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261225-depth";
-import { nextStep } from "./next-step.js?v=20261225-sideline";
+import { nextStep } from "./next-step.js?v=20261226-film3";
 import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261226-film2";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";

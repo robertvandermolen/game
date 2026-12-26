@@ -35,7 +35,7 @@ export function mountGame(host,coach,view,rerender,{save,blocked,readOnly}){
    };
    root.prepend(link);
  }
- let locked=blocked||!!readOnly,disposed=false,anim=0,film,finishSegment=null;
+ let locked=blocked||!!readOnly,disposed=false,anim=0,film,finishSegment=null,waitNotice;
  let mode,scene,scoreline,beginning,hist=[],runPlan=null,recap=null,picked=-1,silent=false,echo=false;
  let hover=-1,elapsed=0,last=0,now=0,painted=-1000,previousScene,previousHover;
  const ctx=$('stage').getContext('2d',{alpha:false});
@@ -78,6 +78,9 @@ export function mountGame(host,coach,view,rerender,{save,blocked,readOnly}){
      const caption=card.querySelector('.desc');
      caption.innerHTML=workingNotice('Saving your call…');
    } else setFeedback('Playing the assistant’s calls…');
+   waitNotice=setTimeout(()=>{
+     if(!disposed)setFeedback('Still waiting for the server. Keep this game open.');
+   },12000);
    save({stage:'call',index:game.calls.length,eventIndex:game.events.length,...action});
  }
  function call(i){
@@ -625,5 +628,5 @@ function show(){
    group?{start:group.start,name:group.name,watch,group}:null;
  rebuild(from,limit,plan);
  anim=requestAnimationFrame(frame);
- return ()=>{disposed=true;cancelAnimationFrame(anim);window.removeEventListener('keydown',key);disposeHelp?.()};
+ return ()=>{disposed=true;clearTimeout(waitNotice);cancelAnimationFrame(anim);window.removeEventListener('keydown',key);disposeHelp?.()};
 }

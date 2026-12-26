@@ -899,7 +899,10 @@ export function createSession(api) {
       for (let attempt = 0; ; attempt++) {
         try { data = await api.send(pending); break; }
         catch (error) {
-          if (pending.action !== "student.league.coach" || error.code !== "BUSY" || attempt >= 2) throw error;
+          // With one script lock, synchronized class bursts can outlast two
+          // lock waits. Only a definite BUSY permits automatic resubmission.
+          const limit = pending.change?.stage === "call" && record.league?.coach?.game?.version === 3 ? 6 : 2;
+          if (pending.action !== "student.league.coach" || error.code !== "BUSY" || attempt >= limit) throw error;
           await new Promise(resolve => setTimeout(resolve, (attempt+1)*400 + Math.random()*500));
         }
       }
