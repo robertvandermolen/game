@@ -2,8 +2,8 @@
 // This controller keeps only display state and edits the student hasn't sent.
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
-import { statTerm, practiceTerm, officialPracticeTerm } from "./stat-help.js?v=20261226-facility";
-import { simulationCard } from "./simulation.js?v=20261226-facility";
+import { statTerm, practiceTerm, officialPracticeTerm } from "./stat-help.js?v=20261227-poison";
+import { simulationCard } from "./simulation.js?v=20261227-poison";
 import { sportFamily } from "./catalog.js?v=20261221-week2";
 
 const phases = ["Practice plan","Official games","Results"];
@@ -161,8 +161,8 @@ function planNote(p,minutes) {
   return p.plan ? "Confirmed schedule · Changes apply to future games only." :
     "Adjust in 5-minute steps. Drill time comes from general practice first.";
 }
-function schedule(p,f,view,{blocked,readOnly}) {
-  const live=hasLive(f), fixed=readOnly || live;
+function schedule(p,f,view,{blocked,readOnly,playing}) {
+  const live=hasLive(f)||playing, fixed=readOnly || live;
   const minutes=fixed ? initial(p) : view.minutes || initial(p);
   return `<p class="pf-intro">Divide <b>60 minutes</b> of daily practice among your staff’s three proposals and general team practice.</p>
     ${proposals(p)}
@@ -346,7 +346,7 @@ export function renderFacility(league,view={},options={}) {
     view.page=resolve(p,f);
   }
   const content={
-    evidence:()=>evidence(p,view),plan:()=>schedule(p,f,view,options),
+    evidence:()=>evidence(p,view),plan:()=>schedule(p,f,view,{...options,playing:!!league.gamePlan?.next?.game}),
     games:()=>games(league,view,options),final:()=>finalScreen(league,view,options),summary:()=>performance(league,view)
   };
   const status=renderWeekStatus(9,{
@@ -400,7 +400,7 @@ export function bindFacility(root,league,view,{redraw,save,play,replay,blocked,r
     area.focus?.({preventScroll:true});
     area.scrollIntoView?.({block:target?"nearest":"start"});
   }
-  if (view.page==="plan" && !readOnly) bindMinutes(root,p,view,locked);
+  if (view.page==="plan" && !readOnly && !league.gamePlan?.next?.game) bindMinutes(root,p,view,locked);
   root.querySelectorAll("[data-pf-field]").forEach(node=>node.addEventListener("change",()=>{
     if (node.disabled || locked()) return;
     fieldChanged(view,node);redraw();
@@ -413,7 +413,7 @@ export function bindFacility(root,league,view,{redraw,save,play,replay,blocked,r
       if (node.disabled || locked()) return;
       if (key==="play") return play();
       if (key==="replay") return replay(f.results[view.gameIndex].gameId);
-      if (key==="confirm" && !hasLive(f)) {
+      if (key==="confirm" && !hasLive(f) && !league.gamePlan?.next?.game) {
         const minutes=view.minutes || initial(p);
         if (sum(minutes)===60 && (!p.plan || changed(p,minutes))) send({type:"plan",minutes:minutes.slice()});
         return;

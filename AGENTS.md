@@ -104,7 +104,7 @@ and prevent duplicate submissions. Clear the indicator on success or failure
 and keep recovery controls usable. Never indicate completion before the
 server confirms a save. Immediate local navigation needs no artificial delay.
 
-## Weekly course progression (Weeks 1–8)
+## Weekly course progression (Weeks 1–10)
 
 Team creation and customization, sport selection, login, team home and the basic
 roster are always available. Week 1 governs recruiting, reports, interviews,
@@ -117,7 +117,7 @@ Week 4 controls Board Meeting 1 and defaults locked. Week 5 controls the ASPN
 Coaches Poll and defaults locked. Week 6 controls the managed rounds and
 ranking system. Week 7 controls the coached game and Coaching Review. Week 8 controls
 Board Meeting 2. Week 9 controls the Practice Facility and the next two official games.
-All four default locked. Weeks 10–16 remain locked until their mechanics are implemented.
+Week 10 controls Game Plan and the next two fixtures. Weeks 6–10 default locked. Weeks 11–16 remain locked until their mechanics are implemented.
 Class defaults and league overrides must preserve legacy permissions.
 Locking never removes progress or invalidates saved choices. Enforce access
 in backend projections and mutations as well as navigation.
@@ -202,7 +202,8 @@ named locked formula, advance forecasts and results are saved.
 Week 7 completes on a saved Coaching Review after
 the coached final is posted. Week 8 completes when Board Meeting 2 has a saved
 confirmation. Week 9 completes with a confirmed 60-minute practice
-schedule and two posted official fixtures. Later weeks require every earlier
+schedule and two posted official fixtures. Week 10 completes when both subsequent
+fixtures have posted finals and saved tactical evidence. Later weeks require every earlier
 completion, even if the instructor opens several weeks ahead. Unimplemented
 weeks and unregistered future features fail closed. Enforce this in projections
 and saves, and hide unavailable student tools and navigation. Preserve class
@@ -308,6 +309,8 @@ the Week 6 checkpoint.
 Week 8 clears only Board Meeting 2 and any later dependent work.
 Week 9 clears the practice data, later games, recordings and dependent work.
 Preserve the original Week 7 archive and Week 8 board evidence.
+Week 10 clears only Game Plan fixtures, recordings and dependent results. Restore
+the Week 9 checkpoint, practice schedule, films and original report.
 A subsequent eligible student visit uses the retained seed and lineup, so an
 unchanged setup reproduces the same opening results. Only an explicit reset
 can clear those results. Reading, relocking or changing a lineup preserves them.
@@ -502,3 +505,14 @@ For each student fixture from Week 9 onward, use the shared choice of
 Play Game or Simulate Game. No personal calls or additional review are
 required. Retain Week 7's eight-call rule. Store film by fixture and
 load it on demand. Never change modes midgame or post another final.
+
+## Week 10 — Pick Your Poison
+
+Require all earlier completion facts and the separate Week 10 unlock. The
+Game Plan slider controls independent assistant choices at eligible moments.
+A personal call takes priority. Opponents use only scouting information and
+completed actions. Keep classification and scenario selection private.
+Use one required break per game in either mode. Retain the original and
+resumed mixes, manual calls, opposing responses and actual outcomes for the
+automatic report and Week 12. Never require a strategy change, review or
+extra submission. See docs/week10-architecture.md.

@@ -20,7 +20,7 @@ const League = globalThis.LeagueCore = meetings.League;
 globalThis.Week2Core = require("../backend/apps_script/Week2.gs");
 const privateModel = existsSync(new URL("../.local/deployment/PracticeModel.gs",import.meta.url));
 const enabled = Object.fromEntries(Storage.weekRules().filter(r=>r.implemented).map(r=>[r.key,true]));
-const flags = locks => Storage.normalizeFeatures({weeks:{...enabled,...locks}}).features;
+const flags = locks => Storage.normalizeFeatures({weeks:{...enabled,week10:false,...locks}}).features;
 const at = "2026-12-24T00:00:00.000Z";
 const plan = minutes => ({type:"plan",minutes});
 const allocation = [20,10,5,25];
@@ -167,7 +167,7 @@ for (const sport of games.sports) test(sport+" · Week 9 full projections throug
   const t=performance.now(), done=read(), ms=Math.round(performance.now()-t);
   assert.equal(done.league.poll.completedGames,12);
   assert.equal(done.progression.completedWeeks.week9,true);
-  assert.equal(done.progression.currentWeek,null);
+  assert.equal(done.progression.currentWeek,"week10");
   assert.equal(nextStep(done).task,null);
   assert.deepEqual(done.league.fixtures.results.map(r=>r.minutes),[allocation,general]);
   assert.deepEqual(done.league.fixtures.results.map(r=>r.mode),["play","simulate"]);

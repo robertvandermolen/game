@@ -31,14 +31,38 @@ var FixtureCore = (function () {
   function create() {
     return {version:1, active:null, rounds:[], finals:[], recordings:{}, summary:null};
   }
-  // Assignment windows are cumulative. A future feature, after its own
-  // access checks, can extend the allowance without changing how games
-  // are played or which games the Week 9 report covers.
+  // Access is checked by SportsStorage. Only a server-selected assignment
+  // can open the next window. Legacy fixture mutations still end at two.
   const WINDOW = 2;
   const allowance = () => WINDOW;
+  const END10 = WINDOW + 2;
+  const STRATEGY_VERSION = 1;
   function complete(state) {
     const f = state.fixtures;
     return !!(f && f.finals && f.finals.length >= WINDOW && f.summary);
+  }
+  function complete10(state) {
+    const f = state.fixtures;
+    return complete(state) && f.finals.length >= END10 &&
+      f.finals.slice(WINDOW,END10).every((final,i)=>final.strategy?.number===i+1 &&
+        Array.isArray(final.strategy.before) && Array.isArray(final.strategy.after));
+  }
+  function has10(state) {
+    return complete(state) && !!(state.fixtures.active?.strategy || state.fixtures.finals[WINDOW]?.strategy);
+  }
+  // Drop every round after the second final, including a possible bye
+  // recorded when Game Plan opened. Keep earlier film references intact.
+  function through9(state) {
+    if (!has10(state)) return state;
+    const f = state.fixtures, finals = f.finals.slice(0,WINDOW);
+    const end = f.rounds.findIndex(r=>r.segment.coachedGameId===last(finals).gameId);
+    if (end < 0) fail();
+    const recordings = {};
+    for (const {gameId,mode} of finals) if (mode === 'play') recordings[gameId] = f.recordings[gameId];
+    return {...state,fixtures:{...f,active:null,rounds:f.rounds.slice(0,end+1),finals,recordings}};
+  }
+  function clear10(state) {
+    if (has10(state)) state.fixtures = through9(state).fixtures;
   }
   function poll(state, through) {
     const base = state.poll, rounds = state.fixtures?.rounds || [];
@@ -50,7 +74,8 @@ var FixtureCore = (function () {
       editions:base.editions.concat(included.map(r=>r.edition))};
   }
   function history(state) { return (state.fixtures?.rounds || []).map(r=>r.history); }
-  const stage = active => !active?.game ? 'pregame' : active.game.finished ? 'finish' : 'call';
+  const stage = active => !active?.game ? 'pregame' : active.game.atBreak ? 'break' :
+    active.game.finished ? 'finish' : 'call';
   const defaultLineup = state => state.fixtures?.active?.starterIds ||
     last(state.fixtures?.rounds || [])?.history.starterIds || state.coach.starterIds;
   const nextGame = p => season().nextStudentFixture(last(p.segments).throughRound,p.segments);
@@ -96,6 +121,63 @@ var FixtureCore = (function () {
       });
     });
   }
+  const validPercent = n => Number.isInteger(n) && n >= 0 && n <= 100 && n % 5 === 0;
+  function planFor(input, number, percent) {
+    const {matrix,estimate} = live().strategy(input,number);
+    return {number,original:percent,current:percent,breakIndex:null,matrix,estimate};
+  }
+  function planFields(s) {
+    const {number,original,current,breakIndex,matrix,estimate} = s;
+    return {number,original,current,breakIndex,matrix,estimate};
+  }
+  // A final carries its own report, including the original expectations and
+  // the two disjoint, ordered series. The engine records only eligible plays.
+  // Event indices link each row to the optional interactive recording.
+  function evidence(strategy,game) {
+    if (!game.finished || !strategy.breakIndex || game.atBreak || !game.breakScore) fail();
+    const before = [], after = [];
+    game.tape.forEach((row,index)=>{
+      // A personal set or pass call can finish on a delegated follow-up.
+      if (row.tactic) (index < strategy.breakIndex ? before : after)
+        .push([index,...row.tactic,row.tacticAutomatic ?? row.automatic]);
+    });
+    return {...planFields(strategy),score:game.breakScore.slice(),before,after};
+  }
+  function checkStrategy(saved,number,sport) {
+    const {strategy:s,mode,game} = saved;
+    const range = sport === 'football' ? [-100,100] : [0,sport.endsWith('basketball') ? 4 : 1];
+    const validValue = value=>Number.isFinite(value) && value >= range[0] && value <= range[1];
+    if (saved.strategyVersion !== STRATEGY_VERSION || !s || s.number !== number || !['play','simulate'].includes(mode) ||
+        !validPercent(s.original) || !validPercent(s.current) ||
+        !Number.isFinite(s.estimate) || s.estimate < 0 || s.estimate > 1 ||
+        !Array.isArray(s.matrix) || s.matrix.length !== 2 ||
+        !s.matrix.every(row=>Array.isArray(row) && row.length === 2 && row.every(validValue))) fail();
+    const split = s.breakIndex;
+    if (split !== null && (!Number.isSafeInteger(split) || split <= 0 || split > 16000)) fail();
+    if (game) {
+      exact(s,Object.keys(planFields(s)));
+      if ((split === null ? s.current !== s.original || game.finished : split > game.tape.length || game.atBreak) ||
+          (game.atBreak || split !== null) !== !!game.breakScore ||
+          mode === 'simulate' && (!game.atBreak || game.calls.length)) fail();
+      return;
+    }
+    exact(s,Object.keys(planFields(s)).concat('score','before','after'));
+    if (!split || !Array.isArray(s.score) || s.score.length !== 2 ||
+        !s.score.every(n=>Number.isSafeInteger(n) && n >= 0)) fail();
+    let previous = -1;
+    for (const rows of [s.before,s.after]) {
+      if (!Array.isArray(rows) || rows.length > 16000) fail();
+      for (const row of rows) {
+        if (!Array.isArray(row) || row.length !== 5) fail();
+        const [event,tactic,response,value,automatic] = row;
+        if (!Number.isInteger(event) || event <= previous || event >= 16000 ||
+            (event < split) !== (rows === s.before) || ![0,1].includes(tactic) ||
+            ![0,1].includes(response) || !validValue(value) || !Number.isInteger(value) || typeof automatic !== 'boolean' ||
+            (mode === 'simulate' && !automatic)) fail();
+        previous = event;
+      }
+    }
+  }
   function context(world,state,p,ids,saved,scouting) {
     const view = scouting ? season().extendedHistory(world,p.segments) : season().scoreHistory(world,p.segments);
     const fixture = nextGame(p), formula = state.gameDay.formula;
@@ -114,14 +196,25 @@ var FixtureCore = (function () {
     const c = coach().matchup(world,ids,view,fixture,forecast,plan);
     c.input.minimumCalls = 0;
     if (saved?.game) applyForm(c.input,saved.form);
+    if (saved?.strategy) c.input.strategy = planFields(saved.strategy);
     return c;
   }
-  function broadcast(world,state,p,saved,current) {
+  function broadcast(world,state,p,saved,current,number) {
     const ids = saved?.starterIds || defaultLineup(state);
     const c = context(world,state,p,ids,saved,true);
     const view = coach().broadcast(world,state,saved,ids,c,current);
     view.minimumCalls = 0;
     view.practiceMinutes = (saved?.minutes || state.practice.plan).slice();
+    if (saved?.strategy) {
+      view.mode = saved.mode;
+      view.strategy = copy(planFields(saved.strategy));
+    } else if (number) {
+      // Estimate on the same personnel and form as kickoff. Reading a
+      // scouting report neither starts a game nor draws an outcome.
+      applyForm(c.input,formFor(c.input,practice().effects(world,state,view.practiceMinutes)));
+      view.mode = null;
+      view.strategy = planFor(c.input,number,50);
+    }
     if (current === 'pregame') {
       view.preview = {stage:'fixture', plan:view.plan, starterIds:view.starterIds,
         playingTimeDraft:!!state.season.planDraft, teams:c.view.teams.map(t=>({id:t.id,name:t.name})),
@@ -150,8 +243,14 @@ var FixtureCore = (function () {
     if (!a.game.finished || f.finals.some(row=>row.gameId===id) || id !== c.fixture.id) fail();
     live().validate(c.input,a.game);
     const result = live().result(c.input,a.game);
-    const next = postRound(world,state,p,a,{id,result,plan:a.plan});
     const final = {gameId:id, mode, minutes:a.minutes};
+    if (a.strategy) {
+      if (mode !== a.mode) fail();
+      final.strategyVersion = a.strategyVersion;
+      final.strategy = evidence(a.strategy,a.game);
+      checkStrategy(final,f.finals.length-WINDOW+1,world.sportKey);
+    }
+    const next = postRound(world,state,p,a,{id,result,plan:a.plan});
     if (mode === 'play') {
       final.form = a.form;
       f.recordings[id] = a.game;
@@ -164,6 +263,12 @@ var FixtureCore = (function () {
     }
   }
   function simulate(input, game) {
+    if (input.strategy) {
+      // Use the same delegation and random stream as quick handoff in Play
+      // Game. The first run ends at the mandatory stop, even with pauses off.
+      return live().apply(input,game,{stage:'call',step:'delegate',index:game.calls.length,
+        eventIndex:game.tape.length,scope:'game',plan:0,frequency:0,returnClose:false,watch:false});
+    }
     // Same assistant, choices, motion and probabilities as an immediate
     // handoff. Mix both instructions by possession, rally, attack, drive or
     // at-bat so a simulated team can take deep shots and contest the net.
@@ -177,17 +282,22 @@ var FixtureCore = (function () {
     return live().apply({...input,staffChoice},game,{stage:'call',step:'delegate',index:0,eventIndex:0,
       scope:'game',plan:0,frequency:0,returnClose:false,watch:false});
   }
-  function apply(world,state,change) {
+  function apply(world,state,change,week) {
     if (!practice().ready(state.practice)) fail('Confirm your practice schedule first.');
     const f = state.fixtures || create(), a = f.active;
-    if (f.finals.length >= allowance() || !change || change.stage !== stage(a)) fail('This game step is closed.');
+    const strategy = week === 10;
+    if (strategy && !complete(state)) fail('Finish both Practice Facility games before opening Game Plan.');
+    if (f.finals.length >= (strategy ? END10 : allowance()) || !change || change.stage !== stage(a) ||
+        a && !!a.strategy !== strategy) fail('This game step is closed.');
     state.fixtures = f;
     let p = poll(state);
     if (change.stage === 'pregame') {
-      exact(change,['stage','step','gameId','starterIds']);
+      exact(change,['stage','step','gameId','starterIds'].concat(strategy ? ['percent'] : []));
       const id = nextGame(p).id, ids = change.starterIds;
       if (!['draft','start','simulate'].includes(change.step) || change.gameId !== id) fail();
       if (!season().validStarters(world,ids)) fail('Select a distinct eligible starter for each position.');
+      if (strategy && (change.step === 'draft' || !validPercent(change.percent) ||
+          !same(ids,defaultLineup(state)))) fail('Check your Game Plan and use the scouted lineup.');
       const active = f.active = {gameId:id,starterIds:ids.slice(),game:null};
       if (change.step === 'draft') return state;
       p = byes(world,state,p,ids);
@@ -197,9 +307,28 @@ var FixtureCore = (function () {
       active.forecast = c.forecast;
       active.form = formFor(c.input,practice().effects(world,state,active.minutes));
       applyForm(c.input,active.form);
+      if (strategy) {
+        active.mode = change.step === 'start' ? 'play' : 'simulate';
+        active.strategyVersion = STRATEGY_VERSION;
+        active.strategy = planFor(c.input,f.finals.length-WINDOW+1,change.percent);
+        c.input.strategy = planFields(active.strategy);
+      }
       active.game = live().start(c.input);
       if (change.step === 'simulate') {
         active.game = simulate(c.input,active.game);
+        if (!strategy) post(world,state,p,c,'simulate');
+        else if (!active.game.atBreak || active.game.finished) fail('The coaching break is unavailable.');
+      }
+    } else if (change.stage === 'break') {
+      exact(change,['stage','step','gameId','percent']);
+      if (!strategy || change.gameId !== a.gameId || change.step !== 'resume' ||
+          !validPercent(change.percent) || a.strategy.breakIndex !== null) fail('Check the saved coaching break.');
+      a.strategy.current = change.percent;
+      a.strategy.breakIndex = a.game.tape.length;
+      a.game.atBreak = false;
+      if (a.mode === 'simulate') {
+        const c = context(world,state,p,a.starterIds,a);
+        a.game = simulate(c.input,a.game);
         post(world,state,p,c,'simulate');
       }
     } else if (change.stage === 'call') {
@@ -232,6 +361,11 @@ var FixtureCore = (function () {
     const p = poll(state,row.segment.fromRound-1);
     const active = {gameId:id,starterIds:row.segment.starterIds,game,form:final.form,
       minutes:final.minutes,plan:season().planSnapshot(row.segment)};
+    if (final.strategy) {
+      active.mode = final.mode;
+      active.strategy = planFields(final.strategy);
+      if (!same(final.strategy,evidence(active.strategy,game))) fail();
+    }
     const c = context(world,state,p,active.starterIds,active);
     live().validate(c.input,game);
     const vector = season().coachedVector(world,c.fixture,live().result(c.input,game));
@@ -239,11 +373,11 @@ var FixtureCore = (function () {
     return broadcast(world,state,p,active,'complete');
   }
   function validate(world,state,coaching) {
-    const f = state.fixtures;
+    const f = state.fixtures, max = Math.max(allowance(),END10);
     if (!practice().ready(state.practice) || !f || f.version !== 1 || !Array.isArray(f.rounds) ||
-        !Array.isArray(f.finals) || f.finals.length > allowance() || !f.recordings ||
+        !Array.isArray(f.finals) || f.finals.length > max || !f.recordings ||
         state.poll.checkpoint !== 'coach' || (f.finals.length>=WINDOW) !== !!f.summary ||
-        (f.finals.length===allowance() && f.active)) fail();
+        (f.finals.length===max && f.active)) fail();
     const p = poll(state);
     if (f.rounds.length) polls().validate(p,world);
     let posted = 0, tapes = 0;
@@ -259,16 +393,23 @@ var FixtureCore = (function () {
       const final = f.finals[posted++];
       if (!final || !['simulate','play'].includes(final.mode) || !allocation(final.minutes) ||
           final.gameId !== s.coachedGameId || !same(h.starterIds,s.starterIds)) fail();
+      if (posted > allowance()) checkStrategy(final,posted-WINDOW,world.sportKey);
+      else if (final.strategy || final.strategyVersion !== undefined) fail();
       if (final.mode === 'play') {
         tapes++;
         const tape = f.recordings[final.gameId];
         if (!final.form || !tape || !(tape.format === 'fixture-film-v1' || tape.version === 3 && tape.finished)) fail();
+        if (final.strategy && tape.finished && !same(final.strategy,evidence(final.strategy,tape))) fail();
       }
     });
     if (posted !== f.finals.length || tapes !== Object.keys(f.recordings).length) fail();
     if (f.active) {
       const a = f.active;
       if (a.gameId !== nextGame(p).id || !season().validStarters(world,a.starterIds)) fail();
+      if (posted >= allowance()) {
+        if (!a.game) fail();
+        checkStrategy(a,posted-WINDOW+1,world.sportKey);
+      } else if (a.strategy || a.mode || a.strategyVersion !== undefined) fail();
       if (a.game) {
         const c = context(world,state,p,a.starterIds,a);
         if (!allocation(a.minutes) || !same(a.forecast,c.forecast) || !a.plan) fail();
@@ -279,20 +420,30 @@ var FixtureCore = (function () {
     return state;
   }
   function project(world,state) {
+    return windowView(world,through9(state),0,allowance());
+  }
+  function project10(world,state) {
+    if (!complete(state)) return {next:null,results:[],summary:null};
+    return windowView(world,state,WINDOW,END10);
+  }
+  function windowView(world,state,start,end) {
     const f = state.fixtures || create(), p = poll(state);
-    const next = practice().ready(state.practice) && f.finals.length < allowance() ?
-      broadcast(world,state,p,f.active,stage(f.active)) : null;
-    const view = f.finals.length && season().extendedHistory(world,p.segments);
-    const results = f.finals.map(final=>{
+    const next = practice().ready(state.practice) && f.finals.length < end ?
+      broadcast(world,state,p,f.active,stage(f.active),start ? f.finals.length-start+1 : 0) : null;
+    const finals = f.finals.slice(start,end);
+    const view = finals.length && season().extendedHistory(world,p.segments);
+    const results = finals.map(final=>{
       const game = view.games.find(g=>g.id===final.gameId);
       const h = f.rounds.find(r=>r.history.round===game.round).history;
       const rankings = ranking().rank(h.after,h.formula);
       const standings = polls().standings(view.teams,view.games.filter(g=>g.round<=game.round),world.sportKey);
       const {wins,losses,draws} = standings.find(t=>t.teamId==='student');
-      return {gameId:final.gameId,mode:final.mode,minutes:final.minutes,game,
+      const result = {gameId:final.gameId,mode:final.mode,minutes:final.minutes,game,
         teams:view.teams,standings,rankings,record:{wins,losses,draws}};
+      if (final.strategy) result.strategy = final.strategy;
+      return result;
     });
-    return {next,results:copy(results),summary:copy(f.summary)};
+    return {next,results:copy(results),summary:start ? complete10(state) || null : copy(f.summary)};
   }
 
   // Only official columns available in each appearance can enter a pooled
@@ -385,6 +536,7 @@ var FixtureCore = (function () {
     });
     return {beforeGames:before.length,afterGames:after.length,metrics};
   }
-  return {apply,append,delta,complete,validate,project,replay,history,poll,formFor,applyForm,simulate};
+  return {apply,append,delta,complete,validate,project,replay,history,poll,formFor,applyForm,simulate,
+    complete10,has10,clear10,through9,project10};
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = FixtureCore;

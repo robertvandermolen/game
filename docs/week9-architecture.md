@@ -46,7 +46,7 @@ Games on a bye advance with the next student matchup.
 Only the server extends the cumulative allowance when a future assignment
 authorizes more fixtures. Keep the first two finals and their historical
 comparison frozen. Never use an allowance supplied by the client.
-Weeks 10–16 have no allocation and remain closed.
+The [Week 10 Game Plan](week10-architecture.md) adds two fixtures. Weeks 11–16 have no allocation.
 
 ## Storage and recovery
 

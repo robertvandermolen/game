@@ -32,7 +32,7 @@ function fixturesPanel(stage, preview) {
 // each mutation, including the interactive game's separate start and final.
 export function simulationCard(stage, {
   preview = {}, roster = [], starterIds = preview.starterIds, review = {}, blocked, readOnly,
-  kicker, action, note = "", className = "", planText, title = titles[stage], coachEditor
+  kicker, action, note = "", className = "", planText, title = titles[stage], coachEditor, gamePlan
 } = {}) {
   const link = (page, label, enabled) => enabled && !readOnly
     ? `<button type="button" data-review-before-sim data-route="${page}"${blocked ? " disabled" : ""}>${label}</button>`
@@ -83,6 +83,16 @@ export function simulationCard(stage, {
     ? "<p class=\"sim-alert\">Unsaved lineup edits won’t be used. Confirm them in Starting Lineup to use them here.</p>" : "";
   const draft = !bye && stage !== "season" && (review.timeChanged || preview.playingTimeDraft)
     ? `<p class="sim-alert">${review.timeChanged ? "Unsaved Playing Time edits." : "Playing Time draft saved."} Only your last confirmed plan applies.</p>` : "";
+  if (stage === "fixture" && gamePlan) {
+    return `<section class="gp-setup" data-simulation="fixture" tabindex="-1" aria-label="Game setup">
+      <div><p>${esc(title)}</p>
+        <details><summary>Lineup, practice &amp; schedule</summary>
+          ${lineupCopy}<p>${playingTime} · ${esc(planCopy)}</p>${draft}${unavailable}${note}
+          ${fixturesPanel(stage, preview)}</details>
+      </div>
+      ${readOnly ? "<p>Only the student can start play.</p>" : `<div class="gp-actions">${action}</div>`}
+    </section>`;
+  }
   if ((coach || stage === "fixture") && coachEditor) {
     const controls = readOnly ? "<p>Read-only preview. Only the student can start play.</p>" : action;
     return `<section class="sim-preview c7-ready" data-simulation="${stage}" tabindex="-1" aria-label="Game setup">

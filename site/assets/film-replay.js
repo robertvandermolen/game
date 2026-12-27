@@ -1,9 +1,10 @@
-// Read-only playback for a posted engine-3 game. This module has no decision
-// resolver, save transport or random source. It is only loaded in Film Room.
-import "./live-film.js?v=20261226-facility";
-import "./live-diamond.js?v=20261226-facility";
-import "./live-field.js?v=20261226-facility";
-import "./live-court.js?v=20261226-facility";
+// Read-only playback of engine-3 film at a coaching break or after posting.
+// This module has no decision resolver, save transport or random source.
+import "./live-film.js?v=20261227-poison";
+import "./tactics.js?v=20261227-poison";
+import "./live-diamond.js?v=20261227-poison";
+import "./live-field.js?v=20261227-poison";
+import "./live-court.js?v=20261227-poison";
 import { liveArt } from "./live-art.js";
 
 function canvas(w,h) {
@@ -23,7 +24,10 @@ function verify(ok) {
 // reference mutable players, bases and camera state.
 export function* playback(c,start,end,art) {
   const {game} = c;
-  verify(game.version===3 && game.finished && start>=0 && start<=end && end<game.events.length);
+  // A Game Plan break also exposes the already committed prefix. This reader
+  // consumes only recorded film and cannot step past the available events.
+  const paused = c.stage==="break" && c.strategy && game.atBreak;
+  verify(game.version===3 && (game.finished || paused) && start>=0 && start<=end && end<game.events.length);
   const f = LiveFilm.open(input(c),art), s = f.s;
   f.replay(game.opening,read=>{
     f.start(read);

@@ -1,11 +1,11 @@
-import { isFilmRoom, filmRoom, bindFilmRoom, canReplay } from "./film-room.js?v=20261226-facility";
-import { statTerm } from "./stat-help.js?v=20261226-facility";
-import { simulationCard } from "./simulation.js?v=20261226-facility";
+import { isFilmRoom, filmRoom, bindFilmRoom, canReplay } from "./film-room.js?v=20261227-poison";
+import { statTerm } from "./stat-help.js?v=20261227-poison";
+import { simulationCard } from "./simulation.js?v=20261227-poison";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261226-facility";
+import { aspnMark } from "./broadcast.js?v=20261227-poison";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
-import { bindBroadcast, broadcast, box, probabilityChart, bindProbabilityChart, likelihood, player, percent, breakdown, transcript } from "./coach-broadcast.js?v=20261226-facility";
+import { bindBroadcast, broadcast, box, probabilityChart, bindProbabilityChart, likelihood, player, percent, breakdown, transcript } from "./coach-broadcast.js?v=20261227-poison";
 
 const logo = t => `<span class="c7-mark" data-logo-id="${esc(t.logoId)}" data-logo-primary="${esc(t.primaryColor)}" data-logo-secondary="${esc(t.secondaryColor)}"></span>`;
 const button = (step, label, blocked) => `<button type="button" data-coach-save="${step}"${blocked ? " disabled" : ""}>${label}</button>`;
@@ -320,7 +320,10 @@ export function validPicks(picks, n) {
 
 export function renderCoach(c, view = {}, options = {}) {
   const {completedWeeks, readOnly, inspect} = options;
-  const status = c.minimumCalls === 0 ? renderWeekStatus(9,{completedWeeks, draft:!!c.game,
+  const status = c.strategy ? renderWeekStatus(10,{completedWeeks,draft:!!c.game,
+    detail:"Both games are final. Replaying the film leaves your Game Plan report unchanged.",
+    nextStep:"Your staff follows your game plan when both tactics are available. Your own calls take priority."}) :
+    c.minimumCalls === 0 ? renderWeekStatus(9,{completedWeeks, draft:!!c.game,
     detail:"Your results are on file. Schedule changes apply to future games.",
     nextStep:"Coach any number of plays or hand the game to your staff. Post the final to record the result."}) : renderWeekStatus(7,{ completedWeeks, confirmed: !!c.review, draft: !!c.game,
     detail: isFilmRoom(c) ? "Your 30-minute practice plan is final. Revisit the film and your plan here." :
@@ -461,7 +464,7 @@ export function bindCoach(root, c, view, rerender, options = {}) {
   const host = el.querySelector(".c7-film");
   if (host) {
     let cancelled = false, dispose;
-    import("./live-game.js?v=20261226-facility").then(({mountGame}) => {
+    import("./live-game.js?v=20261227-poison").then(({mountGame}) => {
       if (!cancelled) dispose = mountGame(host,c,view,rerender,options);
     }).catch(error => {
       if (!cancelled) {

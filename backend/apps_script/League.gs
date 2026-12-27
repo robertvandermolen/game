@@ -989,11 +989,14 @@ var LeagueCore = (function () {
   }
   function apply(state, organization, action, reportUsage) {
     state = validate(state, organization);
-    if (object(action) && (action.type === 'practice' || action.type === 'fixture')) {
+    if (object(action) && (['practice','fixture','gamePlan'].indexOf(action.type) !== -1)) {
       var priorWork = completion(state);
       for (var i = 1; i < 9; i++) if (!priorWork['week' + i]) fail('VALIDATION', 'Finish Weeks 1–8 to enter the Practice Facility.');
       var world = Object.assign({}, project(state, organization), {season:state.season});
-      if (action.type === 'fixture') {
+      if (action.type === 'gamePlan') {
+        if (!priorWork.week9) fail('VALIDATION', 'Finish both practice games before setting a game plan.');
+        state = fixtureRules().apply(world, state, action.change, 10);
+      } else if (action.type === 'fixture') {
         if (!practiceRules().ready(state.practice)) fail('VALIDATION', 'Confirm a practice schedule first.');
         state = fixtureRules().apply(world, state, action.change);
       } else practiceRules().apply(world, state, action.change);
@@ -1120,11 +1123,22 @@ var LeagueCore = (function () {
       week6: !!state.gameDay && dayRules().complete(state.gameDay, state.poll),
       week7: !!state.coach && coachRules().complete(state.coach),
       week8: !!(state.boardReports && state.boardReports.meeting2 && state.boardReports.meeting2.confirmed),
-      week9: !!state.fixtures && practiceRules().ready(state.practice) && fixtureRules().complete(state) };
+      week9: !!state.fixtures && practiceRules().ready(state.practice) && fixtureRules().complete(state),
+      week10: !!state.fixtures && fixtureRules().complete10(state) };
   }
 
   function practiceRules() { return typeof PracticeCore !== 'undefined' ? PracticeCore : require('./Practice.gs'); }
   function fixtureRules() { return typeof FixtureCore !== 'undefined' ? FixtureCore : require('./Fixtures.gs'); }
+  function projectGamePlan(state, league) {
+    var world = Object.assign({}, league, {season:state.season});
+    return fixtureRules().project10(world, state);
+  }
+  // Replays follow the assignment that owns the final, including after a relock.
+  function recordingFeature(state, id) {
+    var finals = state && state.fixtures && state.fixtures.finals || [];
+    var index = finals.findIndex(function (row) { return row.gameId === id && row.mode === 'play'; });
+    return index < 0 ? null : index < 2 ? 'practiceFacility' : 'gamePlan';
+  }
   function projectFacility(state, league) {
     var world = Object.assign({}, league, {season:state.season});
     return {practice:practiceRules().project(world,state), fixtures:fixtureRules().project(world,state)};
@@ -1183,6 +1197,7 @@ var LeagueCore = (function () {
 
   return { create: create, validate: validate, project: project, apply: apply, completion: completion, sportKeyFor: sportKeyFor,
     seasonRules: seasonRules, boardRules: boardRules, pollRules: pollRules, projectPoll: projectPoll, projectGameDay: projectGameDay,
-    coachRules: coachRules, projectCoach: projectCoach, fixtureRules: fixtureRules, projectFacility: projectFacility };
+    coachRules: coachRules, projectCoach: projectCoach, fixtureRules: fixtureRules, projectFacility: projectFacility,
+    projectGamePlan: projectGamePlan, recordingFeature: recordingFeature };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = LeagueCore;

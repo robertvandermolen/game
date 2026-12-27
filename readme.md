@@ -22,6 +22,15 @@ and any focus target in `management.js`, and place it in an existing section
 in `navigation.js`. Both the section links and direct routes use the same
 access checks. The existing nine-sport fixtures cover reopening and relocking.
 
+**Week 10 — Pick Your Poison** adds Game Plan to Game Day after two Week 9
+finals and the Week 10 unlock. Scout each opponent, set a tactical mix and
+choose Play Game or Simulate Game. Keep or adjust the plan at the break.
+The second final opens the saved [two-game report](docs/week10-architecture.md).
+
+**Week 9 — Did It Actually Work?** opens the [Practice Facility](docs/week9-architecture.md)
+after the second board meeting and the Week 9 unlock. Set a 60-minute daily
+schedule and play or simulate two official games.
+
 **Week 8 — Board Meeting 2** opens after the coached final, saved Coaching
 Review and Week 8 unlock. Students show what changed since the opening five,
 investigate one poll or prediction story and explain how they spent practice

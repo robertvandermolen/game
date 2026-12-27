@@ -10,19 +10,20 @@ function nonce() {
 
 function samePlay(a,b) {
   return b && a.choice === b.choice && a.callIndex === b.callIndex && a.syncNonce === b.syncNonce &&
+    a.tacticAutomatic === b.tacticAutomatic && JSON.stringify(a.tactic) === JSON.stringify(b.tactic) &&
     a.score[0] === b.score[0] && a.score[1] === b.score[1] && a.outcome === b.outcome &&
     a.film.length === b.film.length && a.film.every((n,i) => n === b.film[i]);
 }
 
 async function loadEngine() {
-  await Promise.all([import("./live-film.js?v=20261226-facility"),import("./live-court.js?v=20261226-facility"),import("./live-field.js?v=20261226-facility"),
-    import("./live-diamond.js?v=20261226-facility"),import("./live-decisions.js?v=20261226-facility")]);
+  await Promise.all([import("./tactics.js?v=20261227-poison"),import("./live-film.js?v=20261227-poison"),import("./live-court.js?v=20261227-poison"),import("./live-field.js?v=20261227-poison"),
+    import("./live-diamond.js?v=20261227-poison"),import("./live-decisions.js?v=20261227-poison")]);
 }
 
 // The session always points to the last server confirmation. Only the active
 // coaching surface sees the local extension. A reply never rewinds its viewer.
-export function createCoachSync({session,record,redraw,post,reload,browser=window,fixture=false}) {
-  const selection = r => fixture ? r.league?.fixtures?.next : r.league?.coach;
+export function createCoachSync({session,record,redraw,post,reload,browser=window,fixture=false,gamePlan=false}) {
+  const selection = r => gamePlan ? r.league?.gamePlan?.next : fixture ? r.league?.fixtures?.next : r.league?.coach;
   const coach = selection(record);
   const id = coach.game.syncId;
   const key = "sm400.w7.1." + (id === "0".repeat(32) ? record.gameId + "." : "") + id;
@@ -98,7 +99,7 @@ export function createCoachSync({session,record,redraw,post,reload,browser=windo
     if (!persist([...pending,entry])) return false;
     current = next;
     publish();
-    plan(next.game.finished || pending.length >= 4 ? 0 : delay);
+    plan(next.game.finished || next.game.atBreak || pending.length >= 4 ? 0 : delay);
     return true;
   }
 
@@ -166,7 +167,7 @@ export function createCoachSync({session,record,redraw,post,reload,browser=windo
         publish();
         if (pending.length) {
           plan(interrupted ? Math.min(30000,2000 * 2**Math.min(4,retryCount-1)) :
-            closing || current.game.finished || pending.length>=4 ? 0 : delay);
+            closing || current.game.finished || current.game.atBreak || pending.length>=4 ? 0 : delay);
         } else if (closing) post();
         else redraw(false);
       }
@@ -228,7 +229,7 @@ export function createCoachSync({session,record,redraw,post,reload,browser=windo
   browser.document?.addEventListener("visibilitychange",visibility);
   if (loading) queueMicrotask(restore);
   return {
-    id, play, retry, fixture,
+    id, play, retry, fixture, gamePlan,
     get coach() { return current; },
     get pending() { return !!pending.length || loading; },
     get blocked() { return !!fault || loading || closing; },

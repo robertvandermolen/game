@@ -1,29 +1,35 @@
-import { renderFacility, bindFacility, facilitySaved } from "./facility.js?v=20261226-practice2";
-import { renderMeeting, bindMeeting } from "./meeting.js?v=20261226-facility";
-import { createCoachSync } from "./coach-sync.js?v=20261226-facility";
-import { bindCoach, renderCoach } from "./coach.js?v=20261226-facility";
-import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261226-facility";
-import { nextStep } from "./next-step.js?v=20261226-practice2";
-import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261226-facility";
+import { renderFacility, bindFacility, facilitySaved } from "./facility.js?v=20261227-poison";
+import { renderGamePlan, bindGamePlan } from "./game-plan.js?v=20261227-poison";
+import { renderMeeting, bindMeeting } from "./meeting.js?v=20261227-poison";
+import { createCoachSync } from "./coach-sync.js?v=20261227-poison";
+import { bindCoach, renderCoach } from "./coach.js?v=20261227-poison";
+import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261227-poison";
+import { nextStep } from "./next-step.js?v=20261227-poison";
+import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261227-poison";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo } from "./branding.js?v=20261221-week2";
 import { createPortraitObserver } from "./player-portraits.js?v=20261225-analytics";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 
-import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261226-facility";
-import { renderPoll, bindPoll } from "./poll.js?v=20261226-facility";
-import { currentLeague, renderOpeningFive, bindOpeningReveal, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261226-facility";
+import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261227-poison";
+import { renderPoll, bindPoll } from "./poll.js?v=20261227-poison";
+import { currentLeague, renderOpeningFive, bindOpeningReveal, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261227-poison";
 
-import { bindSportsCentral } from "./broadcast.js?v=20261226-facility";
-import { renderPressRow, bindPressRow } from "./press-row.js?v=20261226-facility";
+import { bindSportsCentral } from "./broadcast.js?v=20261227-poison";
+import { renderPressRow, bindPressRow } from "./press-row.js?v=20261227-poison";
 
-import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261226-facility";
+import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261227-poison";
 import { workingButton, workingNotice } from "./working.js?v=20261223-progress";
 
 // New mutations get a visible default. Long forms also mark the active button.
-function saveProgress({ type, confirmed, step, film }) {
+function saveProgress({ type, confirmed, step, film, gamePlan, simulation, control }) {
   const mode = confirmed ? "confirm" : "draft";
+  if (gamePlan && ["start","simulate","resume"].includes(step)) {
+    const message = step === "start" ? "Starting the game…" : step === "simulate" ?
+      "Simulating to the break…" : simulation ? "Playing to the final…" : "Resuming play…";
+    return [message, '[data-gp="' + (control || step) + '"]'];
+  }
   switch (type) {
     case "boardReport": return step === "start" ? ["Preparing your report…", "[data-bm-start]"] : [confirmed ? "Confirming your Board Report…" : "Saving report draft…", '[data-save-report="' + mode + '"]'];
     case "playingTime": return ["Saving playing-time decision…", '[data-save-playing-time="' + mode + '"]'];
@@ -51,9 +57,9 @@ const LOCK_COPY = "Unlocks later in the semester";
 const ARROW = '<svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 10h19m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 const LOCK = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M5 10V6a5 5 0 0 1 10 0v4M4 10h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M10 14v4" stroke="currentColor" stroke-width="2.4"/></svg>';
 const DISCLAIMER = "Names, interviews, statistics and scouting reports are fictional. Photographs courtesy of SMWC Athletics.";
-const knownPages = new Set(["home", "front-office", "schedule", "opening-five", "roster", "recruiting", "team-stats", "recruiting-history", "lineup", "season-analysis", "playing-time", "results", "press-row", "board-report", "board-meeting-2", "coaches-poll", "game-day", "coach", "facility", "fixture"]);
+const knownPages = new Set(["home", "front-office", "schedule", "opening-five", "roster", "recruiting", "team-stats", "recruiting-history", "lineup", "season-analysis", "playing-time", "results", "press-row", "board-report", "board-meeting-2", "coaches-poll", "game-day", "coach", "facility", "fixture", "game-plan", "fixture-plan"]);
 const tabs = new Set(["overview", "statistics", "scouting", "game-log", "advanced"]);
-export const FEATURE_ROUTES = Object.freeze({ "team-stats": "teamStats", "game-log": "gameLog", advanced: "advancedAnalytics", "recruiting-history": "recruitingHistory", lineup: "startingLineup", "season-analysis": "performanceAnalysis", "playing-time": "playingTime", schedule: "currentSeason", "opening-five": "currentSeason", results: "currentSeason", "press-row": "currentSeason", "board-report": "boardReports", "board-meeting-2": "boardFollowUp", "coaches-poll": "coachesPoll", "game-day": "gameDay", coach: "coach", facility:"practiceFacility", fixture:"practiceFacility" });
+export const FEATURE_ROUTES = Object.freeze({ "team-stats": "teamStats", "game-log": "gameLog", advanced: "advancedAnalytics", "recruiting-history": "recruitingHistory", lineup: "startingLineup", "season-analysis": "performanceAnalysis", "playing-time": "playingTime", schedule: "currentSeason", "opening-five": "currentSeason", results: "currentSeason", "press-row": "currentSeason", "board-report": "boardReports", "board-meeting-2": "boardFollowUp", "coaches-poll": "coachesPoll", "game-day": "gameDay", coach: "coach", facility:"practiceFacility", fixture:"practiceFacility", "game-plan":"gamePlan", "fixture-plan":"gamePlan" });
 
 export function parseManagementRoute(hash) {
   const raw = String(hash || "").replace(/^#\/?/, "");
@@ -118,6 +124,9 @@ export function featuresForProgress(league, features = {}, progression = null) {
   if (!league?.practice || !league.fixtures || !league.complete || !progression?.availableWeeks?.week9 ||
       !progression.unlockedWeeks?.week9 || !Array.from({length:8},(_,i)=>progression.completedWeeks?.["week"+(i+1)]).every(Boolean))
     available.practiceFacility = false;
+  if (!league?.gamePlan || !league.complete || progression?.availableWeeks?.week10 !== true ||
+      progression.unlockedWeeks?.week10 !== true || !Array.from({length:9},(_,i)=>progression.completedWeeks?.["week"+(i+1)]).every(v=>v===true))
+    available.gamePlan = false;
   return available;
 }
 
@@ -274,7 +283,7 @@ export function createManagement({ root, session, onLogout }) {
   const unsavedReports = () => reportView.dirty || secondView.dirty || reportView.old?.dirty;
   let dayView = {};
   let coachView = {}, coachCleanup = null;
-  let facilityView = {}, fixtureView = {}, recording = null;
+  let facilityView = {}, fixtureView = {}, gamePlanView = {}, recording = null;
   let sync = null, storageUnavailable = false;
   let pollView = {}, pollCleanup = null;
   let resumeTask = null;
@@ -318,20 +327,21 @@ export function createManagement({ root, session, onLogout }) {
 
   async function replayFixture(id) {
     if (blocked()) return;
+    const origin = route.page;
     beginWork("Opening the recorded game…");
     try {
       const result = await session.replayFixture(id);
-      if (!disposed && route.page === "facility") {
+      if (!disposed && route.page === origin && ["facility","game-plan"].includes(origin)) {
         recording = result;
         fixtureView = {replay:0};
         message = "";
-        navigate("fixture");
+        navigate(origin === "facility" ? "fixture" : "fixture-plan");
       }
     } catch (failure) { if (!disposed) failed(failure); }
     finally { busy=false; if (!disposed) render(); }
   }
 
-  function saveCoach(change, fixture = false) {
+  function saveCoach(change, fixture = false, control) {
     if (sync && sync.fixture === fixture && !busy) {
       if (change.stage === "finish") return sync.finish();
       if (change.stage === "call") {
@@ -349,8 +359,10 @@ export function createManagement({ root, session, onLogout }) {
       }
     }
     if (fixture) {
-      if (change.stage === "pregame") change = {...change,gameId:change.gameId || league().fixtures.next.gameId};
-      return void mutate(() => session.saveFixture(change), {type:"fixture",step:change.step,change});
+      const plan = league().gamePlan?.next;
+      if (change.stage === "pregame") change = {...change,gameId:change.gameId || plan?.gameId || league().fixtures.next.gameId};
+      return void mutate(() => session.saveFixture(change), {type:"fixture",step:change.step,change,
+        gamePlan:!!plan,simulation:plan?.mode==="simulate",control});
     }
     void mutate(() => session.saveCoach(change), {type:"coach",step:change.step,film:change.version==="film-v1"});
   }
@@ -363,18 +375,19 @@ export function createManagement({ root, session, onLogout }) {
   }
 
   function prepareSync(saved) {
-    const fixture = !!saved?.league?.fixtures?.next?.game;
-    const coach=fixture ? saved.league.fixtures.next : saved?.league?.coach;
+    const gamePlan = !!saved?.league?.gamePlan?.next?.game;
+    const fixture = gamePlan || !!saved?.league?.fixtures?.next?.game;
+    const coach = gamePlan ? saved.league.gamePlan.next : fixture ? saved.league.fixtures.next : saved?.league?.coach;
     if (!coach?.game?.syncId || coach.game.version!==3 || !["call","finish"].includes(coach.stage) ||
-        !saved.features[fixture ? "practiceFacility" : "coach"] || typeof session[fixture ? "saveFixture" : "saveCoach"]!=="function") {
+        !saved.features[gamePlan ? "gamePlan" : fixture ? "practiceFacility" : "coach"] || typeof session[fixture ? "saveFixture" : "saveCoach"]!=="function") {
       closeSync();
       return;
     }
     if (sync && sync.id!==coach.game.syncId) closeSync();
     if (busy || conflict || sync || session.hasPendingSave || storageUnavailable) return;
-    sync = createCoachSync({session,fixture,record:saved,post:postFinal,reload:reloadCoach,
+    sync = createCoachSync({session,fixture,gamePlan,record:saved,post:postFinal,reload:reloadCoach,
       redraw:force => {
-        if (!disposed && (force || route.page!==(fixture ? "fixture" : "coach"))) render();
+        if (!disposed && (force || route.page!==(gamePlan ? "fixture-plan" : fixture ? "fixture" : "coach"))) render();
       }});
     storageUnavailable = !sync;
   }
@@ -388,6 +401,7 @@ export function createManagement({ root, session, onLogout }) {
       if (disposed) return;
       sync.discard();
       fixtureView = {};
+      gamePlanView = {};
       closeSync();
       coachView = {};
       message = "";
@@ -435,12 +449,16 @@ export function createManagement({ root, session, onLogout }) {
     // The signing dialog and initial league loader have their own status.
     if (busy) return dialog.open || !league() ? "" : workingNotice(message);
     if (sync && (sync.pending || sync.blocked)) {
-      if (route.page === (sync.fixture ? "fixture" : "coach")) return error ? '<div class="management-feedback is-error" role="alert">' + esc(message) + '</div>' : "";
+      const destination = sync.gamePlan ? "fixture-plan" : sync.fixture ? "fixture" : "coach";
+      if (route.page === destination) return error ? '<div class="management-feedback is-error" role="alert">' + esc(message) + '</div>' : "";
       const info = sync.status;
+      if (route.page === "game-plan" && sync.gamePlan && sync.coach.stage === "break") {
+        return '<div class="management-feedback" role="status" data-break-sync></div>';
+      }
       return '<div class="management-feedback" role="status"><span>' + esc(info.message) +
-        '</span><button type="button" data-route="' + (sync.fixture ? "fixture" : "coach") + '">Return to coached game</button></div>';
+        '</span><button type="button" data-route="' + destination + '">Return to coached game</button></div>';
     }
-    if (["coach","fixture"].includes(route.page) && storageUnavailable && !error)
+    if (["coach","fixture","fixture-plan"].includes(route.page) && storageUnavailable && !error)
       return '<div class="management-feedback" role="status">Browser storage is unavailable. Each play will wait for confirmation.</div>';
     // The final signing may close Recruiting immediately. Acknowledge it once
     // on arrival without adding a completed assignment to Team Home.
@@ -473,7 +491,7 @@ export function createManagement({ root, session, onLogout }) {
       <p>Week ${laterWeek} is open, but Week ${week} is unfinished. ${catchUp}</p></section>` : "";
     if (task && allowed(task.page)) {
       const title = { 1: "Build your roster", 2: "Choose your starters", 3: league().season ? "Week 3 · Boom or Bust?" : "Start your season",
-        4: "Prepare Your Board Report", 5: "Coaches Poll", 6: "How much is an upset worth?", 7: "Do You Play It Safe?", 8: "Board Meeting 2", 9: "Did It Actually Work?" }[week];
+        4: "Prepare Your Board Report", 5: "Coaches Poll", 6: "How much is an upset worth?", 7: "Do You Play It Safe?", 8: "Board Meeting 2", 9: "Did It Actually Work?", 10: "Pick Your Poison" }[week];
       if (week === 6 && task.focus === "prepare") {
         return notice + `<div class="home-bye coaches-poll" data-assignment-week="6">${renderMatchupStart({
           poll: league().poll, readOnly: typeof session.saveGameDay !== "function", blocked: blocked()
@@ -982,7 +1000,7 @@ export function createManagement({ root, session, onLogout }) {
   function returnBar() {
     if (!simulationReturn || route.page !== simulationReturn.review || !allowed(simulationReturn.page)) return "";
     const title = { "playing-time": "season opener", "coaches-poll": "games 6 and 7",
-      "game-day": "Game Day", coach: "pregame", fixture: "pregame", facility: "Practice Facility" }[simulationReturn.page];
+      "game-day": "Game Day", coach: "pregame", fixture: "pregame", facility: "Practice Facility", "game-plan":"Game Plan" }[simulationReturn.page];
     return `<div class="sim-return">
       <button type="button" data-return-before-sim${busy ? " disabled" : ""}>← Back to ${title}</button>
       <span>Confirm any changes you want to use before returning.</span>
@@ -993,7 +1011,8 @@ export function createManagement({ root, session, onLogout }) {
     if (disposed) return;
     renderingRecord = session.record;
     prepareSync(renderingRecord);
-    if (sync?.fixture && route.page === "fixture") renderingRecord.league.fixtures.next = sync.coach;
+    if (sync?.gamePlan && ["game-plan","fixture-plan"].includes(route.page)) renderingRecord.league.gamePlan.next = sync.coach;
+    if (sync?.fixture && !sync.gamePlan && route.page === "fixture") renderingRecord.league.fixtures.next = sync.coach;
     if (sync && !sync.fixture && route.page === "coach")
       renderingRecord.league.coach = sync.coach;
     try { renderFrame(options); } finally { renderingRecord = null; }
@@ -1017,12 +1036,25 @@ export function createManagement({ root, session, onLogout }) {
       route = parseManagementRoute("#/facility");
       history.replaceState(null, "", "#/facility");
     }
+    // Show the final recorded sequence before the coaching break. Reopening
+    // at that checkpoint goes straight to the assistant with no extra recap.
+    if (["game-plan","fixture-plan"].includes(route.page) && !recording) {
+      const next = state?.gamePlan?.next;
+      const playing = ["call","finish"].includes(next?.stage) ||
+        next?.stage === "break" && next.mode === "play" && fixtureView.justSaved;
+      const page = playing ? "fixture-plan" : "game-plan";
+      if (page !== route.page) {
+        route = parseManagementRoute("#/" + page);
+        history.replaceState(null, "", "#/" + page);
+        if (!playing) gamePlanView.enter = true;
+      }
+    }
     if (state && !state.season && features().currentSeason && allowed("playing-time") &&
         ["schedule", "results", "opening-five", "season-analysis", "press-row"].includes(route.page)) {
       route = parseManagementRoute("#/playing-time");
       history.replaceState(null, "", "#/playing-time");
     }
-    if (route.page !== "fixture" && (route.page !== "coach" || !["call","finish"].includes(state?.coach?.stage) && coachView.replay == null)) {
+    if (!["fixture","fixture-plan"].includes(route.page) && (route.page !== "coach" || !["call","finish"].includes(state?.coach?.stage) && coachView.replay == null)) {
       if (document.fullscreenElement === root) void document.exitFullscreen();
       root.classList?.remove("c7-expanded");
     }
@@ -1052,13 +1084,19 @@ export function createManagement({ root, session, onLogout }) {
     else if (route.page === "facility") content = renderFacility(state,facilityView,{
       completedWeeks,blocked:blocked(),readOnly:typeof session.savePractice !== "function",review:simulationReview(state)
     });
-    else if (route.page === "fixture" && !sync?.loading) {
-      const game = recording || state.fixtures.next;
-      content = '<div class="management-main bm-old bm-film-return"><button type="button" class="management-secondary" data-route="facility">← Practice Facility</button></div>' +
+    else if (route.page === "game-plan") content = renderGamePlan(state,gamePlanView,{
+      completedWeeks,blocked:blocked(),readOnly:typeof session.saveFixture !== "function",review:simulationReview(state)
+    });
+    else if (["fixture","fixture-plan"].includes(route.page) && !sync?.loading) {
+      const planned = route.page === "fixture-plan";
+      const game = recording || (planned ? state.gamePlan : state.fixtures).next;
+      const back = planned ? '<button type="button" class="management-secondary" data-route="game-plan">← Game Plan</button>' :
+        '<button type="button" class="management-secondary" data-route="facility">← Practice Facility</button>';
+      content = (planned && !recording ? "" : '<div class="management-main bm-old bm-film-return">'+back+'</div>') +
         renderCoach(game,fixtureView,{completedWeeks,blocked:coachBlocked(),readOnly:!!recording || typeof session.saveFixture !== "function",
-          preview:game.preview,review:simulationReview(state),drills:state.practice.proposals.map(p=>p.drill)});
+          preview:game.preview,review:simulationReview(state),drills:state.practice?.proposals.map(p=>p.drill)});
     }
-    else if (["fixture","coach"].includes(route.page) && sync?.loading) content = workingNotice("Restoring your plays…");
+    else if (["fixture","fixture-plan","coach"].includes(route.page) && sync?.loading) content = workingNotice("Restoring your plays…");
     else if (route.page === "coach") content = renderCoach(state.coach, coachView, {
       completedWeeks, blocked: coachBlocked(), readOnly: typeof session.saveCoach !== "function",
       preview: state.simulation, review: simulationReview(state)
@@ -1083,13 +1121,13 @@ export function createManagement({ root, session, onLogout }) {
     if (route.page === "coach" && returnFromReplay && features().boardFollowUp)
       content = '<div class="management-main bm-old bm-film-return"><button class="management-secondary" type="button" data-bm-back>← Return to meeting evidence</button></div>' + content;
     disposeStatHelp?.();
-    root.innerHTML = '<div class="management-shell">' + renderNavigation(route, allowed, state, busy) + (ownedProfile || route.page === "opening-five" || ["coach","facility","fixture"].includes(route.page) || meetingKey() && state?.boardReports?.[meetingKey()]?.brief ? "" : banner()) + feedback() + returnBar() + content + footer() + '<div id="stat-tooltip" class="stat-tooltip" role="tooltip" hidden></div></div>';
+    root.innerHTML = '<div class="management-shell">' + renderNavigation(route, allowed, state, busy) + (ownedProfile || route.page === "opening-five" || ["coach","facility","fixture","game-plan","fixture-plan"].includes(route.page) || meetingKey() && state?.boardReports?.[meetingKey()]?.brief ? "" : banner()) + feedback() + returnBar() + content + footer() + '<div id="stat-tooltip" class="stat-tooltip" role="tooltip" hidden></div></div>';
     root.style.setProperty?.("--club-primary", organization().primaryColor);
     root.style.setProperty?.("--club-secondary", organization().secondaryColor);
     bind();
     if (busy && pendingControl) {
       const control = root.querySelector(pendingControl);
-      if (control) workingButton(control, ["game-day", "coach", "fixture", "facility"].includes(route.page) || lastIntent?.step === "start" || lastIntent?.step === "prepare" ? message : "Saving…");
+      if (control) workingButton(control, ["game-day", "coach", "fixture", "facility","game-plan","fixture-plan"].includes(route.page) || lastIntent?.step === "start" || lastIntent?.step === "prepare" ? message : "Saving…");
     }
     const interview = root.querySelector("#interview-question");
     if (interview) interview.disabled = blocked();
@@ -1115,7 +1153,7 @@ export function createManagement({ root, session, onLogout }) {
     if (top && route.page === "game-day" && !route.section && resumeTask?.selector !== ".gd-lineup") {
       root.querySelector(".game-day")?.scrollIntoView?.({ block: "start" });
     } else if (top && resumeTask?.page === route.page) focusSection(resumeTask.selector);
-    if ((top && !resumeTask || focusToRestore === "coach") && ["coach","fixture"].includes(route.page))
+    if ((top && !resumeTask || focusToRestore === "coach") && ["coach","fixture","fixture-plan"].includes(route.page))
       (root.querySelector(".c7-stage, .c7-film") || root.querySelector(".c7"))?.scrollIntoView?.({ block: "start", behavior: "instant" });
     if (top) resumeTask = null;
     if (route.page === "press-row" && pressRowView.storyId) {
@@ -1264,8 +1302,25 @@ export function createManagement({ root, session, onLogout }) {
         play:()=>{ recording=null; navigate("fixture"); },replay:replayFixture,
         readOnly:typeof session.savePractice !== "function",blocked:blocked()});
     }
-    if (route.page === "fixture" && features().practiceFacility && !sync?.loading) {
-      coachCleanup = bindCoach(root,recording || league().fixtures.next,fixtureView,()=>render(),{
+    if (route.page === "game-plan" && features().gamePlan) {
+      const disposePlan = bindGamePlan(root,league(),gamePlanView,{
+        redraw:()=>render(),save:(change,control)=>saveCoach(change,true,control),
+        replay:typeof session.replayFixture === "function" ? replayFixture : null,
+        readOnly:typeof session.saveFixture !== "function",blocked:blocked()
+      });
+      const notice = root.querySelector("[data-break-sync]");
+      const unsubscribe = notice && sync?.subscribe(info=>{
+        notice.innerHTML = info.state === "pending" ? workingNotice("Saving plays before the break…") :
+          '<span>'+esc(info.message)+'</span>' + (info.canRetry ? '<button type="button" data-play-retry>Retry save</button>' :
+            sync?.blocked ? '<button type="button" data-play-reload>Reload saved game</button>' : "");
+        notice.querySelector("[data-play-retry]")?.addEventListener("click",()=>sync.retry());
+        notice.querySelector("[data-play-reload]")?.addEventListener("click",()=>sync.reload());
+      });
+      coachCleanup = ()=>{disposePlan?.();unsubscribe?.();};
+    }
+    if (["fixture","fixture-plan"].includes(route.page) && allowed(route.page) && !sync?.loading) {
+      const fixtures = route.page === "fixture-plan" ? league().gamePlan : league().fixtures;
+      coachCleanup = bindCoach(root,recording || fixtures.next,fixtureView,()=>render(),{
         blocked:coachBlocked(),readOnly:!!recording || typeof session.saveFixture !== "function",sync:recording ? null : sync,save:change=>saveCoach(change,true)
       });
     }
@@ -1518,7 +1573,19 @@ export function createManagement({ root, session, onLogout }) {
         focusToRestore = "opening-games";
       }
     }
-    if (intent?.type === "practice" || intent?.type === "fixture") {
+    if (intent?.type === "fixture" && intent.gamePlan) {
+      message = "";
+      const next = league()?.gamePlan?.next;
+      const live = ["choose","delegate"].includes(intent.step) && route.page === "fixture-plan";
+      fixtureView = {speed:fixtureView.speed,opening:intent.step==="start" && route.page==="game-plan",
+        justSaved:live,group:live && intent.step==="delegate" ? fixtureView.group : null};
+      if (!live) gamePlanView = {enter:true};
+      if (next?.stage === "pregame" || !next) {
+        pollView = {}; dayView = {}; recording = null;
+        if (record().progression.completedWeeks.week10 && ["game-plan","fixture-plan"].includes(route.page))
+          focusToRestore = "week-status";
+      } else if (next.stage === "call") focusToRestore = "coach";
+    } else if (intent?.type === "practice" || intent?.type === "fixture") {
       message = "";
       const final = ["simulate","finish"].includes(intent.step);
       if (final || intent.type === "practice") {
@@ -1647,7 +1714,7 @@ export function createManagement({ root, session, onLogout }) {
     try {
       await session.refresh();
       if (disposed) return;
-      conflict = false; error = false; message = ""; lastIntent = null; signingSummary = null; lineupDraft = null; seasonDraft = null; reportView = {}; secondView = {}; returnFromReplay = false; simulationReturn = null; pollView = {}; dayView = {}; coachView = {}; facilityView = {}; fixtureView = {}; recording = null;
+      conflict = false; error = false; message = ""; lastIntent = null; signingSummary = null; lineupDraft = null; seasonDraft = null; reportView = {}; secondView = {}; returnFromReplay = false; simulationReturn = null; pollView = {}; dayView = {}; coachView = {}; facilityView = {}; gamePlanView = {}; fixtureView = {}; recording = null;
       if (!record().organization) { busy = false; dispose(); onLogout(); return; }
     } catch (failure) { if (!disposed) failed(failure); }
     finally { busy = false; if (!disposed) { render(); } }
@@ -1708,10 +1775,10 @@ export function createManagement({ root, session, onLogout }) {
   function onHashChange() {
     if (disposed) return;
     fromOpening = route.page === "opening-five";
-    const fromFixture = route.page === "fixture";
+    const fromFixture = ["fixture","fixture-plan"].includes(route.page) && route.page;
     const fromCoach = route.page === "coach";
     route = parseManagementRoute(location.hash);
-    if (fromFixture && route.page !== "fixture") {
+    if (fromFixture && route.page !== fromFixture) {
       if (sync?.fixture) sync.flush();
       if (recording) fixtureView = {};
       recording = null;

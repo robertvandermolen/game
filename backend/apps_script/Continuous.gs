@@ -7,6 +7,11 @@ var ContinuousCoach = (function () {
     e.leagueCode = e.code = 'VALIDATION'; throw e;
   }
   const decisions = () => typeof LiveDecisions !== 'undefined' ? LiveDecisions : require('../../site/assets/live-decisions.js');
+  function strategy(input,number) {
+    const tactics = typeof Tactics !== 'undefined' ? Tactics : require('../../site/assets/tactics.js');
+    const model = typeof StrategyModel !== 'undefined' ? StrategyModel : require('../../.local/deployment/StrategyModel.gs');
+    return {matrix:tactics.matrix(input),estimate:model.scout(input,number)};
+  }
   // Independent blocks per play. Only consumed samples are copied to film.
   // No stream state, source key or unused bytes are sent to the browser.
   function stream(input, index, samples) {
@@ -57,9 +62,20 @@ var ContinuousCoach = (function () {
       ![0,25,50,75,100].includes(g.frequency)||typeof g.returnClose!=='boolean'||
       !Number.isInteger(g.segmentStart)||g.segmentStart<0||g.segmentStart>g.tape.length)fail();
     const {token}=decisions(),nonces=new Set();
+    if(input.strategy) {
+      if(typeof g.atBreak!=='boolean' || g.atBreak && (g.finished || g.resume) ||
+        (g.atBreak || input.strategy.breakIndex!=null)!==score(g.breakScore))fail();
+    } else if(g.atBreak!==undefined || g.breakScore!==undefined)fail();
     if(g.syncId!==undefined && !token(g.syncId))fail();
     let count=0;
     g.tape.forEach((row,j)=>{
+      if(row.tactic!==undefined) {
+        const t=row.tactic;
+        if(!input.strategy || typeof row.tacticAutomatic!=='boolean' || !Array.isArray(t) || t.length!==3 ||
+          ![0,1].includes(t[0]) || ![0,1].includes(t[1]) || !Number.isInteger(t[2]) ||
+          (input.sportKey==='football'? Math.abs(t[2])>100 :
+            t[2]<0 || t[2]>(input.sportKey.endsWith('basketball')?4:1)))fail();
+      }
       if(row.syncNonce!==undefined) {
         if(!token(row.syncNonce)||nonces.has(row.syncNonce))fail();
         nonces.add(row.syncNonce);
@@ -92,6 +108,6 @@ var ContinuousCoach = (function () {
     for(const k of ['twoPoints','shortMinutes','periods','substitutions'])if(Array.isArray(details[k]))details[k]=orient(details[k]);
     return {home:boxes[h],away:boxes[1-h],homeScore:g.score[h],awayScore:g.score[1-h],details};
   }
-  return {start,apply,batch,project,result,validate};
+  return {start,apply,batch,project,result,validate,strategy};
 }());
 if(typeof module!=='undefined')module.exports=ContinuousCoach;

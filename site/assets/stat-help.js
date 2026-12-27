@@ -190,8 +190,52 @@ const COMMON = Object.freeze({
 });
 
 function family(sportKey) { return String(sportKey || "").replace(/^(mens|womens)-/, ""); }
+// The pregame matrix describes a reference situation, while the results
+// count the actual eligible decisions made on either side of the break.
+const gamePlanMetrics = {
+  basketball: {
+    name:"Points per shot decision",unit:"shot decisions",total:"points",places:2,
+    event:"Points through the next decision, including free throws. A turnover scores zero. A pull-up for two counts with attacks on the basket.",
+    estimate:"For the starting five in a settled offense, weight each scoring outcome by its chance. A basket counts for two or three points, plus any made free throws."
+  },
+  football: {
+    name:"Yards per play",unit:"plays",total:"yards",places:1,
+    event:"Yards before penalty enforcement. Sacks lose yards. Interceptions and pre-snap flags count as zero. A scramble on a called pass stays with passes.",
+    estimate:"On first and ten at our 25, weight each yardage outcome by its chance, using the usual quarterback reads."
+  },
+  soccer: {
+    name:"Chance of reaching a runner",unit:"attacks",total:"passes through",
+    event:"The first attacking pass finds a runner for a shot or a ball across goal.",
+    estimate:"With both sides at full strength, add the chances of reaching a runner on the selected route."
+  },
+  volleyball: {
+    name:"Chance of an immediate point",unit:"sets to hitters",total:"points",
+    event:"The first hit scores directly, off a block or on a net fault. Bad sets and balls played back count as zero, even if we win the rally later.",
+    estimate:"Add the chances of scoring on the first hit after a clean pass, averaged over rotations."
+  },
+  baseball: {
+    name:"Chance of adding a strike",unit:"pitches",total:"strikes added",
+    event:"A called or swinging strike, including a strikeout, or a foul with fewer than two strikes.",
+    estimate:"Add the chances of each way to gain a strike at 0–0, averaged over the batting order with standard pitch targets."
+  },
+  softball: {
+    name:"Chance of adding a strike",unit:"pitches",total:"strikes added",
+    event:"A called or swinging strike, including a strikeout, or a foul with fewer than two strikes.",
+    estimate:"For a hard pitch or changeup at 0–0, add the chances of gaining a strike, averaged over the batting order with standard pitch targets."
+  }
+};
+export function gamePlanMetric(sport) { return gamePlanMetrics[family(sport)]; }
 function definition(key, sportKey) {
   const sport = family(sportKey);
+  const metric = gamePlanMetrics[sport];
+  if (metric && key === "tacticEstimate") return ["Estimated " + metric.name.toLowerCase(),
+    metric.estimate + " " + metric.event + " Higher favors your team. Game situations can vary."];
+  if (metric && key === "tacticResult") return ["Observed " + metric.name.toLowerCase().replace("chance","share"),
+    metric.event + " Divide " + metric.total + " by eligible " + metric.unit + (metric.places ? "." : " and multiply by 100.") + " Higher favors your team."];
+  if (metric && key === "tacticMix") return ["Planned mix","Your assistant draws a fresh choice each time both tactics are available. A higher percentage makes that option more likely. Your own calls take priority."];
+  if (metric && key === "tacticUse") return ["Actual mix","Calls of each type divided by eligible " + metric.unit + " × 100. This includes both personal and assistant decisions. More use means a more frequent choice."];
+  if (metric && key === "responseMix") return ["Opponent’s response","Times the opponent used this approach divided by eligible " + metric.unit + " × 100. A higher share means we faced it more often."];
+  if (metric && key === "responseEstimate") return ["Scouting estimate","Approximate chance of this opponent choosing the indicated response early in the game. It may change as the coach sees our calls."];
   if (key === "standingRank") return ["League standing", "Ranked by " + (sport === "soccer" ? "standings points" : "winning percentage") + ", then scoring difference, then team ID. No. 1 is the highest place."];
   if (key === "recent") return ["Recent results", "The team’s last three results. W means win, L means loss" + (sport === "soccer" ? " and D means draw." : ".")];
   if (key === "headToHead") return ["Head-to-head result", "The final score when these teams played each other. W means win, L means loss" + (sport === "soccer" ? " and D means draw." : ".")];

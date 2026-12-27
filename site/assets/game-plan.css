@@ -1,0 +1,210 @@
+/* Game Day · one choice at a time. Team colors sit on the same dark
+   broadcast surfaces as the Practice Facility and the continuous game. */
+.gp {
+  --ink:#f6fbff;
+  --muted:#bfd1e6;
+  --sky:#8ad9ff;
+  --gold:#ffd170;
+  --aqua:#76e7ce;
+  --edge:#325578;
+  --club:color-mix(in srgb,var(--club-primary,#123c6b) 48%,#0e2849);
+  --trim:color-mix(in srgb,var(--club-secondary,#93d9ff) 30%,#ceebff);
+  --gap:clamp(12px,1vw,24px);
+  --pad:clamp(16px,1.45vw,36px);
+  --display:SM400Condensed,"Arial Narrow",sans-serif;
+  color:var(--ink);
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+  margin-block:var(--gap);
+}
+.gp:focus {outline:0}
+.gp p {margin:0;color:#deebf7}
+.gp small {display:block;font-size:max(.88em,14px);color:var(--muted);line-height:1.4}
+.gp .gp-btn {
+  display:inline-flex;justify-content:center;align-items:center;gap:.5em;
+  background:#163f67;color:var(--ink);border:1px solid #6c9eca;border-radius:8px;
+  padding:.8em 1.2em;font-size:1.05em;line-height:1.2;font-weight:750;min-height:46px
+}
+.gp .gp-primary {background:var(--sky);color:#05203f;border-color:var(--sky)}
+.gp .gp-btn:hover:not(:disabled) {background:#bbeaff;color:#061c39}
+.gp .gp-link {background:transparent;color:var(--sky);font-size:max(.9em,14px);padding:.35em 0;min-height:32px;border:0;text-align:left}
+.gp .gp-link:hover:not(:disabled) {color:var(--ink);background:transparent;text-decoration:underline}
+.gp :is(button,summary,input):focus-visible {outline:3px solid var(--gold);outline-offset:3px}
+.gp :disabled {cursor:default}
+.gp .gp-tag {display:block;font-size:max(.8em,12px);font-weight:800;letter-spacing:.11em;color:var(--trim);text-transform:uppercase;line-height:1.4}
+.gp-row,.gp-head,.gp-opponent,.gp-caption,.gp-mix-header,.gp-setup,.gp-actions,.gp-observed,.gp-replays,.gp-score>div {display:flex;align-items:center;justify-content:space-between;gap:.45em .95em}
+.gp-row,.gp-setup,.gp-replays {flex-wrap:wrap}
+.gp-head {
+  padding:.72em 1.15em;background:linear-gradient(103deg,var(--club),#12365d 62%,#102b47);
+  border-radius:10px;position:relative;isolation:isolate;overflow:hidden;margin-bottom:var(--gap)
+}
+.gp-head:before {content:"";position:absolute;inset:0;z-index:-1;background:repeating-linear-gradient(121deg,transparent 0 25px,#cde4ff0a 25px 35px);mask-image:linear-gradient(90deg,transparent 25%,#000 65%,transparent 85%)}
+.gp-head>div:last-child {margin-inline-start:auto;text-align:right}
+.gp-head h2 {font:700 2em/1.05 var(--display);letter-spacing:.01em;text-transform:uppercase}
+.gp-head [data-team-logo],.gp-mark {display:block;width:3.5em;height:3.5em;flex:none}
+.gp-head svg,.gp-mark svg {width:100%;height:100%;display:block}
+.gp .week-status {margin-bottom:var(--gap);padding:.7em 1em}
+.gp .week-status p {margin:0}
+.gp .week-status h3 {font-size:1.18em}
+.gp-body {display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap)}
+.gp-grid,.gp-scout {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.21fr);gap:var(--gap)}
+.gp-scout,.gp-grid,.gp-result,.gp-setup,.gp-review[open] {border:1px solid var(--edge);background:#102a47;border-radius:12px}
+.gp-grid,.gp-scout {gap:0}
+.gp-scout {background:linear-gradient(110deg,#153554,#0e2847);padding-block:.8em}
+.gp-opponent,.gp-coach {padding-inline:var(--pad)}
+.gp-opponent {justify-content:start}
+.gp-opponent .gp-mark {width:4.1em;height:4.1em}
+.gp-opponent h3 {font-size:1.85em}
+.gp-coach {border-left:1px solid #476886;align-self:center}
+.gp-coach .gp-tag,.gp-break .gp-tag {color:var(--gold);margin-bottom:.25em}
+.gp-coach p,.gp-break p {font-size:1.06em}
+.gp-matrix,.gp-mix,.gp-break,.gp-result {padding:var(--pad);min-width:0}
+.gp-matrix,.gp-break {display:flex;flex-direction:column;justify-content:center;gap:.52em}
+.gp-matrix h3 {font-size:1.64em;line-height:1.22}
+.gp-matrix p {font-size:max(.94em,14px)}
+.gp-matrix table {width:100%;border-spacing:4px;border-collapse:separate;table-layout:fixed;line-height:1.24;margin-block:.13em}
+.gp-matrix th {font-size:max(.93em,14px);color:#d6e6f7;padding:.28em .3em .38em;font-weight:650}
+.gp-matrix th:first-child {width:32%;text-align:left;padding-left:0}
+.gp-matrix tbody tr:first-child th {color:var(--sky)}
+.gp-matrix tbody tr:last-child th {color:var(--gold)}
+.gp-matrix td {background:#1c4167;color:#fff;border:1px solid #406488;border-radius:7px;text-align:center;padding:.27em .2em;font:700 2em/1.12 var(--display)}
+.gp-mix {display:flex;flex-direction:column;justify-content:center;gap:.65em;background:linear-gradient(140deg,var(--club),#102741 86%);border-radius:0 11px 11px 0;border-left:1px solid var(--edge)}
+.gp-mix-header {font-weight:750}
+.gp-mix-header small {font-weight:500}
+.gp-surface {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85em}
+.gp-surface>div {display:flex;flex-direction:column;gap:.55em;color:var(--sky)}
+.gp-surface>div+div {color:var(--gold)}
+.gp-caption {gap:.4em;flex:1;line-height:1.2}
+.gp-caption output {font:700 clamp(28px,2.65vw,68px)/1 var(--display)}
+.gp-surface canvas {display:block;width:100%;height:auto;aspect-ratio:20/11;border-radius:7px;outline:1px solid #bbcde13b}
+#gp-slider {
+  -webkit-appearance:none;appearance:none;width:100%;height:2.35em;min-height:36px;cursor:pointer;
+  margin:0;padding:0;background:linear-gradient(90deg,var(--sky),#c1dae8 45%,#eee5cd 55%,var(--gold)) center/100% 10px no-repeat;
+}
+#gp-slider::-webkit-slider-thumb {-webkit-appearance:none;width:28px;height:28px;border-radius:50%;background:#fbfcff;border:4px solid #173553;box-shadow:0 0 0 2px white,0 2px 8px #0008}
+#gp-slider::-moz-range-thumb {width:20px;height:20px;border-radius:50%;background:#fbfcff;border:4px solid #173553;box-shadow:0 0 0 2px white,0 2px 8px #0008}
+#gp-slider:disabled {cursor:default;opacity:1}
+.gp-setup {padding:.9em var(--pad);gap:.75em}
+.gp-setup>div:first-child,.gp-setup>p {flex:1 1 19em}
+.gp-actions {display:flex;flex:1 1 26em;gap:.7em}
+.gp-actions .gp-btn {flex:1;min-height:3.2em}
+.gp summary {font-size:max(.95em,14px);color:var(--sky);font-weight:650;padding:.38em 0;cursor:pointer}
+.gp-setup details[open] {max-width:42em}
+.gp-setup:has(details[open]) {align-items:flex-start}
+.gp-setup .sim-fixtures {padding:0;margin-top:1em;border:0}
+.gp-setup .sim-fixtures li {display:flex;gap:.8em}
+.gp-setup .sim-starters ul {padding-left:1.1em}
+.gp-setup .sim-starters li {break-inside:avoid}
+.gp-pause h3,.gp-report-title h3 {font-size:2em}
+.gp-pause span {color:var(--trim)}
+.gp-score {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;background:var(--edge);border-radius:10px;overflow:hidden}
+.gp-score>div {background:linear-gradient(125deg,var(--club),#123154);padding:.72em var(--pad)}
+.gp-score>div+div {background:#123352}
+.gp-score strong {margin-left:auto;font:700 2.65em/1 var(--display)}
+.gp-score h3 {font-size:1.55em}
+.gp-break h3 {font-size:1.44em;margin:.22em 0}
+.gp-interval {display:grid;grid-template-columns:4.4em minmax(40px,1fr) 4.9em;align-items:center;gap:.8em}
+.gp-interval b {text-align:right}
+.gp-track {height:.93em;background:#071c34;position:relative;overflow:hidden;border-radius:4px}
+.gp-track i {display:block;height:100%;background:var(--aqua);width:0}
+.gp-split {background:var(--gold)}
+.gp-split i {background:var(--sky)}
+.gp-observed {border-top:1px solid #3d5b76;margin-top:.33em;padding-top:.65em;font-weight:750}
+.gp-observed span {font-weight:400;color:var(--muted);font-size:.92em}
+.gp-replays {justify-content:start;gap:.2em 1em}
+.gp-review {padding-inline:.8em}
+.gp-film {width:min(94vw,740px);max-height:94dvh;padding:1em;color:var(--ink);background:#102944;border:1px solid #416b90;border-radius:14px;overflow:auto}
+.gp-film::backdrop {background:#010f20db}
+.gp-film canvas {display:block;width:100%;height:auto;margin:.7em auto;border-radius:6px;max-width:78dvh}
+.gp-film [hidden] {display:none}
+.gp-film p {margin:.6em 0}
+.gp-film .gp-btn {padding:.5em 1em;font-size:1em}
+.gp-results {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);align-items:start}
+.gp-one {grid-template-columns:minmax(0,1fr)}
+.gp-one .gp-result {width:100%;max-width:60em;justify-self:center}
+.gp-result {display:grid;gap:.6em}
+.gp-result .gp-score {grid-template-columns:minmax(0,1fr)}
+.gp-result .gp-score>div {padding:.45em .75em}
+.gp-result .gp-score strong {font-size:2.1em}
+.gp-result .gp-score h3 {font-size:1.38em}
+.gp-result .gp-mark {width:2.85em;height:2.85em}
+.gp-split-label {display:flex;align-items:center;justify-content:space-between;gap:.45em;padding:.5em .75em;background:#071f39;border-radius:7px}
+.gp-split-label span {font-weight:750;color:var(--trim);text-align:center}
+.gp-legend {display:flex;gap:.5em 1.4em;flex-wrap:wrap;font-size:.93em}
+.gp-legend span:before {content:"";display:inline-block;width:.8em;height:.8em;background:var(--sky);margin-right:.45em;border-radius:2px}
+.gp-legend span+span:before {background:var(--gold)}
+.gp-pair {padding-top:.5em;border-top:1px solid #365575}
+.gp-pair>.stat-term {font-weight:700}
+.gp-pair>.gp-row {align-items:stretch;gap:1.5em;position:relative}
+.gp-pair>.gp-row::before {content:"";position:absolute;top:0;bottom:0;left:50%;border-left:1px dashed #54718d}
+.gp-pair>.gp-row>div {min-width:0;flex:1}
+.gp-pair b {font:700 1.65em/1.25 var(--display)}
+.gp-pair span {color:#dbeaff}
+.gp-pair .gp-track {margin:.2em 0}
+.gp-post {padding-top:.4em;border-top:1px solid #365575}
+.gp-note {text-align:center;color:var(--muted)}
+.gp-output b {color:var(--aqua)}
+@media (prefers-reduced-motion:no-preference) {
+  .gp-body {animation:gp-appear .18s ease-out both}
+  .gp-track i {animation:gp-fill .3s ease-out;transform-origin:left}
+  .gp-surface canvas {transition:opacity .12s ease-out}
+  @keyframes gp-appear {from {opacity:.4;transform:translateY(4px)}to {opacity:1;transform:none}}
+  @keyframes gp-fill {from {transform:scaleX(0)} to {transform:none}}
+}
+@media(min-width:1450px) {
+  .gp-one .gp-score {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:1120px) {
+  .gp-grid,.gp-scout {grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}
+  .gp-caption {flex-direction:column;align-items:start;justify-content:space-between}
+  .gp-mix {gap:.45em}
+  .gp-surface>div+div .gp-caption {align-items:end;text-align:right}
+  .gp-actions .gp-btn {padding-inline:.75em}
+}
+@media(max-width:830px) {
+  .gp {width:94%;font-size:15px;--pad:15px;--gap:10px}
+  .gp-head {gap:.55em;padding:.72em}
+  .gp-head h2 {font-size:1.65em}
+  .gp-head [data-team-logo] {width:3em;height:3em}
+  .gp-head>div:last-child {font-size:14px}
+  .gp-grid,.gp-scout,.gp-results {grid-template-columns:minmax(0,1fr)}
+  .gp-coach {border:0;padding-top:.75em;margin-top:.68em;border-top:1px solid var(--edge)}
+  .gp-mix {border:0;border-radius:0 0 11px 11px;border-top:1px solid var(--edge)}
+  .gp-caption {flex-direction:row;align-items:center}
+  .gp-surface>div+div .gp-caption {align-items:center;text-align:left}
+  .gp-matrix h3,.gp-opponent h3 {font-size:1.52em}
+  .gp-matrix td {font-size:1.78em}
+  .gp-score h3 {font-size:1.26em}
+  .gp-score strong {font-size:2.2em}
+  .gp-score>div {gap:.55em}
+  .gp-score .gp-mark {width:2.8em;height:2.8em}
+  .gp-opponent .gp-mark {width:3.5em;height:3.5em}
+  .gp-actions {flex-basis:100%}
+  .gp-matrix {gap:.32em}
+  .gp-review .gp-matrix {padding:.5em 0 1em}
+  .gp-break p,.gp-coach p {font-size:1em}
+  .gp-result .gp-score>div {padding:.4em .65em}
+}
+@media(max-width:560px) {
+  .gp-head {flex-wrap:wrap}
+  .gp-head>div:last-child {width:100%;display:flex;align-items:center;justify-content:space-between;margin:0}
+  .gp-score {grid-template-columns:minmax(0,1fr)}
+  .gp .gp-tag {font-size:12px;letter-spacing:.07em}
+  .gp-caption {flex-direction:column;align-items:start}
+  .gp-surface>div+div .gp-caption {align-items:end;text-align:right}
+  .gp-actions .gp-btn {font-size:1em;min-height:54px}
+  .gp-caption output {font-size:2.1em}
+  .gp-pause {gap:.25em}
+  .gp-report-title .gp-btn {width:100%}
+  .gp-matrix th {padding-inline:.08em;font-size:13px}
+  .gp-matrix table {border-spacing:2px}
+  .gp-matrix td {font-size:1.55em}
+  .gp-pair>.gp-row {gap:1em}
+  .gp-score strong {font-size:2em}
+  .gp-score>div {padding:.45em .75em}
+}
+@media (forced-colors:active) {
+  #gp-slider {appearance:auto}
+  .gp-track {border:1px solid CanvasText}
+  .gp-track i {background:Highlight;forced-color-adjust:none}
+}

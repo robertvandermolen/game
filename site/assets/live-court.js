@@ -200,6 +200,7 @@ function court(c){
  // The tip establishes the arrow. Each held ball and period restart flips it.
  function nextPeriod(){
   const half=period===periods/2,title=half?'HALFTIME':'END OF Q'+period
+  if(half&&G.tactics)G.tactics.pause=true
   period++;time=periodLength;fouls=[0,0]
   attack=arrowHome;arrowHome=!arrowHome
   const next=w?'Q'+period:'the second half',poss=teamName(attack)+' start '+next+' with the ball.'
@@ -563,7 +564,7 @@ function court(c){
   }
   skills.set(p,value);return value
  }
- function shot(mine,s,open,choice,initial,target){
+ function shot(mine,s,open,choice,initial,target,coverage){
   const j=s.ids[target],points=s.value[target]
   // A help defender leaves their own assignment open. Passing away from
   // the double team is a real counter, including on a correctly read cut.
@@ -572,7 +573,15 @@ function court(c){
   const odds=points===3?(openShot?.418:.295):short?(openShot?.643:.455):(openShot?.489:.357)
   const ability=skill(mine,j)[points===3?'three':'two']
   const contest=mine?0:(target===choice?.036:(initial===0&&short||initial===1&&j===s.handle||initial===2&&points===3)?.022:0)
-  const chance=limit(odds+ability+(s.fast&&short?.045:0)-contest,.055,.94)
+  // Late help arrives after the initial read. The comparison weights
+  // both rotations. The live attempt faces the committed defense.
+  const value=odds+ability+(s.fast&&short?.045:0)-contest
+  let chance=limit(value,.055,.94)
+  if(mine&&G.tactics){
+   const rate=d=>limit(value+(points===3?(d===1?-.069:.107):(d===0?-.157:.109)),.055,.94)
+   const p=G.tactics.rate()
+   chance=coverage==null?p*rate(0)+(1-p)*rate(1):rate(coverage)
+  }
   return {points,openShot,short,chance}
  }
  // The projection and the play use one tree. A whistle before the shot can
@@ -599,8 +608,8 @@ function court(c){
   const {low,count}=pace(mine,i),late=slowRate(mine,i)
   return late+(1-late)*clamp((low+count-shotLeft)/count)
  }
- const shotsFor=(s,mine,open,choice,initial,target,read=true)=>{
-  const base=shot(mine,s,open,choice,initial,target)
+ const shotsFor=(s,mine,open,choice,initial,target,read=true,coverage)=>{
+  const base=shot(mine,s,open,choice,initial,target,coverage)
   const {openShot,short,points}=base,j=s.ids[target],pass=j!==s.handle,press=!mine&&initial===1
   const defender=skill(!mine,s.ds[target])
   const steal=limit(.026+(pass?.042:0)+(openShot?0:.037)+(press?.071:0)+(s.second?0:mine&&initial===2?.018:0)+defender.steal*.72+skill(mine,s.handle).loose*.46,.009,.225)
@@ -622,7 +631,7 @@ function court(c){
   return {...base,events,dead,errors,steal,reach,whistle,contest,rebound,j,ft:freeRate(mine,j),
     bank:bonus(foulCount(!mine)+1),line:freeRate(mine,s.handle)}
  }
- function shotOdds(mine,i,s=null,whoOpen,initial){
+ function shotOdds(mine,i,s=null,whoOpen,initial,coverage){
   let basket=0,expected=0,take=0,foul=0,blocks=0,clockOut=0
   const plays=s?[s]:mine?[sets[i]]:attacks.map(n=>sets[n])
   for(const play of plays){
@@ -630,7 +639,7 @@ function court(c){
    for(const open of lanes){
     const choice=s?i:open,targets=mine?[choice]:passes(open,choice)
     for(const target of targets){
-     const {points,chance,steal,reach,whistle,contest,ft,bank,line,events,dead,errors}=shotsFor(play,mine,open,choice,s?initial:i,target,!!s)
+     const {points,chance,steal,reach,whistle,contest,ft,bank,line,events,dead,errors}=shotsFor(play,mine,open,choice,s?initial:i,target,!!s,coverage)
      const weight=1/(plays.length*lanes.length*targets.length),attempt=1-steal-reach-dead
      const earned=bank===0?0:bank===1?line:1-(1-line)**2
      const shotScore=contest+(1-contest)*(1-(1-ft)**points)
@@ -643,7 +652,7 @@ function court(c){
     }
    }
   }
-  return {p:mine?basket:1-basket,detail:(mine?'Expected points':'Expected points allowed')+'  '+expected.toFixed(2)+'   ·   '+(mine?'Turnover ':'Steal ')+(take*100).toFixed(1)+'%   ·   Block '+(blocks*100).toFixed(1)+'%   ·   Defensive foul '+(foul*100).toFixed(1)+'%'+(clockOut?'   ·   Clock violation '+(clockOut*100).toFixed(1)+'%':'')}
+  return {expected,p:mine?basket:1-basket,detail:(mine?'Expected points':'Expected points allowed')+'  '+expected.toFixed(2)+'   ·   '+(mine?'Turnover ':'Steal ')+(take*100).toFixed(1)+'%   ·   Block '+(blocks*100).toFixed(1)+'%   ·   Defensive foul '+(foul*100).toFixed(1)+'%'+(clockOut?'   ·   Clock violation '+(clockOut*100).toFixed(1)+'%':'')}
  }
  function hoopMetric(mine,read){
   const note=(mine?'Chance to score':'Chance the '+G.name(false)+' go scoreless')+' on this play, including blocks, violations, steals and free throws. A recovery or retained possession leads to a new call.'+(read?'':' Assumes help goes to the open player on defense and the open player shoots on offense.')
@@ -726,13 +735,22 @@ function court(c){
    }
   })
  }
+ const insideLook=(s,open)=>s!==sets[0]&&open===1?1:0
+ let attempted=null
+ function settle(){
+  if(attempted){
+   G.tactics.record(attempted.zone,us-attempted.before)
+   attempted=null
+  }
+ }
  function read(mine,s,a,open,initial){
   const source=s.handle,nums=jerseys[+!mine]
   const shoot=i=>s.ids[i]
   const who=i=>(mine?s.names[i]:'Cover #'+nums[shoot(i)])
    score(mine?'Offense':'Defense')
   const advise=shotLeft<=4&&time>shotLeft?shotLeft+' seconds on the shot clock!':time===shotTime?clock()+' until the buzzer.':s.second?'Shoot quickly or pass out.':'Take the shot or make a pass.'
-  G.turn({grid:{us:mine,actorId:athlete(mine,s.handle).id},coach:coach(mine,s,open),...hoopMetric(mine,true),kicker:(G.name(mine))+'  /  #'+nums[source]+' has it',title:s.fast?(mine?'Fast break!':'Stop the break'):s.second?(mine?'Second chance':'Defend the rebound'):mine?'Find the shot':'Who gets help?',body:(s.second?(mine?'You kept it. ':'They kept it. '):'')+s.reads[open]+' '+(mine?advise:'Send a second defender. They may pass.'),
+  const tactics=G.tactics&&mine?[[insideLook(s,open)],[2]]:null
+  G.turn({tactics,grid:{us:mine,actorId:athlete(mine,s.handle).id},coach:coach(mine,s,open),...hoopMetric(mine,true),kicker:(G.name(mine))+'  /  #'+nums[source]+' has it',title:s.fast?(mine?'Fast break!':'Stop the break'):s.second?(mine?'Second chance':'Defend the rebound'):mine?'Find the shot':'Who gets help?',body:(s.second?(mine?'You kept it. ':'They kept it. '):'')+s.reads[open]+' '+(mine?advise:'Send a second defender. They may pass.'),
    choices:s.ids.map((j,i)=>({...shotOdds(mine,i,s,open,initial),playerId:athlete(true,mine?j:s.ds[(i+1)%3]).id,name:who(i),desc:mine?'#'+nums[j]+'  ·  '+s.verbs[i]+' '+(i===open?'Open.':'Guarded.'):(i===open?'Open. ':'Guarded. ')+(i===2?'Stop the three.':'Deny the two.')+' '+(j===source?'On the ball.':'Off the ball.'),
     icon:c=>{
      const sm=p=>[6+p[0]*.078,2+p[1]*.099]
@@ -1046,6 +1064,7 @@ function court(c){
   held:['HELD BALL','Two hands on the ball','and a defender tie up the ball.']
  }
  function infraction(mine,s,a,j,kind){
+  settle()
   const [title,captionText,detail]=verdicts[kind],h=s.handle,d=5+h,from=a[h],num=roster(mine,h)
   const name=jerseyName(mine,h),club=teamName(mine),back=teamName(!mine)
   const held=kind==='held',charge=kind==='charge',lob=kind==='out',late=kind==='clock',twice=kind==='double'
@@ -1236,6 +1255,7 @@ function court(c){
   c.fillStyle=tint;c.fillText(right,705,29,209);c.restore()
  }
  function handoff(mine,state,draw,kind,points,text,shooter){
+  settle()
   prev=text
   if(time===0){
    if(!finalPeriod())return nextPeriod()
@@ -1408,7 +1428,8 @@ function court(c){
   const helper=s.ds[(choice+1)%3],source=s.handle
   const target=mine?choice:pick(passes(open,choice))
   const j=s.ids[target],shooter=jerseys[+!mine][j],guard=s.ds[target]
-  const {points,openShot,short,chance,steal,reach,whistle:foulChance,contest,rebound:orb,events}=shotsFor(s,mine,open,choice,initial,target)
+  if(G.tactics&&mine)attempted={zone:+(s.value[target]===3),before:us}
+  const {points,openShot,short,chance,steal,reach,whistle:foulChance,contest,rebound:orb,events}=shotsFor(s,mine,open,choice,initial,target,true,G.tactics?.response)
   const action=rand()
   if(action<steal+reach)return takeAway(mine,s,a,action<steal?guard:s.handle+5,j,action<steal)
   let limit=steal+reach
@@ -1528,6 +1549,15 @@ function court(c){
     G.result(cue,c=>scene(c,1),()=>handoff(mine,finalState,scene,made?'basket':'board',points,message,shooter))
    }})
  }
+ if(G.tactics?.preview)return G.tactics.grid((zone,coverage)=>{
+  let points=0
+  sets.forEach((s,i)=>{
+   for(const open of [0,1,2]){
+    points+=shotOdds(true,zone===1?2:insideLook(s,open),s,open,i,coverage).expected
+   }
+  })
+  return points/9
+ })
  opening()
 })
 })();
@@ -1595,6 +1625,12 @@ register('volleyball', function(G,variant){
  // The opposite attacks from behind the 3 m line when the setter is in
  // the front row. A player who handled touch two cannot take touch three.
  function hitter(ours,lane){
+  // After service the front row can switch lanes. Find the outside and
+  // middle from this rotation. A back-row opposite attacks behind the line.
+  if(G.tactics&&ours){
+   const role=['OH','MB','OPP'][lane]
+   return lineups[0].findIndex((p,i)=>p.position===role&&(i<3||lane===2))
+  }
   const offset=ours?0:6,id=offset+lane
   if(athlete(id).position!=='S')return id
   return offset+lineups[+!ours].findIndex(p=>p.position==='OPP')
@@ -1721,7 +1757,7 @@ register('volleyball', function(G,variant){
   return {plans,unit:'rally',key:'volleyball-'+setNo+'-'+n,half:'Set '+setNo,urgent,remaining,
    intro:'Best of five. '+team(openingServe)+' serve first at 0–0. Sets go to 25, the fifth to 15. Win by two.'}
  }
- function ask(role,kicker,title,body,pts,b,active,note,hint,metric,explanation,forecast,opts,previous){
+ function ask(role,kicker,title,body,pts,b,active,note,hint,metric,explanation,forecast,opts,previous,tactics,assistant){
   top(role);const ids=roster(),n=tally();
   const serving=role==='Serving'||role==='Receiving';
   if(serving){
@@ -1738,7 +1774,7 @@ register('volleyball', function(G,variant){
   const grid={us:active<6,actorId:athlete(active).id}
   const player=i=>role==='Setting'?hitter(true,i):role==='Receiving'?[3,5,4][i]:
    role==='Defending'?opts[i][4]:active
-  G.turn({grid,...(previous?{change:serviceMove(previous,pts,b,ids,active,n)}:{}),coach:gamePlan(role,n,forecast),kicker,title,body,metric,note:explanation,choices:opts.map(([name,desc,route,run],i)=>({name,desc,run,playerId:athlete(player(i)).id,...forecast(i),icon(c){
+  G.turn({grid,tactics,assistant,...(previous?{change:serviceMove(previous,pts,b,ids,active,n)}:{}),coach:gamePlan(role,n,forecast),kicker,title,body,metric,note:explanation,choices:opts.map(([name,desc,route,run],i)=>({name,desc,run,playerId:athlete(player(i)).id,...forecast(i),icon(c){
    const xy=([x,y])=>[4+x*.082,1+y*.09];
    rect(c,9,13,58,32,'#33759d44',1,'#7da9c6',1.4);
    line(c,38,9,38,49,'#adcadd',2);
@@ -1913,6 +1949,7 @@ register('volleyball', function(G,variant){
     G.score(ours,theirs,'Final','Sets won','Final',ours,theirs,results);
     return G.end({kicker:'Final  /  Best of five',title:heading,body:summary,draw:c=>draw(c,1)})
    }
+   if(G.tactics&&setNo===2)G.tactics.pause=true;
    us=them=exchanges=0;setNo++;
    ourServe=nextServe;selectSix(true)
    serve({newSet:true,pts:all,b:[412,163],ids:roster(),changed:false})
@@ -2342,9 +2379,28 @@ register('volleyball', function(G,variant){
    })
   )
  }
+ // Coverage influences both how many blockers close and whether the
+ // hitter gets a clean swing. A bad set cannot win on the first attack.
+ const single=(a,ch,d)=>(a===d?.075:.795)+(a===ch?.12:0)
+ const quality=(a,ch,solo,bonus)=>(solo?.025:-.025)+(a===ch?.008:0)+bonus-(a===1?.042:a===2?.02:0)
+ const finishLane=read=>read===0?1:0
+ function swingRates(a,read,solo,bonus,i){
+  const target=attackRoute(a,i,true),striker=hitter(true,a)
+  const digger=target[1]<260?9:target[1]>382?11:10
+  const ideal=read===2?2:1-read
+  return {...contactRisk(i,!solo,striker),
+   block:i===2?0:blockOdds((i===read?.232:i===ideal?.155:.187)-(solo?.032:0)-bonus*.33,6+a),
+   score:killOdds((i===ideal?.48:i===read?.418:.449)+bonus+exchanges*.068-(i===2?.103:0),striker,digger)}
+ }
+ const pressure=(a,d)=>(a===d?-.093:.104)+(a===1?.05:0)
  function chooseSet(pts,b,ch,id,bonus){
   const names=['High outside','Quick middle','Back set'];
-  const soloRate=a=>a===ch?.664:a===1?.49:.321;
+  const tactics=G.tactics&&athlete(id).position==='S'&&bonus>=-.045?[[0],[1]]:null
+  const soloRate=a=>{
+   if(!tactics||a===2)return a===ch?.664:a===1?.49:.321
+   const p=G.tactics.rate()
+   return p*single(a,ch,0)+(1-p)*single(a,ch,1)
+  }
   ask('Setting','Your second touch  /  #'+home[id],'Pick a hitter',
    'Pass up! Their '+dirs[ch]+' blocker is off the net. Set the ball for one of your three hitters.',
    pts,b,id,G.name(true)+' pass','A set lifts the ball for your hitter.',
@@ -2357,39 +2413,35 @@ register('volleyball', function(G,variant){
     const target=toss(a,true),striker=hitter(true,a);
     return [name+'  #'+home[striker],striker>=3?'Back row. Attack from behind the line.':['Lift it to the top. Defenders have time to move.','A low, fast pass. Timing has to be exact.','Set behind you to the bottom. Harder to control.'][a],
     [[b,target]],()=>{
-     const q=rand()
+     const q=rand(),tracked=tactics&&a<2
      if(q<secondTouch+miscSet(a,bonus,id)){
+      if(tracked)G.tactics.record(a,0)
       const beats=[],double=q<secondTouch
       const finish=double?twice(beats,pts,b,true,id):trouble(beats,pts,true,id,'bad-set')
       return fly(name,'Off balance','Watch the setter and the nearest hitter.',pts,b,beats,finish)
      }
-     const solo=rand()<soloRate(a),helper=a===1?pick([0,2]):1;
+     const solo=rand()<(tracked?single(a,ch,G.tactics.response):soloRate(a)),helper=a===1?pick([0,2]):1;
      const lineRead=pick([0,1,2]),sign=a===2?-1:1;
      const blockY=Y[a]+sign*(lineRead===0?0:lineRead===1?33:12);
      const end=place(pts,{[striker]:attacker(a,true),[6+a]:[447,blockY],[6+helper]:solo?[507,Y[helper]]:[449,blockY+sign*(lineRead===1?-49:48)],
       9:[lineRead===2?708:652,213],10:[lineRead===2?685:574,320],11:[lineRead===2?695:645,423]});
-     const setQuality=(solo?.025:-.025)+(a===ch?.008:0)+bonus;
+     const setQuality=quality(a,ch,solo,bonus)+(tracked?pressure(a,G.tactics.response):0);
      const quick=a===1;
      const beats=[[quick?.77:1.19,end,target,quick?21:56,solo?'One blocker closes in':'Two blockers close in',striker]];
      fly(name,'The set is up','Watch where the '+G.name(false)+' move their blockers.',pts,b,beats,()=>{
       G.report?.('#'+home[striker]+' faces '+(solo?'one blocker.':'two blockers.'));
       G.note({headline:'SET TO #'+home[striker],tag:G.name(true).toUpperCase()+'   /   RALLY '+tally(),tone:solo?'good':'neutral',
        detail:'Your hitter faces '+(solo?'one blocker.':'two blockers.')});
-      swing(end,target,a,lineRead,solo,setQuality-(quick?.042:a===2?.02:0))
+      swing(end,target,a,lineRead,solo,setQuality,tracked)
      })
     }]
-   })
+   }),null,tactics
   )
  }
- function swing(pts,b,a,read,solo,bonus){
+ function swing(pts,b,a,read,solo,bonus,tracked){
   const targets=depth.map(j=>attackRoute(a,j,true)),hint=['The straight shot is covered.','The block shifts toward the middle.','Their back row is deep.'];
-  const ideal=read===2?2:1-read;
   const striker=hitter(true,a),digger=i=>targets[i][1]<260?9:targets[i][1]>382?11:10
-  const hitRates=i=>({
-   ...contactRisk(i,!solo,striker),
-   block:i===2?0:blockOdds((i===read?.232:i===ideal?.155:.187)-(solo?.032:0)-bonus*.33,6+a),
-   score:killOdds((i===ideal?.48:i===read?.418:.449)+bonus+exchanges*.068-(i===2?.103:0),striker,digger(i))
-  });
+  const hitRates=i=>swingRates(a,read,solo,bonus,i);
   ask('Attacking','Your third touch  /  #'+home[striker],'Find the gap',
    (solo?'One blocker jumps. ':'Two blockers jump. ')+hint[read]+' Make this hit count.',
    pts,b,striker,G.name(true)+' attack','A hit must cross the net on your third touch.',
@@ -2405,6 +2457,7 @@ register('volleyball', function(G,variant){
      const out=q>=play;
      const blocked=!out&&i!==2&&rand()<block;
      const winner=!out&&!blocked&&rand()<score;
+     if(tracked)G.tactics.record(a,+(winner||(out&&q>=play+err)));
      const rec=digger(i)
      credit(striker,{attacks:1})
      const end=place(pts,{[rec]:winner||out?lerp(pts[rec],target,.34):near(target,14,19)});
@@ -2426,10 +2479,29 @@ register('volleyball', function(G,variant){
       }else{credit(rec,{digs:1});exchanges++;done=theirPass(beats,end,0,rec)}
      }
      fly(name,'Over the net','Can the '+G.name(false)+' keep your attack off the floor?',pts,b,beats,done);
-   }])
+   }]),null,null,tracked?finishLane(read):null
   )
  }
  selectSix(true)
+ if(G.tactics?.preview)return G.tactics.grid((a,d)=>{
+  let chance=0
+  for(let i=0;i<6;i++){
+   const id=setBy[0]=setPlayer(true,-1)
+   const usable=1-secondTouch-miscSet(a,0,id)
+   // Average the first clean pass and clean passes following one or
+   // two exchanges. The same rally-depth adjustment applies in play.
+   for(exchanges=0;exchanges<3;exchanges++)
+   for(const ch of depth)for(const read of depth)for(const solo of [false,true]){
+    const weight=solo?single(a,ch,d):1-single(a,ch,d)
+    const bonus=quality(a,ch,solo,0)+pressure(a,d)
+    const r=swingRates(a,read,solo,bonus,finishLane(read))
+    chance+=usable*weight*(r.touch+r.tool+r.play*(1-r.block)*r.score)
+   }
+   rotation=rotation.map((row,index)=>rotate(row,!index))
+   selectSix(false)
+  }
+  return chance/(6*3*9)
+ })
  serve()
 });
 })();

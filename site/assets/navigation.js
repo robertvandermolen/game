@@ -66,20 +66,22 @@ function link(page, label, active, symbol, section) {
 export function renderNavigation(route, allowed, league, busy) {
   const day = league?.gameDay;
   const play = allowed("game-day");
+  const planning = !!league?.gamePlan && allowed("game-plan");
   const coaching = !!league?.coach && allowed("coach");
   const games = allowed("schedule") && !!league?.season;
   const inTeam = route.page === "fixture" || myTeam.some(([page]) => route.page === page);
-  const inGames = ["schedule", "opening-five", "results", "game-day", "coach"].includes(route.page);
+  const inGames = ["schedule", "opening-five", "results", "game-day", "coach", "game-plan", "fixture-plan"].includes(route.page);
   const tools = inTeam ? (league?.season ? myTeam : myTeam.filter(([page]) => page !== "season-analysis")
     .map(item => item[0] === "playing-time" ? ["playing-time", "Start Season"] : item)) : inGames ? [
+    ...(planning ? [["game-plan", "Game Plan"]] : []),
     ...(coaching ? [["coach", league.coach.film ? "Film Room" : league.coach.review ? "Coaching Review" : "Coach Game"]] : []),
     ["game-day", ({ prepare: "Matchups", first: "Matchups", lab: "Ranking Lab", second: "Matchups" })[day?.stage] || "Predictions"],
     ["game-day", "Lineup", "lineup"], ["schedule", "Schedule"], ["opening-five", "Opening Five"], ["results", "Results"],
     ["game-day", "Elo", "elo"], ["game-day", "Comparisons", "comparison"]
   ] : [];
   const links = tools.filter(([key, , section]) =>
-    !(route.page === "opening-five" && ["game-day", "coach"].includes(key)) && allowed(key, section) && (inTeam || key === "game-day" || key === "coach" || games))
-    .map(([page, title, section]) => link(page, title, route.page === page &&
+    !(route.page === "opening-five" && ["game-day", "coach"].includes(key)) && allowed(key, section) && (inTeam || key === "game-day" || key === "coach" || key === "game-plan" || games))
+    .map(([page, title, section]) => link(page, title, (route.page === page || route.page === "fixture-plan" && page === "game-plan") &&
       (route.section === section || route.section === "custom" && !section && day.stage === "lab"), null, section));
   const inOffice = !inTeam && !inGames && route.page !== "home";
   if (inOffice && route.page !== "front-office" || inGames && ["elo", "custom", "comparison"].includes(route.section)) {
@@ -95,7 +97,7 @@ export function renderNavigation(route, allowed, league, busy) {
     <nav aria-label="Team navigation">
       ${link("home", "Team Home", route.page === "home", "home")}
       ${link("roster", "My Team", inTeam, "team")}
-      ${coaching || play || games ? link(coaching ? "coach" : play ? "game-day" : "schedule", "Game Day", inGames, "day") : ""}
+      ${planning || coaching || play || games ? link(planning ? "game-plan" : coaching ? "coach" : play ? "game-day" : "schedule", "Game Day", inGames, "day") : ""}
       ${link("front-office", "Front Office", inOffice, "office")}
     </nav>
     <button type="button" class="management-logout" data-logout${busy ? " disabled" : ""}>${icon("exit")}Log Out</button>

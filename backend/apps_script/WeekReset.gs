@@ -98,6 +98,12 @@ var WeekResetCore = (function () {
       description: 'Clear the practice archive, schedule, later games, recordings and performance report. Keep the original coached final, review and both board reports.',
       hasProgress: function (league) { return !!(league.practice || league.fixtures); },
       clear: function (league) { delete league.fixtures; delete league.practice; }
+    },
+    week10: {
+      label: 'Week 10 · Pick Your Poison',
+      description: 'Clear both Game Plan fixtures, recordings, coaching breaks and tactical report. Restore the Week 9 standings, polls and rankings. Preserve practice and its two results.',
+      hasProgress: function (league) { return !!league.fixtures && leagueRules().fixtureRules().has10(league); },
+      clear: function (league) { if (league.fixtures) leagueRules().fixtureRules().clear10(league); }
     }
   };
   function normalizedRules(rules) {

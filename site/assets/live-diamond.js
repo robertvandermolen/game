@@ -526,19 +526,31 @@ register('baseball',function(G,variant){
   return {power,pressure,touch,command,patience,gloves}
  }
  const outsideRate=(kind,xy)=>limit((bat?.39:xy[0]===441&&xy[1]===393?.035:[.23,.37,.445][kind])+matchup.command,.01,.57);
- const swingRate=(i,outside,strikes=S)=>{
+ // A rise ball stays in the hard group. A baseball slider changes
+ // speed and shape. Each pitch keeps its normal target and movement.
+ const groups=soft?[[0,1],[2]]:[[0],[1,2]];
+ const speed=i=>+(i>(soft?1:0));
+ const timing=(kind,read)=>!G.tactics||bat?0:speed(kind)===read?1:-1;
+ const swingRate=(i,outside,strikes=S,read)=>{
   if(bat&&i===2)return 0;
   if(!outside)return bat?1:strikes===2?.92:.75;
   // A check swing on a clear miss leaves the pitch a ball.
   const chase=bat?(i===0?.45:.77):.27;
-  return limit(chase-(matchup.patience-.105)*1.45,.09,.95)
+  return limit(chase-(matchup.patience-.105)*1.45-.11*timing(i,read),.09,.95)
  }
- const touchRate=(i,kind,repeated,outside,center)=>clamp((bat?(i===0?.885:.655):.67+(kind===0?.08:0)+(repeated?.13:0))-(outside?.36:0)+(center&&!outside?.12:0)+matchup.touch);
+ const touchRate=(i,kind,repeated,outside,center,read)=>clamp(
+  (bat?(i===0?.885:.655):.67+(kind===0?.08:0)+(repeated?.13:0))-
+  (outside?.36:0)+(center&&!outside?.12:0)+matchup.touch+
+  timing(kind,read)*(soft&&kind===2?.21:.175));
  const foulRate=n=>n<3?(bat?.18:.16):0;
  const loftRate=deep=>deep?.59:.245,catchRate=deep=>limit((deep?.665:.795)-matchup.pressure,.5,.92);
  const homeRate=()=>limit(.37+(matchup.power-.085)*1.9,.12,.64);
  const fieldedRate=deep=>limit((deep?.595:.68)-matchup.pressure,.36,.88);
- const carryRate=(i,kind,repeat)=>bat?(i===1?1:.135):repeat||kind===0?1:.135;
+ const carryRate=(i,kind,repeat,read)=>{
+  if(bat)return i===1?1:.135;
+  if(!G.tactics)return repeat||kind===0?1:.135;
+  return clamp((speed(kind)?.35:.48)+(repeat?.16:0)+timing(kind,read)*.26)
+ };
  const fieldSpot=(f,loft)=>{
    const dest=[[182,193],[435,124],[645,196]][f-6].slice();
    if(!loft)dest[1]+=35;
@@ -568,15 +580,21 @@ register('baseball',function(G,variant){
  const baseMask=()=>r.reduce((mask,id,k)=>mask|(id?1<<k:0),0);
  const battingPitches=[0,0,1,2];
  const battingTargets=[...zones,[441,393]];
- function pitchRates(i,n,balls=B,strikes=S,occupied=baseMask()){
+ function pitchRates(i,n,balls=B,strikes=S,occupied=baseMask(),read){
+  if(!bat&&G.tactics&&read==null){
+   const p=G.tactics.rate();
+   const a=pitchRates(i,n,balls,strikes,occupied,0),b=pitchRates(i,n,balls,strikes,occupied,1);
+   for(const k of Object.keys(a))a[k]=p*a[k]+(1-p)*b[k];
+   return a
+  }
   const xy=target(i),center=xy[0]===441&&xy[1]===393;
   const repeat=!bat&&prev===i&&loc===xy.join();
-  const outside=outsideRate(i,xy),carry=carryRate(i,i,repeat);
+  const outside=outsideRate(i,xy),carry=carryRate(i,i,repeat,read);
   let ball=0,strike=0,foul=0,hit=0,home=0,fieldError=0,badThrow=0,wild=0,passed=0,strayStrike=0;
   for(const miss of [false,true]){
    const p=miss?outside:1-outside;
-   const swing=swingRate(i,miss,strikes);
-   const touch=middle=>touchRate(i,i,repeat,miss,middle);
+   const swing=swingRate(i,miss,strikes,read);
+   const touch=middle=>touchRate(i,i,repeat,miss,middle,read);
    // Three of the four opposing targets are off-center. The two fastball
    // entries give that pitch twice the weight of each other pitch.
    const contact=swing*(bat?mix(touch(false),touch(true),1/battingTargets.length):touch(center));
@@ -727,7 +745,7 @@ register('baseball',function(G,variant){
   const num=number();
   const choices=(bat?swings:pitches).map((name,i)=>({name:aim?['Fastball',soft?'Rise ball':'Slider','Changeup'][i]:name,desc:bat?bats[i]:aim?['Use speed. A pitch in the middle is easier to hit.',soft?'Make the ball climb toward your target.':'Make the ball bend toward your target.','Throw a slower pitch to draw an early swing.'][i]:tips[i],icon:c=>icon(c,i),run:()=>advance(i)}));
   const kicker=(bat?'Your batter #'+batter:'Your pitcher #'+num)+(aim?' · '+location():'')+'  /  '+bases();
-  G.turn({grid:grid(),change,coach:strategy(),...pitchForecast(choices),kicker,title:firstPitch?'First pitch':bat?'Read the pitch':S===2?'One strike away':'Choose a pitch',body:info,choices,draw:view,
+  G.turn({grid:grid(),tactics:G.tactics&&!bat?groups:null,change,coach:strategy(),...pitchForecast(choices),kicker,title:firstPitch?'First pitch':bat?'Read the pitch':S===2?'One strike away':'Choose a pitch',body:info,choices,draw:view,
    snapshot:()=>aim,restore:a=>{aim=a;turn(last)},aim:bat?null:(x,y)=>{if(x<345||x>=537||y<273||y>=513)return;let tx=377+Math.floor((x-345)/64)*64,ty=313+Math.floor((y-273)/80)*80;aim=aim&&aim[0]===tx&&aim[1]===ty?null:[tx,ty];turn(last)}
   })
  }
@@ -793,14 +811,15 @@ register('baseball',function(G,variant){
   const outside=rand()<outsideRate(kind,xy);
   if(outside){if(y===473)y+=60;else if(y===313)y-=65;else x=x<441?318:568}
   const repeated=!bat&&prev===kind&&loc===xy.join();prev=kind;loc=xy.join();
-  const swing=rand()<swingRate(i,outside);
-  const chance=touchRate(i,kind,repeated,outside,xy.join()==='441,393');
+  const swing=rand()<swingRate(i,outside,S,G.tactics?.response);
+  const chance=touchRate(i,kind,repeated,outside,xy.join()==='441,393',G.tactics?.response);
   const touch=swing&&rand()<chance;
   const foul=touch&&rand()<foulRate(consecutive);
   const fair=touch&&!foul;
   const choice=(bat?swings:aim?['Fastball',soft?'Rise ball':'Slider','Changeup']:pitches)[i]+(aim?' · '+location():'');
   const strike=swing||!outside;
   const finalStrike=!fair&&!foul&&strike&&S===2;
+  if(G.tactics&&!bat)G.tactics.record(speed(kind),+(!fair&&strike&&(!foul||S<2)));
   let title=fair?'In play!':foul?'Foul ball':!strike?(B===3?'Ball four':'Ball '+(B+1)):finalStrike?'Strike three':'Strike '+(S+1);
   const reason=foul?'The ball goes foul.':!strike?(bat&&i!==2?'The hitter checks the swing outside the zone.':'The pitch misses the zone.'):swing?'The swing misses.':'It crossed the strike zone.';
   const walk=!strike&&B===3,livePitch=!touch&&!finalStrike&&!walk;
@@ -910,6 +929,7 @@ register('baseball',function(G,variant){
   function resume(){
    if(done)return G.end({kicker:phase+'  /  Final',title:ending,body:msg,draw:beat?c=>outFrame(c,beat,draw,1,true):c=>finishView(c,1)});
    if(third){
+    if(G.tactics&&bottom()&&inning===(soft?3:4))G.tactics.pause=true;
     bat=!bat;inning=nextInning;r=[0,0,0];outs=0;
     const changes=startHalf();
     return turn((beat?.kind==='catch'?'Fly out ends the half. ':'')+(bottom()?'Bottom':'Top')+' of the '+ordinal(inning)+'. '+situation+' #'+batter+' is up. '+changes,switchSides(phase))
@@ -1279,7 +1299,7 @@ register('baseball',function(G,variant){
   }})
  }
  function contact(i,kind,repeated){
-  const deep=rand()<carryRate(i,kind,repeated);
+  const deep=rand()<carryRate(i,kind,repeated,G.tactics?.response);
   const loft=rand()<loftRate(deep);
   if(!loft&&rand()<fieldedRate(deep))return infield(i,deep);
   const caught=loft&&rand()<catchRate(deep);
@@ -1533,6 +1553,22 @@ register('baseball',function(G,variant){
     }})
    }
   }})
+ }
+ if(G.tactics?.preview){
+  bat=false;
+  return G.tactics.grid((group,read)=>{
+   let p=0;
+   const types=groups[group],lineup=order();
+   for(const hitter of lineup){
+    batter=hitter.number;
+    matchup=matchupForPitch();
+    for(const i of types){
+     const r=pitchRates(i,0,0,0,0,read);
+     p+=r.strike+r.foul
+    }
+   }
+   return p/(lineup.length*types.length)
+  })
  }
  startHalf();turn()
 });

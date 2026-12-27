@@ -1,16 +1,17 @@
 /* One mounted Week 7 broadcast. Playback and server save progress are
  * independent. Only a confirmed write gets an "All plays saved" label. */
-import './live-film.js?v=20261226-facility';
-import './live-diamond.js?v=20261226-facility';
-import './live-field.js?v=20261226-facility';
-import './live-court.js?v=20261226-facility';
-import './live-decisions.js?v=20261226-facility';
+import './live-film.js?v=20261227-poison';
+import './tactics.js?v=20261227-poison';
+import './live-diamond.js?v=20261227-poison';
+import './live-field.js?v=20261227-poison';
+import './live-court.js?v=20261227-poison';
+import './live-decisions.js?v=20261227-poison';
 import {liveArt} from './live-art.js';
 import {liveLayout} from './live-layout.js?v=20261226-sync1';
 import {renderLogo} from './branding.js?v=20261221-week2';
 import {sportLabel} from './catalog.js?v=20261221-week2';
 import {workingButton,workingNotice} from './working.js?v=20261223-progress';
-import {bindStatHelp,statTerm} from './stat-help.js?v=20261226-facility';
+import {bindStatHelp,statTerm} from './stat-help.js?v=20261227-poison';
 
 const canvas=(w,h)=>{const el=document.createElement('canvas');el.width=w;el.height=h;return el;};
 
@@ -162,7 +163,7 @@ export function mountGame(host,coach,view,rerender,{save,blocked,readOnly,sync:c
    const scope=wholeGame?'game':$('throughHalf').checked?'period':'unit';
    const action={step:'delegate',scope,plan:picked,frequency,watch,returnClose:$('planPause').checked};
    delete view.manual;
-   view.group={start:game.events.length,action,name:wholeGame?gamePlans[sport[2]][picked][0]:scene.coach.plans[picked].name,unit:scene.coach.unit};
+   view.group={start:game.events.length,action,name:wholeGame||coach.strategy?instructions[sport[2]][picked][0]:scene.coach.plans[picked].name,unit:scene.coach.unit};
    submit(action)
  }
  function takeControl(){
@@ -370,6 +371,16 @@ const gamePlans={
  soccer:[['Play wide','Use the wings and cover open runners on defense.'],['Go direct','Attack through the middle and defend the center.']],
  volleyball:[['Keep it in play','Serve and receive down the middle. Cover tips, set high outside and favor soft shots.'],['Apply pressure','Vary serve depth, read the server, block at the net and mix straight and diagonal hits.']]
 };
+// Keep the established secondary instructions for defense, reads and
+// baserunning. Never promise a particular play on a mixed tactical call.
+const supportingPlans={
+ baseball:[['Work the count','Take the first pitch and hold runners.'],['Push for runs','Swing for power and take chances on the bases.']],
+ football:[['Play for position','Favor short gains and kicks on fourth down.'],['Push downfield','Take chances on fourth down and returns.']],
+ basketball:[['Defend inside','Protect the paint on defense.'],['Defend outside','Cover their outside shooters.']],
+ soccer:[['Cover runners','Track runs on the wings.'],['Cover the middle','Defend the center.']],
+ volleyball:[['Keep it in play','Serve down the middle and cover tips.'],['Apply pressure','Vary serve depth and block at the net.']]
+};
+const instructions = coach.strategy ? supportingPlans : gamePlans;
 function planPreview(){
  if(cannotPlay()||mode!=='turn'||runPlan||recap||scene.ceremony||!scene.coach)return;
  const {remaining}=decisions();
@@ -401,7 +412,8 @@ function configurePlan(whole){
  $('planTitle').textContent='Fast-forward game';
  const limits={'at-bat':'the next batter or a change of sides',series:'the end of this two-snap series or a change of possession',attack:'the end of this attack',rally:'the end of this rally',possession:'the next possession'};
  const brief='Pick a plan. Your assistant makes the calls until '+limits[meta.unit]+'.';
- $('planBlurb').textContent=whole?'Choose how your team will play. Watch or jump to the recap. Turn off pauses to finish without interruptions.':meta.urgent?meta.urgent+' Your assistant will handle this call only.':brief;
+ const planNote = coach.strategy ? 'Your assistant follows the '+coach.strategy.current+'% / '+(100-coach.strategy.current)+'% mix when both tactics are available. Choose an instruction for other calls.'+(coach.strategy.breakIndex==null?' We’ll still stop for the coaching break.':'') : '';
+ $('planBlurb').textContent=planNote||(whole?'Choose how your team will play. Watch or jump to the recap. Turn off pauses to finish without interruptions.':meta.urgent?meta.urgent+' Your assistant will handle this call only.':brief);
  const segment={football:'this drive',soccer:'this half',volleyball:'this set',basketball:meta.half?.startsWith('OT')?'overtime':sport[0]==='wbb'?'this quarter':'this half'};
  $('extendedLabel').textContent=segment[sport[2]]?'Continue through '+segment[sport[2]]:'Continue until three outs this half-inning';
  $('halfScope').hidden=whole||!meta.half||!!meta.urgent;
@@ -409,6 +421,7 @@ function configurePlan(whole){
  $('throughHalf').onchange=()=>{
   const extended=$('throughHalf').checked;
   $('planScope').textContent=extended?meta.half:unitText(meta.unit);
+  if(planNote)return;
   $('planBlurb').textContent=extended&&['basketball','soccer','volleyball'].includes(sport[2])?'The assistant plays to the end of '+segment[sport[2]]+'. You can take over after this sequence.':extended?(sport[2]==='football'?'Stop at a score, a change of possession or halftime. You can take over after this sequence.':'Your assistant follows this plan until the teams switch sides or the game ends. You can take over after this sequence.'):brief;
  };
  $('planPauseRow').hidden=!whole&&!!meta.urgent;
@@ -430,12 +443,12 @@ function configurePlan(whole){
  meta.plans.forEach((p,j)=>{
   if(!whole&&p.oneCall)p=p.oneCall;
   const call=scene.choices[p.index];
-  const [name,desc]=whole?gamePlans[sport[2]][j]:[p.name,p.desc];
+  const [name,desc]=whole||coach.strategy?instructions[sport[2]][j]:[p.name,p.desc];
   const b=document.createElement('button');buttons.push(b);b.className='planOption';b.setAttribute('aria-pressed','false');
   b.innerHTML='<strong></strong><span></span><small></small>';
   b.querySelector('strong').textContent=name;
   b.querySelector('span').textContent=desc;
-  b.querySelector('small').textContent='First call  ·  '+call.name+'  /  '+scene.metric+' '+optionText(call);
+  if(!coach.strategy)b.querySelector('small').textContent='First call  ·  '+call.name+'  /  '+scene.metric+' '+optionText(call);
   b.onclick=()=>{picked=j;buttons.forEach((el,i)=>el.setAttribute('aria-pressed',i===j?'true':'false'));planButtons()};
   $('planChoices').append(b)
  });
@@ -629,6 +642,12 @@ function show(){
      startEvent()
    }
    const prior=runPlan;runPlan=null;
+   if(coach.stage==='break'&&game.atBreak&&!prior?.replaying){
+     delete view.group;
+     locked=true;
+     queueMicrotask(()=>{if(!disposed)rerender()});
+     return
+   }
    if(prior?.replaying) {
      if(view.replay!=null){
        delete view.replay;delete view.replaySingle;return rerender()

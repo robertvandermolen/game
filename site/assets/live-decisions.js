@@ -111,6 +111,7 @@ var LiveDecisions = (function () {
   function start(input,stream) {
     const g={version:3,statsVersion:4,home:input.home,tape:[],calls:[],automaticCount:0,
       frequency:50,returnClose:true,segmentStart:0,policy:null};
+    if(input.strategy)g.atBreak=false;
     checkpoint(input,g,open(input,g,stream),false);return g;
   }
   function commit(input,g,f,i,auto,stream) {
@@ -126,6 +127,18 @@ var LiveDecisions = (function () {
     const row={...before,...after,choice:i,aim,film:values,automatic:!!auto,plan:auto||null,score,play,
       title:choice.name,outcome,headline:cue?.headline||f.s.beat?.title||choice.name,
       clockEnd:f.s.board[3]||f.s.board[4],deltas,kinds:f.s.shots};
+    const tactics=f.G.tactics;
+    if(tactics?.last) {
+      row.tactic=tactics.last;
+      // The read after a pass and the swing after a set can change
+      // hands. Credit the caller of the original route, not its finish.
+      row.tacticAutomatic=o.tactics?row.automatic:g.tape[g.tape.length-1].automatic;
+    }
+    if(tactics?.pause) {
+      if(input.strategy.breakIndex!=null || g.breakScore)fail();
+      g.atBreak=true;
+      g.breakScore=input.sportKey.endsWith('volleyball')?f.s.board.slice(5,7):score.slice();
+    }
     if(auto)g.automaticCount++;
     else {
       g.calls.push({...g.pending,selection:play,outcome,afterWin:after.win,afterDraw:after.draw});
@@ -137,6 +150,7 @@ var LiveDecisions = (function () {
       (Number.isInteger(meta.remaining)?meta.remaining>8-g.calls.length:g.tape.length<12));
   }
   function apply(input,saved,action,stream,session) {
+    if(saved.atBreak)fail('Resolve the coaching break before the next play.');
     const step=action.step;
     const fields=step==='choose'?['optionId','aim','manual']:['scope','plan','frequency','returnClose','watch'];
     if(!['choose','delegate'].includes(step)||action.index!==saved.calls.length||action.eventIndex!==saved.tape.length||
@@ -170,7 +184,7 @@ var LiveDecisions = (function () {
     if(policy) {
       const game=policy.scope==='game';
       let n=0;
-      while(f.s.mode==='turn') {
+      while(f.s.mode==='turn' && !g.atBreak) {
         meta=f.s.scene.coach;
         if(!allowed(meta,g,input)) {g.reason='Your next decision is required.';break;}
         if(n && (policy.one || policy.scope==='unit'&&meta.key!==policy.key ||
@@ -189,7 +203,14 @@ var LiveDecisions = (function () {
         const p=meta.plans[input.staffChoice ? input.staffChoice(meta.key) : policy.plan];
         if(!p)break;
         const pick=(!game&&!n&&p.oneCall)||p;
-        commit(input,g,f,pick.index,pick.name,stream);n++;
+        const scene=f.s.scene;
+        let index=scene.assistant??pick.index;
+        if(input.strategy && scene.tactics) {
+          const draw=stream('tactic-'+g.tape.length);
+          const options=scene.tactics[draw()*100<input.strategy.current?0:1];
+          index=options[Math.floor(draw()*options.length)];
+        }
+        commit(input,g,f,index,scene.tactics?'Game plan':pick.name,stream);n++;
       }
     }
     g.policy=policy?.scope==='game'&&policy.frequency>0&&policy.frequency<100&&f.s.mode==='turn'?policy:null;
@@ -199,6 +220,7 @@ var LiveDecisions = (function () {
   function project(input,g,offset=0,calls=0) {
     const last=g.tape[g.tape.length-1]||g.pending;
     return {version:3,statsVersion:4,syncId:syncId(g),policy:g.policy||null,opening:g.opening,frequency:g.frequency,returnClose:g.returnClose,
+      ...(g.atBreak!==undefined?{atBreak:g.atBreak}:{}),...(g.breakScore?{breakScore:g.breakScore}:{}),
       activePlan:g.policy?.plan??null,automaticCount:g.automaticCount,segmentStart:g.segmentStart,
       resume:g.resume||false,resumeNonce:g.resumeNonce||null,reason:g.reason||'',score:g.score,win:last.win,draw:last.draw,
       calls:g.calls.slice(calls),events:g.tape.slice(offset),pending:g.pending,finished:g.finished};
@@ -264,7 +286,7 @@ var LiveDecisions = (function () {
     const input={...coach,usageAdjustment:coach.plan?.applies?coach.plan:null};
     const saved={...game,tape:game.events};
     const next=batch(input,saved,{stage:'call',step:'batch',syncId:game.syncId,entries:[entry]});
-    return {...coach,stage:next.finished?'finish':'call',game:project(input,next)};
+    return {...coach,stage:next.atBreak?'break':next.finished?'finish':'call',game:project(input,next)};
   }
   return {advance,start,apply,project,batch,token};
 }());

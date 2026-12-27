@@ -186,6 +186,7 @@ register('football',function(G){
   clock('0:00',half?'Halftime':'Quarter end','End of Q'+q);
   report(title+'. '+sub);
   board(title,sub,half?!opening:hasBall,()=>{
+   if(half&&G.tactics)G.tactics.pause=true;
    q++;time=Q;
    const substitution=changeUnit();
    if(substitution){
@@ -539,7 +540,8 @@ register('football',function(G){
    +(deep?.11*(form(s.us,0,1)+form(s.us,k+2,1)):0),.144);
  const runRange=(s,d)=>{
   const shift=Math.round(bounded(.76*carrierEdge(s,1)-4.3*tackleEdge(s)+.68*(form(s.us,1,3)-frontForm(!s.us)),1));
-  return [[-3,3],[2,7],[4,9]][d].map(y=>y+shift)
+  const ranges=s.tactical?[[-1,5],[2,7],[4,9]]:[[-3,3],[2,7],[4,9]];
+  return ranges[d].map(y=>y+shift)
  };
  const scrambleRange=(s,d)=>(d===2?[3,9]:[0,5]).map(y=>y+Math.round(bounded(carrierEdge(s,0),1)));
  const sackRange=[3,6],bonusRange=[6,13],extraRange=open=>[0,open?4:1];
@@ -871,7 +873,8 @@ register('football',function(G){
  }
  function coverage(s,i,d){
   const covers=d===0?[false,false]:d===1?[i===1,true]:[true,i===2&&!s.us];
-  return covers.map((v,k)=>(v?(s.us?.24:.25):(s.us?.75:.79))-
+  const openWindow=v=>s.tactical&&d!==0?(v?.11:.22):v?(s.us?.24:.25):(s.us?.75:.79);
+  return covers.map((v,k)=>openWindow(v)-
    bounded(3.8*edge(!s.us,18+k,'interceptions','snaps',.005,180),.064));
  }
  const yardGoal=s=>Math.min(s.y-s.to,s.n===1?4:s.n===2?Math.ceil((s.y-s.to)/2):s.y-s.to);
@@ -885,7 +888,11 @@ register('football',function(G){
   note+=!s.us?' Includes how often they change the play suggested by their formation.':read?' Includes the rush and any yards after a catch.':` The defense can shift at the snap. Pass estimates assume #${shirt(true,2)} gets the ball unless only #${shirt(true,3)} is open.`;
   return {metric,note:note+' A pre-snap whistle means no gain. Shown gains precede enforcement of live-ball penalties.'}
  }
- function snapOdds(s,choice,plan=null){
+ // Run support sends pressure. Otherwise the secondary splits between
+ // short and deep coverage. A called pass includes its subsequent QB read.
+ const coverRate=(p,d)=>d===0?p:(1-p)/2;
+ const passingRoutes=s=>s.y-s.to>=8&&s.n>=3?[2]:s.y<10?[1]:[1,1,2];
+ function snapOdds(s,choice,plan=null,defensiveRate){
   const goal=yardGoal(s);
   if(s.us&&choice===3){
    const risk=blockRisk(s,'fg'),p=rateOfKick(s)*(1-risk);
@@ -949,11 +956,12 @@ register('football',function(G){
    }
   }
   if(plan)branches(plan.i,plan.d,1,plan.open,choice);
+  else if(s.tactical)for(let d=0;d<3;d++)scenarios(choice,d,coverRate(defensiveRate??G.tactics.rate(),d));
   else if(s.us)for(let d=0;d<3;d++)scenarios(choice,d,(d===s.look?stayHome:0)+(1-stayHome)/3);
   else for(let i=0;i<3;i++)scenarios(i,choice,(i===s.look?formationRate:0)+(1-formationRate)/3);
   const p=clamp(s.us?cleared:1-cleared);
   const detail=(s.us?'Expected gain  ':'Expected gain allowed  ')+expected.toFixed(1)+' yd'+(touchdown>0?' · '+(100*touchdown).toFixed(1)+'% touchdown':'');
-  return {p,detail:detail+(interceptions?' · '+pct(interceptions)+' intercepted':'')+(fumbles?' · '+pct(fumbles)+' fumble':'')+(sacks?' · '+pct(sacks)+' sack':'')+' · '+pct(flags)+' flag'}
+  return {p,expected,detail:detail+(interceptions?' · '+pct(interceptions)+' intercepted':'')+(fumbles?' · '+pct(fumbles)+' fumble':'')+(sacks?' · '+pct(sacks)+' sack':'')+' · '+pct(flags)+' flag'}
  }
  function hands(s,i,d){
   const {o,y}=setup(s),targets=endPoints(s,i),routes=targets.map((v,k)=>route(i,o[2+k],v,k));
@@ -1103,17 +1111,21 @@ register('football',function(G){
   return meta
  }
  function play(s,i){
-  const defenseCall=s.us?(rand()<stayHome?s.look:pick([0,1,2])):i;
+  const defenseCall=s.tactical?(G.tactics.response?pick([1,2]):0):s.us?(rand()<stayHome?s.look:pick([0,1,2])):i;
   const offenseCall=s.us?i:rand()<formationRate?s.look:pick([0,1,2]);
   const [jump,offside]=preRates(offenseCall,defenseCall),whistle=rand();
-  if(whistle<jump+offside)return flag(s,whistle<jump?'falseStart':'offside');
+  if(whistle<jump+offside) {
+   if(s.tactical)G.tactics.record(+(i!==0),0);
+   return flag(s,whistle<jump?'falseStart':'offside');
+  }
   const plan=hands(s,offenseCall,defenseCall);
   if(s.us&&[1,2].includes(i)){
    G.animate({eventKind:'coverage',eventSide:s.us,kicker:calls[i],title:'Read the coverage',body:`Watch #${shirt(true,2)} on the left and #${shirt(true,3)} on the right.`,duration:1.1,draw(c,p){progress(c,plan,p*.35)},done(){
     G.report?.(plan.open[0]?(plan.open[1]?'Both receivers are open.':`#${shirt(true,2)} is open on the left.`):plan.open[1]?`#${shirt(true,3)} is open on the right.`:'Both receivers are covered.');
     const uncovered=plan.open[0]?(plan.open[1]?'Both receivers are open.':`#${shirt(true,2)} is open on the left.`):plan.open[1]?`#${shirt(true,3)} is open on the right.`:'Both receivers are covered.';
     G.note({headline:'Play in progress',tag:`${G.name(true)} offense`,detail:uncovered+' Same down. Choose who gets the ball.',next:down(s),tone:'neutral'});
-    ask({grid:grid('read',true,s),coach:coach(s,[],plan),...yardMetric(s,true),kicker:`Quarterback  /  #${shirt(true,0)}`,title:'Who gets the ball?',body:'Throw or run. You need '+yd(s.y-s.to)+' to reach the yellow line.',choices:[0,1,2].map(k=>{
+    const assistant=s.tactical?(!plan.open[0]&&plan.open[1]?1:0):null;
+    ask({assistant,grid:grid('read',true,s),coach:coach(s,[],plan),...yardMetric(s,true),kicker:`Quarterback  /  #${shirt(true,0)}`,title:'Who gets the ball?',body:'Throw or run. You need '+yd(s.y-s.to)+' to reach the yellow line.',choices:[0,1,2].map(k=>{
      const len=k<2?Math.min(s.y,plan.targets[k][2]):0;
      return {...snapOdds(s,k,plan),playerId:slot(true,k===2?0:k+2).id,name:[`Throw to #${shirt(true,2)}`,`Throw to #${shirt(true,3)}`,`Run with #${shirt(true,0)}`][k],desc:k===2?'Keep it and run right. Watch the rush.':(len===s.y?'End zone':len+' yards')+' · '+(plan.open[k]?'Space to make the catch.':'A defender is close.'),icon:k===2?icon(0):icon(k,false,true),run(){finish(makePlay(plan,k),true)}}
     }),draw(c,h){progress(c,plan,.35,true,h);fieldKey(c,s)}})
@@ -1953,6 +1965,7 @@ register('football',function(G){
 
  function finish(m,split){
   const {s,i,d,k,run,miss,sack,gain,pickoff,fumble}=m;
+  if(s.tactical)G.tactics.record(+(i!==0),gain);
   const title=s.us?run?'Around the edge':k===2?'Quarterback run':'Pass to #'+shirt(s.us,k===0?2:3):calls[i];
   const [hold,def,inter]=liveRates(i,d,k,m.open[k],sack),f=rand();
   const flagType=f<hold?'holding':f<hold+def?'defHold':f<hold+def+inter?'interference':null;
@@ -2033,6 +2046,8 @@ register('football',function(G){
   }
   clock(down(s)+'  ·  '+spot(s.y),s.us?'Offense':'Defense');
   const ids=s.us&&(fourth||tryFG)?[s.y-s.to>6||late?2:0,1,canKick?3:4]:[0,1,2];
+  if(G.tactics)s.tactical=!!(s.us&&!fourth&&!tryFG&&!(late&&margin<0)&&!(s.n===3&&s.y-s.to>12));
+  const tactics=s.tactical?[[0],passingRoutes(s)]:null;
   const metric=yardMetric(s,false,ids);
   const options=ids.map(j=>{
    if(j===4){
@@ -2051,14 +2066,19 @@ register('football',function(G){
    const actor=s.us?[1,0,0,22][j]:[17,18,20][j];
    return {...stats,playerId:slot(true,actor).id,name:(s.us?calls:defense)[j],desc,icon:icon(j,!s.us),run(){j===3?goalKick(s,rateOfKick(s)):play(s,j)}}
   });
-  const hint=(s.us?reads:threats)[s.look];
+  const hint=(s.us?reads:threats)[s.look]+(s.tactical?' They can disguise their coverage until the snap.':'');
   const objective=(s.us?'Gain ':'Stop them from gaining ')+yd(s.y-s.to)+(s.to?' for a first down. ':' to score. ');
   const why=fourth?(s.us?(s.to?'You need '+(s.y-s.to)+' yard'+(s.y-s.to===1?'':'s')+' to keep the ball. ':'Last chance to score. '):'Stop them here to take over. '):'';
-  ask({change,grid:grid('snap',s.us,s),coach:coach(s,ids),...metric,
+  ask({change,tactics,grid:grid('snap',s.us,s),coach:coach(s,ids),...metric,
    kicker:(s.us?'Your ball':`${G.name(false)} ball`)+'  /  '+down(s),title:fourth?'Fourth down':s.us?'Call a play':'Make a stop',
    body:(fourth?why:objective)+hint,choices:options,
    draw(c,h,t){const j=h<0?-1:ids[h];if(j===4)kickArt(c,puntBase(s),-1);else if(j===3)placekick(c,s,-1,true);else presnap(c,s,j,t)}})
  }
+ if(G.tactics?.preview)return G.tactics.grid((pass,alignment)=>{
+  const s={us:true,y:75,to:65,n:1,snaps:0,tactical:true};
+  const routes=pass?passingRoutes(s):[0];
+  return routes.reduce((v,i)=>v+snapOdds(s,i,null,1-alignment).expected,0)/routes.length;
+ });
  toss();
 });
 })();
@@ -2248,7 +2268,9 @@ register('soccer',function(G,variant){
  }
  // Forecast from the visible positions. Never peek at a sampled pass or shot.
  const percent=p=>(100*p).toFixed(1)+'%';
- const passRead=.64,shotRead=.59;
+ // Later opponents disguise their outlet and shot more often. Compare
+ // and play both condition on the same visible cues.
+ const passRead=G.tactics ? .45 : .64,shotRead=G.tactics ? .46 : .59;
  const bounded=(x,limit)=>Math.max(-limit,Math.min(limit,x));
  const edge=(i,key,den,prior,n)=>G.rate(player(i),key,den,prior,n)-prior;
  const form=(i,k)=>player(i).form?.[k]||0;
@@ -2279,8 +2301,18 @@ register('soccer',function(G,variant){
   const left=1-foul-offside-touch;
   return {foul,offside,touch,intercept:cut*left,play:(1-cut)*left}
  }
+ // The visible run helps the passer, but the back line can still shift.
+ // Condition on the same open-space distribution used for the live pass.
+ const space=(i,lane,coverage)=>(coverage===+(i!==1)?.05:.81)+(i===lane?.13:0);
+ function attackRates(i,lane,first){
+  const p=first*space(i,lane,0)+(1-first)*space(i,lane,1);
+  const open=challenge(i,true),tight=challenge(i,false);
+  const rates={};
+  for(const k of Object.keys(open))rates[k]=p*open[k]+(1-p)*tight[k];
+  return rates
+ }
  function passForecast(i,lane){
-  const r=challenge(i,i===lane);
+  const r=G.tactics?attackRates(i,lane,G.tactics.rate()):challenge(i,i===lane);
   return {p:r.play,detail:percent(r.offside)+' offside · '+percent(r.foul)+' draw a foul · '+percent(r.touch)+' throw-in'}
  }
  function defendForecast(i,weak){
@@ -2318,7 +2350,8 @@ register('soccer',function(G,variant){
  const ownRisk=mode=>mode==='free'?0:.032;
  const onKick=(s,m)=>s.goal+s.block*ownRisk(m);
  function shotForecast(i,quality,cue,mode,id){
-  const p=key=>a?shotRates(i,quality,cue,mode,id)[key]:combine(cue,shotRead,j=>shotRates(j,quality,i,mode,id)[key]);
+  const p=key=>a?(G.tactics?combine(cue,shotRead,j=>shotRates(i,quality,j,mode,id)[key]):
+    shotRates(i,quality,cue,mode,id)[key]):combine(cue,shotRead,j=>shotRates(j,quality,i,mode,id)[key]);
   const goal=p('goal')+p('block')*ownRisk(mode);
   return {p:a?goal:1-goal,detail:percent(p('save'))+' save · '+percent(p('wood'))+' post or bar'+(mode==='penalty'?'':' · '+percent(p('block'))+' block')}
  }
@@ -2376,13 +2409,18 @@ register('soccer',function(G,variant){
   }
   circle(c,x,y,24,null,ink,4);circle(c,x,y,24,null,col,2.5)
  }
+ let kickoffRun=null;
  function call(role,kicker,title,body,pts,b,active,opts,text,metric,note,forecast,mark){
   score(role);
   const actorId=role==='Defending'?null:player(active).id;
   const grid={us:a,actorId,off: ejected.map(slots=>Array.from(slots))};
-  G.turn({grid,coach:gamePlan(role,active,forecast,opts),kicker,title,body,metric,note,choices:opts.map(([name,desc,paths,run],i)=>({
+  const tactics=G.tactics&&role==='Attack'&&a&&!phase&&active===6?
+    [[1],mark[0]===9?[0,2]:[mark[0]-8]]:null;
+  const restart=kickoffRun;
+  kickoffRun=null;
+  G.turn({grid,tactics,coach:gamePlan(role,active,forecast,opts),kicker,title,body,metric,note,choices:opts.map(([name,desc,paths,run],i)=>({
    playerId:actorId||player(pts.indexOf(paths[0][0])).id,
-   name,desc,run:()=>{notes=[];run()},...forecast(i),icon(c){
+   name,desc,run:()=>{notes=[];if(restart)restart(run);else run()},...forecast(i),icon(c){
     rect(c,3,4,70,54,'#1d527366',1,'#779fbb',1.25);
     rect(c,18,a?4:42,40,16,null,0,'#779fbb',1);
     const mini=([x,y])=>[5+x*.08,a?5+y*.095:57-y*.095];
@@ -2832,6 +2870,7 @@ register('soccer',function(G,variant){
   const headline={kicker:final?'Full time':'45 minutes played',title,body:sub};
   G.animate({...headline,duration:final?1.42:3.25,breakCard:true,draw,done(){
    if(final)return G.end({...headline,draw:c=>draw(c,1)});
+   if(G.tactics)G.tactics.pause=true;
    idx++;start({event:'half'})
   }})
  }
@@ -2849,14 +2888,20 @@ register('soccer',function(G,variant){
    [205,406],[467,430],[608,394],[241,700],[418,723],[589,717]];
   const b=[413,453],targets=[[115,194],[405,186],[706,191]];
   const runs=move(pts,{5:[256,408],6:[417,352],7:[536,401],8:[127,214],9:[408,208],10:[693,212],16:[225,345],17:[469,364],18:[587,333]});
-  buildUp(previous,pts,b,()=>{
+  // Keep the break at exactly 45:00. The kickoff and its first passes
+  // belong to the second-half call, even during hands-free play.
+  const resume=G.tactics&&previous.event==='half';
+  if(resume)kickoffRun=next=>buildUp(previous,pts,b,next);
+  const openingMove=resume?next=>next():next=>buildUp(previous,pts,b,next);
+  openingMove(()=>{
   if(!a)return defend(pts,b,lane,targets,runs);
   call('Attack',lastAttack()?'Final attack  /  #'+ids[6]:'Midfield  /  #'+ids[6],'Find the run',
    ['Their left-side defender has moved inside. Can you get behind the line?','Their central defenders are spread wide. A pass between them could put you in on goal.','Their right-side defender is tucked inside. There’s room down the wing.'][lane],
    pts,b,6,three.map(i=>{
     const name=['Go left','Split the middle','Go right'][i];
     return [name+'  #'+ids[i+8],['Pass ahead of your left winger. Wide angle.','Play between defenders for a close shot. Risk a steal.','Send the right winger behind the defense.'][i],[[b,targets[i]],[pts[i+8],runs[i+8],sky]],()=>{
-     playPass(pts,b,runs,targets,i,i===lane,name)
+     const room=G.tactics?rand()<space(i,lane,G.tactics.response):i===lane;
+     playPass(pts,b,runs,targets,i,room,name)
     }]
    }),'Attack the goal at the top.','Chance to complete the pass',
    'The percentage counts a pass reaching your runner. Compare the risk of offside and the chance of drawing a foul. A deflection out earns a throw-in.',i=>passForecast(i,lane),[8+lane,lane===1?'GAP':'SPACE',sky])
@@ -2878,6 +2923,7 @@ register('soccer',function(G,variant){
  }
  function playPass(pts,b,runs,targets,i,room,name){
   const event=resolved(challenge(i,room));
+  if(G.tactics&&a)G.tactics.record(+(i!==1),+(event==='play'));
   if(event!=='foul')pass(6,event==='play');
   if(event==='touch'||event==='foul')record(back([12,13,15][i]),{tackles:1,tacklesWon:+(event==='touch')});
   if(!['play','intercept'].includes(event))return infraction(event,pts,b,i,room,6);
@@ -2904,7 +2950,7 @@ register('soccer',function(G,variant){
   const left=i===0,id=8+i;
   report(club(a)+' #'+ids[id]+' receives the pass on the '+lanes[i]+' wing.');
   if(!a){
-   const choice=pick([0,0,1,2]);
+   const choice=G.tactics&&rand()<.65?(screen?0:1):pick([0,0,1,2]);
    if(choice===2)return ready(pts,b,id,directQuality(room),'The winger is taking a tight-angle shot.',false,true);
    return delivery(pts,b,i,room,screen,choice,`${G.name(false)} on the wing`)
   }
@@ -2969,13 +3015,14 @@ register('soccer',function(G,variant){
    second?(a?'Finish the rebound':'Defend the rebound'):a?'Pick your spot':'Make the save',why+' '+hint[cue],pts,b,a?id:11,
    names.map((n,i)=>[n,desc[i],[[a?b:pts[11],spots[i]]],()=>strike(pts,b,id,a?i:choose(cue,shotRead),quality,a?cue:i,mode)]),
    a?'Beat the keeper.':'Choose the keeper’s move.',a?'Chance to score':'Deny a goal on this shot',
-   (a?'Placement and coverage affect this shot.':`The ${G.name(false)} follow the cue `+percent(shotRead)+' of the time.')+' A block, loose ball or corner can extend the attack. Each new shot gets its own odds.',
+   (a?(G.tactics?'The keeper follows the visible lean '+percent(shotRead)+' of the time.':'Placement and coverage affect this shot.'):`The ${G.name(false)} follow the cue `+percent(shotRead)+' of the time.')+' A block, loose ball or corner can extend the attack. Each new shot gets its own odds.',
    i=>shotForecast(i,quality,cue,mode,id),[id,second?'REBOUND':'SHOOTER',a?sky:gold])
  }
  // Resolve shots from either side with the same outcome tree. The first
  // two deflections can stay live. After that, clearances go upfield.
  function strike(pts,b,id,lane,quality,guard,mode){
   const pk=mode==='penalty',fk=mode==='free',dead=pk||fk,direct=mode==='direct';
+  if(G.tactics&&a&&mode!=='direct')guard=choose(guard,shotRead);
   const shape=shotRates(lane,quality,guard,mode,id);
   const result=resolved(shape),wood=result==='wood',block=result==='block',goal=result==='goal',miss=result==='wide';
   const save=result==='save',central=lane===1,post=central?'bar':'post';
@@ -3075,6 +3122,17 @@ register('soccer',function(G,variant){
     })
    },tag,own||spilled||block&&!corner?!a:a,(c,u)=>pulse(c,f,u,wood?gold:mint))
   },ev,strikeSide,fx)
+ }
+ if(G.tactics?.preview){
+  a=true;
+  return G.tactics.grid((wide,coverage)=>{
+   let p=0;
+   for(const lane of three){
+    const options=wide?(lane===1?[0,2]:[lane]):[1];
+    for(const i of options)p+=attackRates(i,lane,1-coverage).play/options.length;
+   }
+   return p/3
+  })
  }
  opening()
 })
