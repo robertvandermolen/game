@@ -2,7 +2,7 @@
 // This controller keeps only display state and edits the student hasn't sent.
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
-import { statTerm, practiceTerm, officialPracticeTerm } from "./stat-help.js?v=20261227-poison";
+import { statTerm, practiceTerm, officialPracticeTerm } from "./stat-help.js?v=20261227-seats";
 import { simulationCard } from "./simulation.js?v=20261227-poison";
 import { sportFamily } from "./catalog.js?v=20261221-week2";
 
@@ -346,7 +346,7 @@ export function renderFacility(league,view={},options={}) {
     view.page=resolve(p,f);
   }
   const content={
-    evidence:()=>evidence(p,view),plan:()=>schedule(p,f,view,{...options,playing:!!league.gamePlan?.next?.game}),
+    evidence:()=>evidence(p,view),plan:()=>schedule(p,f,view,{...options,playing:!!(league.gamePlan?.next?.game || league.ticketOffice?.next?.game)}),
     games:()=>games(league,view,options),final:()=>finalScreen(league,view,options),summary:()=>performance(league,view)
   };
   const status=renderWeekStatus(9,{
@@ -400,7 +400,7 @@ export function bindFacility(root,league,view,{redraw,save,play,replay,blocked,r
     area.focus?.({preventScroll:true});
     area.scrollIntoView?.({block:target?"nearest":"start"});
   }
-  if (view.page==="plan" && !readOnly && !league.gamePlan?.next?.game) bindMinutes(root,p,view,locked);
+  if (view.page==="plan" && !readOnly && !league.gamePlan?.next?.game && !league.ticketOffice?.next?.game) bindMinutes(root,p,view,locked);
   root.querySelectorAll("[data-pf-field]").forEach(node=>node.addEventListener("change",()=>{
     if (node.disabled || locked()) return;
     fieldChanged(view,node);redraw();
@@ -413,7 +413,7 @@ export function bindFacility(root,league,view,{redraw,save,play,replay,blocked,r
       if (node.disabled || locked()) return;
       if (key==="play") return play();
       if (key==="replay") return replay(f.results[view.gameIndex].gameId);
-      if (key==="confirm" && !hasLive(f) && !league.gamePlan?.next?.game) {
+      if (key==="confirm" && !hasLive(f) && !league.gamePlan?.next?.game && !league.ticketOffice?.next?.game) {
         const minutes=view.minutes || initial(p);
         if (sum(minutes)===60 && (!p.plan || changed(p,minutes))) send({type:"plan",minutes:minutes.slice()});
         return;

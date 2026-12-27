@@ -2,7 +2,7 @@
 // All comparisons here are views of recorded eligible events.
 import { sportFamily } from "./catalog.js?v=20261221-week2";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { statTerm, gamePlanMetric } from "./stat-help.js?v=20261227-poison";
+import { statTerm, gamePlanMetric } from "./stat-help.js?v=20261227-seats";
 import { simulationCard } from "./simulation.js?v=20261227-poison";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { workingButton } from "./working.js?v=20261223-progress";

@@ -1165,9 +1165,23 @@ var SeasonCore = (function () {
   }
   function publishedCalendar(segments, opening) {
     var part = segments && segments.find(function (s) { return s && s.fromRound === 11; });
-    if (part && part.fixtureOrder !== undefined) return flexCalendar(part.fixtureOrder);
-    var fixtures = calendar(1);
-    return opening && opening.profileVersion === 1 ? fixtures.filter(function (g) { return g.round <= 11; }) : fixtures;
+    var announced = part && part.fixtureOrder !== undefined;
+    var fixtures = announced ? flexCalendar(part.fixtureOrder) : calendar(1);
+    if (!announced && opening && opening.profileVersion === 1) {
+      return fixtures.filter(function (g) { return g.round <= 11; });
+    }
+    // Once the two Game Plan finals are posted, move the home leg of
+    // the round 20/25 pairing to round 20. Both draw versions mirror
+    // these two dates. The opponents, fixture IDs, rotations, byes and
+    // every already forecast or completed game stay unchanged.
+    if (segments && segments.some(function (s) { return s && s.throughRound === 18 && s.coachedGameId; })) {
+      fixtures.forEach(function (g) {
+        if ((g.round === 20 || g.round === 25) && (!g.home || !g.away)) {
+          var home = g.home; g.home = g.away; g.away = home;
+        }
+      });
+    }
+    return fixtures;
   }
   function scheduleNext(league, poll) {
     var part = poll.segments[poll.segments.length - 1];

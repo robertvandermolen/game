@@ -27,6 +27,7 @@ const office = [
     ["game-day", "Ranking Comparisons", "See which systems called the most winners.", "compare", "comparison"]
   ]],
   ["Management", [
+    ["ticket-office", "Ticket Office", "Price two home dates and review attendance and ticket revenue.", "ticket"],
     ["board-report", "Board Reports", "Meeting 1 · First five games and roster decisions.", "report"],
     ["board-meeting-2", "Board Reports · Meeting 2", "Team development, rankings and the coached game.", "report"]
   ]],
@@ -36,6 +37,7 @@ const office = [
 ];
 
 const paths = {
+  ticket: "M2 5h20v5a2 2 0 0 0 0 4v5H2v-5a2 2 0 0 0 0-4zM15 6v2m0 3v2m0 3v2",
   home: "M3 10 12 3l9 7v11h-7v-7h-4v7H3z",
   team: "M8 3 2 6l1 6 3-1v10h12V11l3 1 1-6-6-3a4 4 0 0 1-8 0ZM10 12h4m-4 4h4",
   day: "M3 7h18v13H3zM6 7V3m12 4V3M6 12h3v4H6zm9 0h3v4h-3zM12 13h.1M12 16h.1",
@@ -110,6 +112,7 @@ export function renderFrontOffice(allowed, league, task, canStart = false) {
       .map(([page, label, copy, symbol, section]) => {
         const next = task?.page === page && (!section || section === "custom" && league.gameDay.stage === "lab");
         if (section === "custom" && league.gameDay.stage !== "lab") copy = "Review your locked formula and team rankings.";
+        if (page === "ticket-office" && league?.ticketOffice?.summary) copy = "Compare ticket sales and replay recorded home games.";
         const week = page === "board-report" ? 4 : page === "board-meeting-2" ? 8 : null;
         const report = week && league?.boardReports?.[week === 4 ? "meeting1" : "meeting2"];
         const start = canStart && report?.brief && !report.brief.bank && !report.confirmed && !report.draft;

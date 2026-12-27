@@ -7,6 +7,7 @@ import {existsSync,readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {runInNewContext} from 'node:vm';
 import {prepared,kickoff,resume,delegate,finish,Fixtures,sports} from './fixtures/game-plan.cjs';
+import {ready as ticketReady} from './fixtures/tickets.cjs';
 import {createSession,validateRecord,validateCoach} from '../site/assets/api.js';
 const require=createRequire(import.meta.url);
 const runtime={LeagueCore:require('../backend/apps_script/League.gs'),Week2Core:require('../backend/apps_script/Week2.gs'),
@@ -88,11 +89,14 @@ function reject(result,code) {
   assert.equal(result.error.code,code);
 }
 
-test('Week 10 defaults closed and 11–16 stay unimplemented',()=>{
+test('Weeks 10 and 11 default closed and 12–16 stay unimplemented',()=>{
   const defaults=Storage.normalizeFeatures(null);
   assert.equal(defaults.weeks.week10,false);
   assert.equal(defaults.features.gamePlan,false);
-  for(const rule of Storage.weekRules().slice(10))assert.equal(rule.implemented,false);
+  assert.equal(defaults.weeks.week11,false);
+  assert.equal(defaults.features.ticketOffice,false);
+  assert.equal(Storage.weekRules()[10].implemented,true);
+  for(const rule of Storage.weekRules().slice(11))assert.equal(rule.implemented,false);
 });
 test('Student saves, relocks, read-only inspection, film authorization and recovery at each stop', {skip:!restricted},()=>{
   const f=prepared('mens-basketball');
@@ -103,7 +107,7 @@ test('Student saves, relocks, read-only inspection, film authorization and recov
   assert.equal(initial.league.gamePlan,undefined);
   assert.equal(initial.league.poll.completedGames,12);
   reject(save(opening),'FEATURE_LOCKED');
-  reject(teacher('controls.set',{week:'week11',enabled:true,expectedFeatureVersion:4}),'VALIDATION');
+  reject(teacher('controls.set',{week:'week12',enabled:true,expectedFeatureVersion:4}),'VALIDATION');
   const override=enabled=>success(teacher('controls.set',{targets:[target()],week:'week10',enabled}));
   override(true);
   const one=read();
@@ -120,7 +124,9 @@ test('Student saves, relocks, read-only inspection, film authorization and recov
     const retried=success(save(change,version,id));
     assert.equal(retried.replayed,true);
     assert.deepEqual(retried.record,recovered);
-    reject(save(change,version),'CONFLICT');
+    // After the second final a new ID targets the locked Ticket Office.
+    // Only the original ID can replay the saved Game Plan receipt.
+    reject(save(change,version),recovered.progression.completedWeeks.week10?'FEATURE_LOCKED':'CONFLICT');
     assert.equal(db.commits,count+1);
     return recovered;
   }
@@ -158,12 +164,14 @@ test('Student saves, relocks, read-only inspection, film authorization and recov
   assert.equal(play(delegate(resumed)).stage,'finish');
   const done=retry(finish);
   assert.equal(done.progression.completedWeeks.week10,true);
-  assert.equal(done.progression.currentWeek,null);
+  assert.equal(done.progression.currentWeek,'week11');
+  assert.equal(done.features.ticketOffice,false);
+  assert.equal(done.league.ticketOffice,undefined);
   assert.equal(done.league.poll.completedGames,14);
   assert.deepEqual(done.league.fixtures,initial.league.fixtures);
   assert.deepEqual(done.league.boardReports,initial.league.boardReports);
   assert.deepEqual(done.league.coach,initial.league.coach);
-  reject(save(opening),'VALIDATION');
+  reject(save(opening),'FEATURE_LOCKED');
   const replay=()=>send('student.replay',{accessCode,fixtureId:two.gameId});
   assert.equal(success(replay()).replay.stage,'complete');
   override(false);
@@ -248,4 +256,183 @@ for (const [index,sport] of sports.entries()) test(sport+' · legacy league, pub
   const malformed=read();
   malformed.league.gamePlan.results[0].strategy.after[0][0]=0;
   assert.throws(()=>validateRecord(malformed),{code:'TRANSPORT'});
+});
+
+const ticketModels=restricted && existsSync(new URL('../.local/deployment/TicketModel.gs',import.meta.url));
+const sale=(page,step,promotion)=>({...kickoff(page.next,step),price:page.context.initial,promotion});
+
+test('Ticket Office rejects an early unlock and recovers interrupted commits and a week reset',{skip:!ticketModels},()=>{
+  const f=ticketReady('womens-volleyball');
+  const initial=clone(f.state);
+  const {db,teacher,send,read,detail,target,save}=service(f);
+  db.features.weeks.week10=true;
+  const opening=sale(Fixtures.project11(f.world,f.state),'start','family');
+  assert.equal(read().league.ticketOffice,undefined);
+  reject(save(opening),'FEATURE_LOCKED');
+  const override=enabled=>success(teacher('controls.set',{targets:[target()],week:'week11',enabled}));
+  override(true);
+  const before=read();
+  assert.equal(before.progression.currentWeek,'week11');
+  assert.equal(before.features.ticketOffice,true);
+  assert.equal(db.features.weeks.week11,undefined);
+  function corrupt(record,changes) {
+    for(const alter of changes) {
+      const changed=clone(record);
+      alter(changed.league.ticketOffice);
+      assert.throws(()=>validateRecord(changed),{code:'TRANSPORT'});
+    }
+  }
+  corrupt(before,[o=>o.context.curves.none.pop(),o=>o.context.max=o.context.min,
+    o=>o.context.price=5,o=>o.next.home=1,o=>o.history[0].gross++]);
+  function retry(change) {
+    const {version}=db.rows[0].state,id=randomUUID(),count=db.commits;
+    db.fail=true;
+    reject(save(change,version,id),'UNAVAILABLE');
+    assert.ok(db.journal);
+    const restored=read();
+    const retry=success(save(change,version,id));
+    assert.equal(retry.replayed,true);
+    assert.equal(restored.version,version+1);
+    assert.deepEqual(restored,retry.record);
+    assert.equal(db.commits,count+1);
+    reject(save({...change,price:1},version,id),'VALIDATION');
+    reject(save(change,version),'CONFLICT');
+    return restored;
+  }
+  const live=retry(opening).league.ticketOffice;
+  const actual=clone(db.rows[0].state.league.fixtures.active.ticket.actual);
+  assert.equal(live.next.stage,'call');
+  assert.equal(live.context.price,opening.price);
+  assert.equal(live.context.actual,undefined);
+  override(false);
+  const snapshot=clone(db.rows),count=db.commits;
+  const inspecting=detail();
+  assert.equal(inspecting.readOnly,true);
+  assert.equal(inspecting.record.league.ticketOffice,undefined);
+  assert.equal(inspecting.account.ticketOfficeStarted,true);
+  assert.equal(inspecting.account.ticketOfficeGames,0);
+  assert.deepEqual(inspecting.progress.ticketOffice,live);
+  reject(save(delegate(live.next)),'FEATURE_LOCKED');
+  assert.deepEqual(db.rows,snapshot);
+  assert.equal(db.commits,count);
+  override(null);
+  success(teacher('controls.set',{week:'week11',enabled:true,expectedFeatureVersion:4}));
+  assert.deepEqual(read().league.ticketOffice,live);
+  retry(delegate(live.next));
+  const after=retry(finish).league.ticketOffice;
+  assert.deepEqual(after.results[0].ticket.actual,actual);
+  const done=retry(sale(after,'simulate','giveaway'));
+  assert.equal(done.progression.completedWeeks.week11,true);
+  assert.equal(done.progression.currentWeek,null);
+  assert.equal(done.league.poll.completedGames,16);
+  corrupt(done,[o=>o.summary=null,o=>o.results[0].ticket.actual.net++,
+    o=>o.results[0].ticket.result.homeScore++,o=>o.results[1].ticket.projected.cost++,
+    o=>o.results[1].ticket.context.number=1,o=>o.results[1].ticket.price=0]);
+  assert.deepEqual(done.league.fixtures,before.league.fixtures);
+  assert.deepEqual(done.league.gamePlan,before.league.gamePlan);
+  assert.deepEqual(done.league.boardReports,before.league.boardReports);
+  reject(save(opening),'VALIDATION');
+  const preview={gameId,fixtureId:opening.gameId};
+  assert.ok(success(teacher('accounts.recording',{...preview,preview:true})).readOnly);
+  override(false);
+  reject(send('student.replay',{accessCode,fixtureId:opening.gameId}),'FEATURE_LOCKED');
+  reject(teacher('accounts.recording',{...preview,preview:true}),'VALIDATION');
+  assert.equal(success(teacher('accounts.recording',{...preview,preview:false})).readOnly,true);
+  const locked=detail();
+  assert.equal(locked.account.ticketOfficeComplete,true);
+  assert.equal(locked.account.gamePlanGames,2);
+  assert.equal(locked.account.ticketOfficeGames,2);
+  assert.equal(locked.account.seasonGamesPlayed,16);
+  assert.equal(locked.account.loginCount,0);
+  assert.equal(locked.record.league.ticketOffice,undefined);
+  assert.deepEqual(locked.progress.ticketOffice,done.league.ticketOffice);
+  assert.deepEqual(read().league.poll,before.league.poll);
+  const stored=clone(db.rows[0].state.league);
+  for(const week of ['week1','week7','week9','week10']) {
+    const {league,plan}=Reset.resetFrom(stored,f.org,week);
+    assert.equal(plan.laterProgressWeeks.includes('week11'),true);
+    assert.equal(league.fixtures?.finals.length,week==='week10'?2:undefined);
+    if(week==='week10')assert.deepEqual(league,Fixtures.through9(initial));
+  }
+  const fields={target:target(),week:'week11'};
+  assert.equal(success(teacher('accounts.resetWeekPreview',fields)).plan.canReset,true);
+  reject(teacher('accounts.resetWeek',{...fields,confirmation:'RESET WEEK 10'}),'CONFIRMATION_REQUIRED');
+  assert.equal(db.backups.length,0);
+  success(teacher('accounts.resetWeek',{...fields,confirmation:'RESET WEEK 11'}));
+  assert.equal(db.backups.length,1);
+  assert.deepEqual(db.backups[0].rows[0].state.league,stored);
+  assert.deepEqual(db.rows[0].state.receipts,[]);
+  assert.deepEqual(db.rows[0].state.league,initial);
+  override(true);
+  assert.deepEqual(read().league.ticketOffice,before.league.ticketOffice);
+  // Opening later access never bypasses unfinished work.
+  const earlier=service({...f,state:Fixtures.through9(initial)});
+  earlier.db.features.weeks.week11=true;
+  const behind=earlier.read();
+  assert.equal(behind.weeks.week11,true);
+  assert.equal(behind.features.ticketOffice,false);
+  assert.equal(behind.progression.behind,true);
+  assert.equal(behind.league.ticketOffice,undefined);
+  reject(earlier.save(opening),'FEATURE_LOCKED');
+});
+
+for (const [i,sport] of sports.entries()) test(sport+' · Week 11 public transport, reconnect and inspection',
+  {skip:!ticketModels},async()=>{
+  const f=ticketReady(sport,{generatorVersion:1+i%4});
+  const {db,send,read,detail}=service(f);
+  db.features.weeks.week10=db.features.weeks.week11=true;
+  const deltas=[];
+  const session=createSession({
+    makeRequest:(action,payload)=>({action,...payload,requestId:randomUUID()}),
+    send({action,requestId,...fields}) {
+      const data=success(send(action,fields,requestId));
+      if(data.coachUpdate)deltas.push(data.coachUpdate.delta.stage);
+      return data;
+    }
+  });
+  const before=await session.login(accessCode);
+  const office=()=>session.record.league.ticketOffice;
+  assert.equal(before.progression.availableWeeks.week11,true);
+  assert.equal(office().history.length,5);
+  const opening=office();
+  await session.refresh();
+  assert.deepEqual(office(),opening);
+  await session.saveFixture(sale(office(),'simulate','none'));
+  const posted=office();
+  await session.refresh();
+  assert.deepEqual(office(),posted);
+  assert.equal(posted.history.at(-1).gameId,posted.results[0].gameId);
+  assert.equal(posted.results.length,1);
+  assert.equal(posted.next.home,0);
+  await session.saveFixture(sale(office(),'start','family'));
+  const live=office().next;
+  assert.equal(live.game.calls.length,0);
+  assert.equal(live.mode,'play');
+  await session.refresh();
+  assert.deepEqual(office().next,live);
+  const item={action:delegate(live),nonce:'c'.repeat(32)};
+  await session.saveFixture({stage:'call',step:'batch',syncId:live.game.syncId,entries:[item]});
+  assert.deepEqual(deltas,['finish']);
+  assert.equal(office().next.mode,'play');
+  assert.deepEqual(office(),validateRecord(read()).league.ticketOffice);
+  const film=office().next.game;
+  const final=await session.saveFixture(finish);
+  assert.equal(final.progression.completedWeeks.week11,true);
+  assert.equal(office().summary,true);
+  assert.equal(office().next,null);
+  assert.deepEqual(office().results[0],posted.results[0]);
+  assert.deepEqual((await session.replayFixture(live.gameId)).game,film);
+  await session.refresh();
+  assert.deepEqual(office(),final.league.ticketOffice);
+  const copy=clone(db.rows),writes=db.commits;
+  const inspected=detail();
+  assert.equal(inspected.account.ticketOfficeGames,2);
+  assert.equal(inspected.account.ticketOfficeComplete,true);
+  assert.deepEqual(inspected.record.league.ticketOffice,inspected.progress.ticketOffice);
+  assert.deepEqual(db.rows,copy);
+  assert.equal(db.commits,writes);
+  db.features.weeks.week10=false;
+  assert.equal(validateRecord(read()).league.ticketOffice.summary,true);
+  db.features.weeks.week11=false;
+  assert.equal(validateRecord(read()).league.ticketOffice,undefined);
 });

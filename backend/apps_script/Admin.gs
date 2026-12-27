@@ -20,7 +20,8 @@ var AdminCore = (function () {
     week7: ['Do You Play It Safe?', 'Coach a scheduled game and schedule practice in the Film Room. Earlier reviews remain complete.'],
     week8: ['Board Meeting 2', 'Review team development, a ranking forecast and the saved coaching evidence. Prepare and confirm the second report.'],
     week9: ['Did It Actually Work?', 'Confirm a 60-minute practice schedule and play or simulate two official games.'],
-    week10: ['Pick Your Poison', 'Scout two opponents, set a game plan and keep or adjust it at each coaching break.']
+    week10: ['Pick Your Poison', 'Scout two opponents, set a game plan and keep or adjust it at each coaching break.'],
+    week11: ['Fill the Seats', 'Set prices and promotions for two home games and compare their ticket sales.']
   };
   function weekCatalog() {
     return SportsStorage.weekRules().map(function (rule, index) {
@@ -244,7 +245,10 @@ var AdminCore = (function () {
         practiceGames: state.league && state.league.fixtures ? Math.min(2, state.league.fixtures.finals.length) : 0,
         gamePlanComplete: progression.completedWeeks.week10,
         gamePlanStarted: !!(state.league && state.league.fixtures && LeagueCore.fixtureRules().has10(state.league)),
-        gamePlanGames: state.league && state.league.fixtures ? Math.max(0, state.league.fixtures.finals.length - 2) : 0,
+        gamePlanGames: state.league && state.league.fixtures ? Math.min(2, Math.max(0, state.league.fixtures.finals.length - 2)) : 0,
+        ticketOfficeComplete: progression.completedWeeks.week11,
+        ticketOfficeStarted: !!(state.league && state.league.fixtures && LeagueCore.fixtureRules().has11(state.league)),
+        ticketOfficeGames: state.league && state.league.fixtures ? Math.max(0, state.league.fixtures.finals.length - 4) : 0,
         followUpConfirmed: progression.completedWeeks.week8 === true, followUpDraft: !!(second && second.draft),
         pollConfirmed: progression.completedWeeks.week5 === true, pollStarted: !!poll,
         pollDraft: !!(poll && !poll.editions.length && poll.ballot && !poll.ballot.confirmed),
@@ -277,7 +281,10 @@ var AdminCore = (function () {
       var gamePlan = record.league && record.league.gamePlan;
       if (!gamePlan && league.fixtures && LeagueCore.fixtureRules().has10(league))
         gamePlan = LeagueCore.projectGamePlan(league, full);
-      return { gamePlan:gamePlan, practice:facility.practice, fixtures:facility.fixtures, teamCreated: !!state.organization, recruitingComplete: full.complete, boardReports: reports, poll: poll, gameDay: gameDay,
+      var tickets = record.league && record.league.ticketOffice;
+      if (!tickets && league.fixtures && LeagueCore.fixtureRules().has11(league))
+        tickets = LeagueCore.projectTicketOffice(league, full);
+      return { ticketOffice:tickets, gamePlan:gamePlan, practice:facility.practice, fixtures:facility.fixtures, teamCreated: !!state.organization, recruitingComplete: full.complete, boardReports: reports, poll: poll, gameDay: gameDay,
         coach: league.coach ? LeagueCore.projectCoach(league, full) : null,
         signedRecruits: full.roster.filter(function (player) { return league.signedIds.indexOf(player.id) !== -1; }),
         recruitingHistory: full.recruitingHistory || null,
@@ -505,6 +512,7 @@ var AdminCore = (function () {
         var all = accountList(rows, meta, features), summary = { total: all.length, active: 0, disabled: 0, archived: 0, neverLoggedIn: 0, unknownLoginHistory: 0, teamsCreated: 0, recruitingComplete: 0,
           lineupsConfirmed: all.filter(function (account) { return account.lineupConfirmed; }).length,
           playingTimeConfirmed: all.filter(function (account) { return account.playingTimeConfirmed; }).length,
+          ticketOfficeCompleted: all.filter(function (account) { return account.ticketOfficeComplete; }).length,
           gamePlanCompleted: all.filter(function (account) { return account.gamePlanComplete; }).length,
           practiceCompleted: all.filter(function (account) { return account.practiceComplete; }).length,
           followUpsConfirmed: all.filter(function (account) { return account.followUpConfirmed; }).length,

@@ -4,6 +4,7 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { renderCoach, bindCoach } from "../../site/assets/coach.js";
 import { renderGamePlan, bindGamePlan } from "../../site/assets/game-plan.js";
+import { renderTicketOffice, bindTicketOffice } from "../../site/assets/ticket-office.js";
 import { createCoachSync } from "../../site/assets/coach-sync.js";
 import { renderGameDay, bindGameDay, renderMatchupStart } from "../../site/assets/game-day.js";
 import { nextStep } from "../../site/assets/next-step.js";
@@ -141,7 +142,7 @@ function controllerHarness(initialRecord = controllerRecord(), width = 1280, { h
     retry: async () => { session.hasPendingSave = false; record.version++; },
     ...methods,
   };
-  const context = vm.createContext({ renderCoach, bindCoach, renderGamePlan, bindGamePlan, createCoachSync, renderGameDay, bindGameDay, renderMatchupStart, sportLabel, sportFamily, nextStep,
+  const context = vm.createContext({ renderCoach, bindCoach, renderTicketOffice, bindTicketOffice, renderGamePlan, bindGamePlan, createCoachSync, renderGameDay, bindGameDay, renderMatchupStart, sportLabel, sportFamily, nextStep,
     renderNavigation, renderFrontOffice, sectionAllowed, renderSchedule,
     document, location, URLSearchParams, Intl, console, bindStatHelp, statTerm, statHelp, renderWeekStatus, renderPoll, bindPoll, currentLeague, workingButton, workingNotice, renderMeeting, bindMeeting, renderBoardReport, bindBoardReport, renderPressRow, bindSportsCentral: (_root, options) => { mediaBindings.last = options; return () => mediaBindings.disposals++; }, bindPressRow: () => () => {}, renderSeasonHome, renderOpeningFive, bindOpeningReveal, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents, setTimeout, clearTimeout, esc: escapeText, athleticText,
     window: { innerWidth: width, innerHeight: 844, scrollTo() {}, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) },

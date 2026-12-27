@@ -111,6 +111,12 @@ const assignments = {
   week5: { feature: "coachesPoll", resolve: ballot },
   week6: { feature: "gameDay", resolve: gameDay },
   week7: { feature: "coach", resolve: coaching },
+  week11: { feature: "ticketOffice", resolve: ({ticketOffice}) => {
+    if (!ticketOffice?.next) return null;
+    const number = ticketOffice.results.length + 1;
+    if (ticketOffice.next.game) return task("fixture-tickets","coach","Resume home game " + number + " of 2 and post the final.");
+    return task("ticket-office","tickets","Set a price and promotion for home game " + number + " of 2.");
+  } },
   week10: { feature: "gamePlan", resolve: ({gamePlan}) => {
     if (!gamePlan?.next) return null;
     const game = gamePlan.results.length + 1;

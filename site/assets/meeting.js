@@ -2,9 +2,9 @@ import {} from "./meeting-data.js?v=20261226-room1";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { workingButton } from "./working.js?v=20261223-progress";
-import { helpTerm, reportTerm } from "./stat-help.js?v=20261227-poison";
+import { helpTerm, reportTerm } from "./stat-help.js?v=20261227-seats";
 
-const load = () => import("./board-brief.js?v=20261227-poison");
+const load = () => import("./board-brief.js?v=20261227-seats");
 const data = globalThis.MeetingData;
 const disabled = value => value ? " disabled" : "";
 const button = (text, attrs, off = false, style = "") =>

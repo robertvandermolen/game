@@ -20,7 +20,7 @@ const League = globalThis.LeagueCore = meetings.League;
 globalThis.Week2Core = require("../backend/apps_script/Week2.gs");
 const privateModel = existsSync(new URL("../.local/deployment/PracticeModel.gs",import.meta.url));
 const enabled = Object.fromEntries(Storage.weekRules().filter(r=>r.implemented).map(r=>[r.key,true]));
-const flags = locks => Storage.normalizeFeatures({weeks:{...enabled,week10:false,...locks}}).features;
+const flags = locks => Storage.normalizeFeatures({weeks:{...enabled,week10:false,week11:false,...locks}}).features;
 const at = "2026-12-24T00:00:00.000Z";
 const plan = minutes => ({type:"plan",minutes});
 const allocation = [20,10,5,25];

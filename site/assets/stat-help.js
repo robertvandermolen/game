@@ -2,6 +2,16 @@ import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 
 // Student-facing stat definitions. Calculations still come from the backend.
 const COMMON = Object.freeze({
+  ticketPrice: ["Ticket price", "The posted price in dollars for one admission before discounts. It applies to this home game only."],
+  ticketCapacity: ["Capacity", "Seats available for paid admission. This is the most tickets the venue can sell for a home game."],
+  ticketAttendance: ["Paid attendance", "Tickets sold, including all four seats in a family pack. A sellout fills every available seat. A two-game total counts admissions across both dates."],
+  ticketProjection: ["Projected attendance", "Estimated tickets sold at this price and promotion, rounded to whole seats and limited by capacity. Actual attendance can vary."],
+  ticketFill: ["Capacity filled", "Tickets sold divided by available seats and multiplied by 100. Higher percentages mean more of the venue is occupied."],
+  ticketOpen: ["Open seats", "Available seats minus tickets sold. Zero means a sellout."],
+  ticketGross: ["Gross ticket sales", "Ticket price multiplied by attendance, in dollars, before any promotional expenses or discounts."],
+  ticketCost: ["Promotion cost", "Dollars deducted from gross sales. A giveaway costs a fixed amount regardless of turnout. Family Night discounts one ticket per qualifying group of four."],
+  ticketNet: ["Net ticket revenue", "Gross ticket sales minus the promotion cost in dollars. Higher values leave more money for the team. Combined net revenue adds the two home dates."],
+  ticketDifference: ["Difference from projection", "Actual figure minus the projection at game time, in seats or dollars. A positive number means the actual figure was higher."],
   fouls: ["Fouls", "Personal or team fouls called against a player. More fouls can limit playing time or grant the opponent a restart."],
   travels: ["Travels", "Possessions lost because a player took steps illegally."],
   doubleDribbles: ["Double dribbles", "Possessions lost when a player dribbled again after stopping."],

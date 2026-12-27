@@ -1,11 +1,11 @@
-import { isFilmRoom, filmRoom, bindFilmRoom, canReplay } from "./film-room.js?v=20261227-poison";
-import { statTerm } from "./stat-help.js?v=20261227-poison";
+import { isFilmRoom, filmRoom, bindFilmRoom, canReplay } from "./film-room.js?v=20261227-seats";
+import { statTerm } from "./stat-help.js?v=20261227-seats";
 import { simulationCard } from "./simulation.js?v=20261227-poison";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261227-poison";
+import { aspnMark } from "./broadcast.js?v=20261227-seats";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
-import { bindBroadcast, broadcast, box, probabilityChart, bindProbabilityChart, likelihood, player, percent, breakdown, transcript } from "./coach-broadcast.js?v=20261227-poison";
+import { bindBroadcast, broadcast, box, probabilityChart, bindProbabilityChart, likelihood, player, percent, breakdown, transcript } from "./coach-broadcast.js?v=20261227-seats";
 
 const logo = t => `<span class="c7-mark" data-logo-id="${esc(t.logoId)}" data-logo-primary="${esc(t.primaryColor)}" data-logo-secondary="${esc(t.secondaryColor)}"></span>`;
 const button = (step, label, blocked) => `<button type="button" data-coach-save="${step}"${blocked ? " disabled" : ""}>${label}</button>`;
@@ -464,7 +464,7 @@ export function bindCoach(root, c, view, rerender, options = {}) {
   const host = el.querySelector(".c7-film");
   if (host) {
     let cancelled = false, dispose;
-    import("./live-game.js?v=20261227-poison").then(({mountGame}) => {
+    import("./live-game.js?v=20261227-seats").then(({mountGame}) => {
       if (!cancelled) dispose = mountGame(host,c,view,rerender,options);
     }).catch(error => {
       if (!cancelled) {

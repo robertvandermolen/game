@@ -1,8 +1,8 @@
 // The staff's selections are frozen on the posted game. Opening a clip,
 // watching a replay or comparing options never changes the practice draft.
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { statTerm, helpTerm } from "./stat-help.js?v=20261227-poison";
-import { percent } from "./coach-broadcast.js?v=20261227-poison";
+import { statTerm, helpTerm } from "./stat-help.js?v=20261227-seats";
+import { percent } from "./coach-broadcast.js?v=20261227-seats";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 import { workingNotice } from "./working.js?v=20261223-progress";
 

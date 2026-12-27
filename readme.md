@@ -22,6 +22,11 @@ and any focus target in `management.js`, and place it in an existing section
 in `navigation.js`. Both the section links and direct routes use the same
 access checks. The existing nine-sport fixtures cover reopening and relocking.
 
+**Week 11 — Fill the Seats** opens the [Ticket Office](docs/week11-architecture.md)
+after both Week 10 finals and the Week 11 unlock. Set a ticket price and
+promotion for each of two home games. Play or simulate each game, then
+compare projected and actual attendance and revenue.
+
 **Week 10 — Pick Your Poison** adds Game Plan to Game Day after two Week 9
 finals and the Week 10 unlock. Scout each opponent, set a tactical mix and
 choose Play Game or Simulate Game. Keep or adjust the plan at the break.

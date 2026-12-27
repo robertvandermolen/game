@@ -6,7 +6,8 @@ and all seven previous completion facts. These include a confirmed first
 report in either format, the original Week 5 ballot, both managed finals
 with the upset pick and locked ranking system, and a saved Coaching Review
 after the coached final. Team Home, Continue, direct routes, projections and
-saves follow the same gates. [Week 9](week9-architecture.md) has its own unlock. Weeks 10–16 remain unavailable.
+saves follow the same gates. [Week 9](week9-architecture.md) and the later
+assignments each have their own unlock.
 
 ## Evidence at the time
 

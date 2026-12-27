@@ -1,0 +1,231 @@
+/* Ticket Office · preserve the approved court and controls at every price. */
+.ticket-office {
+  --ice:#8cdbff; --rule:#2e506e; --muted:#b9cfe4; --to-seat:#63cafd;
+  --gap:clamp(12px,1.28vw,20px);
+  color:#f4f9ff; font-size:clamp(15px,1.1vw,19px); line-height:1.32;
+  width:min(1220px,94%); margin:var(--gap) auto 2em;
+}
+.ticket-office p {font-size:max(14px,.94em);line-height:1.4;color:var(--muted)}
+.ticket-office [hidden] {display:none!important}
+.ticket-office h3 {font-family:Arial,sans-serif;font-size:1.53em;letter-spacing:-.03em;margin:4px 0}
+.ticket-office .week-status h3 {font:700 1.2em/1.1 SM400Condensed,"Arial Narrow",sans-serif;margin-top:0}
+.ticket-office .week-status p {color:inherit}
+.to-row,.to-brand,.to-event,.to-legend,.to-step,.to-tabs,.to-totals,.to-opponents>div {
+  display:flex;align-items:center;gap:14px
+}
+.to-row {justify-content:space-between}
+.to-row>b {text-align:right}
+.to-row>span {min-width:0}
+.to-row b[data-to-value] {white-space:nowrap}
+.to-label {color:#b1dcfa;font-weight:bold;font-size:max(12px,.8em);letter-spacing:.11em;text-transform:uppercase}
+.to-hero {
+  margin-bottom:var(--gap);padding:15px 22px;border-radius:13px;
+  background:repeating-linear-gradient(123deg,transparent 0 17px,#ffffff04 17px 31px),linear-gradient(110deg,var(--club),#112e4d);
+  border:1px solid #254c71
+}
+.to-brand [data-team-logo],.to-mark {display:block;width:61px;height:61px;flex:none}
+.to-brand [data-team-logo] svg,.to-mark svg {width:100%;height:100%;display:block}
+.to-hero h2 {line-height:1;margin:0}
+.to-hero .athletic-type {height:30px;width:auto;margin-top:6px}
+.to-date {margin-left:auto;color:var(--muted);text-align:right;flex-wrap:wrap}
+.to-date b {color:var(--ice)}
+.to-tabs {gap:5px;margin-top:4px;padding:4px;border-radius:10px;background:#061c35}
+.ticket-office .to-tabs button {
+  border-radius:8px;border:0;padding:8px 14px;background:transparent;color:var(--muted);font-weight:bold
+}
+.ticket-office .to-tabs button[aria-pressed=true] {background:var(--ice);color:#042039}
+.to-layout {display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:var(--gap)}
+.to-panel {border:1px solid var(--rule);background:#102945;border-radius:15px;overflow:hidden}
+.to-left {display:flex;flex-direction:column}
+.to-event {padding:18px 21px;gap:15px;border-bottom:1px solid var(--rule)}
+.to-mark {width:48px;height:48px}
+.to-arena {
+  flex:1;display:flex;flex-direction:column;justify-content:center;
+  background:radial-gradient(ellipse,#1c405d,#061a30 76%)
+}
+.to-map {display:block;width:100%;height:auto}
+.to-legend {justify-content:center;padding:0 0 14px;font-size:max(13px,.87em);color:var(--muted)}
+.to-legend i {width:10px;height:10px;border-radius:2px;display:inline-block;margin-right:6px;background:var(--to-seat)}
+.to-legend span+span i {background:#344c64}
+.to-stats {display:grid;grid-template-columns:1.3fr 1fr 1fr;text-align:center;padding:16px 4px;border-top:1px solid var(--rule)}
+.to-stats>div+div {border-left:1px solid var(--rule)}
+.to-stats strong {display:block;font-size:clamp(21px,2.1vw,30px);margin-top:4px}
+.to-stats .to-label {letter-spacing:.065em}
+.to-stats em {font-size:14px;color:var(--muted);font-style:normal}
+[data-to-value="fill"] {color:var(--ice)}
+.to-stats .to-full {color:var(--gold);font-size:clamp(17px,1.65vw,22px);line-height:1.65}
+.to-controls,.to-receipt {padding:22px;display:flex;flex-direction:column;gap:18px}
+.to-price {color:var(--ice);font-size:42px;letter-spacing:-1.5px;font-weight:900;line-height:1.15}
+.to-step {gap:12px}
+.ticket-office .to-step button {
+  border-radius:50%;padding:0;width:34px;height:34px;font-size:20px;color:inherit;
+  font-weight:bold;background:#153451;border:1px solid #426684
+}
+.to-step button:hover:not(:disabled),.to-tabs button:hover:not(:disabled) {background:#20486b;border-color:var(--ice)}
+#to-price {
+  cursor:grab;-webkit-appearance:none;appearance:none;width:100%;height:38px;border:0;padding:0;margin:4px 0 0;
+  background:linear-gradient(90deg,var(--ice) var(--to-percent),#365574 var(--to-percent)) center/100% 10px no-repeat
+}
+#to-price::-webkit-slider-thumb {
+  -webkit-appearance:none;width:26px;height:26px;border:3px solid #fff;background:#123553;
+  box-shadow:0 0 0 2px #071932;border-radius:50%
+}
+#to-price::-moz-range-thumb {background:#123553;border:3px solid white;border-radius:50%;width:21px;height:21px}
+#to-price:disabled {cursor:default;opacity:1}
+.to-ticks {font-size:max(13px,.87em);color:var(--muted)}
+.to-promo {border-block:1px solid var(--rule);padding:17px 0}
+.ticket-office .to-promo button {
+  display:flex;width:100%;align-items:center;text-align:left;padding:11px;gap:11px;
+  margin-top:9px;background:#10243e;color:inherit;border:1px solid #375977;border-radius:8px;font-weight:bold;line-height:1.27
+}
+.to-promo button:before {
+  content:"";width:13px;height:13px;border-radius:100%;border:2px solid #6c8ba7;flex:none
+}
+.ticket-office .to-promo button[aria-pressed=true] {color:white;border-color:var(--ice);background:#1b4165}
+.to-promo button[aria-pressed=true]:before {background:var(--ice);box-shadow:inset 0 0 0 3px #183d60;border-color:var(--ice)}
+.ticket-office .to-promo button:hover:not(:disabled) {border-color:var(--ice)}
+.ticket-office .to-promo button:disabled {opacity:1}
+.ticket-office .to-promo small {font-size:max(13px,.86em);font-weight:normal;line-height:1.26;margin-top:3px}
+.to-summary,.to-check {display:grid;gap:8px}
+.to-summary {margin-top:auto}
+.to-summary span,.to-check span,.to-receipt>.to-row>span {color:var(--muted);font-size:max(14px,.93em)}
+.to-net,.to-check {padding-top:12px;border-top:1px solid var(--rule)}
+.to-net b {font-size:clamp(23px,2.16vw,30px);color:var(--gold)}
+.to-net span {font-weight:bold;color:#fff;font-size:1.06em}
+.ticket-office .gp-setup,.to-next,.to-report {margin-top:var(--gap)}
+.ticket-office .gp-setup [data-review-before-sim] {padding:.28em .5em;color:var(--ice);border:1px solid var(--rule);border-radius:5px;background:#061c35}
+.ticket-office .gp-setup p {color:#e1edfa;font-size:1em}
+.to-receipt>h3 {font-size:2.2em;color:var(--ice)}
+.to-next {display:flex;justify-content:flex-end}
+.to-report {padding:var(--pad)}
+.to-report-head {padding-bottom:1em;flex-wrap:wrap;gap:1em}
+.to-totals {color:var(--muted);gap:1.6em}
+.to-totals strong {display:block;font-size:1.7em;color:var(--ice)}
+.to-totals>div+div strong {color:var(--gold)}
+.to-opponents,.to-pair {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2em;position:relative;
+  background:linear-gradient(to right,transparent calc(50% - .5px),var(--rule) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + .5px))
+}
+.to-opponents {padding:1em 0;color:var(--ice);border-block:1px solid var(--rule)}
+.to-opponents>div {justify-content:center}
+.to-report h4 {color:white;font-size:1.21em;line-height:1.25;margin:.22em 0}
+.to-pair {
+  grid-template-columns:minmax(0,1fr) minmax(7.3em,12%) minmax(0,1fr);align-items:center;text-align:center;
+  gap:.6em;padding:.44em 0;background:none
+}
+.to-pair>div:first-child {grid-area:1/2;color:var(--muted);font-size:.95em}
+.to-chart {border-top:1px solid var(--rule);margin-top:.5em;padding-top:.6em}
+.to-chart h4 {text-align:center}
+.to-track {display:block;background:#061b32;height:14px;border-radius:3px;width:100%;margin-top:.3em}
+.to-bars b {font-size:1.13em}
+.to-estimate {fill:#8c9bb6}
+.to-actual {fill:var(--ice)}
+.to-final {fill:var(--gold)}
+.to-history {margin:var(--gap) 0}
+.ticket-office .to-history summary {padding:17px 22px;color:var(--ice);font-weight:bold}
+.to-history-grid {
+  padding:0 22px 18px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.14fr);
+  align-items:center;gap:22px
+}
+.to-history-grid svg {width:100%;overflow:visible}
+.to-history-grid table {width:100%;font-size:max(14px,.9em);border-collapse:collapse;text-align:right}
+.to-history-grid th,.to-history-grid td {border-bottom:1px solid var(--rule);padding:9px 4px}
+.to-history-grid tbody td {white-space:nowrap}
+.to-history-grid th:first-child {text-align:left}
+.to-history-grid thead th {color:var(--ice);overflow-wrap:normal}
+.ticket-office .to-history small {font-size:max(12px,.82em);font-weight:normal}
+.to-scatter g {cursor:pointer}
+.to-scatter g.to-show circle:last-child {fill:var(--gold);stroke:#fff;stroke-width:1.5}
+.to-history tr.to-show {background:#204265}
+.to-history .to-detail {color:var(--gold);min-height:2.8em;text-align:center}
+.admin-season-view .ticket-office {color-scheme:dark;max-width:1220px}
+.admin-season-view .ticket-office .sr-only {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.admin-season-view .to-controls button:disabled {-webkit-text-fill-color:currentColor}
+@media (min-width:831px) and (max-width:1160px) {
+  .admin-season-view .to-layout,.admin-season-view .to-history-grid {grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:1050px) {
+  .to-layout {grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:10px}
+  .to-controls,.to-receipt {padding:15px;gap:12px}
+  .to-stats .to-label {font-size:10px}
+  .to-stats em {display:block}
+  .to-event {padding:13px}
+  .to-price {font-size:33px}
+  .to-step {gap:8px}
+  .to-totals {font-size:.95em}
+  .to-history-grid {padding:0 12px 12px;gap:10px}
+}
+@media (max-width:830px) {
+  .to-layout,.to-history-grid {grid-template-columns:minmax(0,1fr)}
+  .to-hero {padding:12px;gap:8px}
+  .to-brand [data-team-logo] {width:40px;height:40px}
+  .to-brand {gap:8px}
+  .to-hero .athletic-type {height:21px}
+  .to-label {font-size:10px}
+  .to-mark {width:38px;height:38px}
+  .to-event h3 {font-size:19px}
+  .to-stats {padding:12px 0}
+  .to-legend {font-size:11px;padding-bottom:9px}
+  .to-stats em {display:inline}
+  .to-event p {font-size:13px}
+  .to-hero {flex-wrap:wrap}
+  .to-controls,.to-receipt {gap:13px}
+  .to-promo {padding:12px 0}
+  .to-receipt>h3 {font-size:1.8em}
+  .to-report-head {justify-content:center}
+  .to-totals {justify-content:center;text-align:center}
+  .to-check,.to-summary {gap:5px}
+}
+@media (max-width:560px) {
+  .to-hero {padding:10px}
+  .to-date {font-size:13px;text-align:left;width:100%;display:flex;justify-content:space-between;align-items:center}
+  .to-date:not(:has(.to-tabs)) {display:block;text-align:right}
+  .ticket-office .to-tabs button {font-size:12px;padding:6px}
+  .to-brand [data-team-logo] {width:36px;height:36px}
+  .to-stats em {font-size:11px}
+  .to-stats .to-label {font-size:9px}
+  .to-stats strong {font-size:17px}
+  .to-stats .to-full {font-size:14px}
+  .to-event {gap:9px}
+  .to-step button {min-height:36px;min-width:36px}
+  #to-price {height:42px}
+  .to-promo button {padding:9px}
+  .to-next .gp-btn {width:100%}
+  .to-opponents {gap:1em;text-align:center}
+  .to-opponents>div {flex-direction:column;gap:6px}
+  .to-opponents h4,.to-report-head h3 {font-size:1.05em}
+  .to-report {padding:12px}
+  .to-totals {font-size:13px;gap:.7em}
+  .to-totals strong {font-size:1.42em}
+  .to-pair {font-size:13px;gap:.35em;grid-template-columns:minmax(0,1fr) 6.6em minmax(0,1fr)}
+  .to-bars b {font-size:1em}
+  .to-chart h4 {font-size:1.05em}
+  .to-history-grid svg {font-size:13px}
+  .to-history-grid table {font-size:13px}
+  .to-history-grid :is(td,th) {padding:7px 2px}
+  .to-history-grid tbody td:nth-child(3) {white-space:normal;overflow-wrap:normal}
+  .ticket-office .to-history summary {padding:15px 12px}
+}
+@media (min-width:831px) and (max-height:850px) {
+  .ticket-office {--gap:10px}
+  .to-hero {padding:7px 18px}
+  .to-brand [data-team-logo] {width:46px;height:46px}
+  .to-hero .athletic-type {height:22px;margin-top:3px}
+  .to-event {padding:10px 18px}
+  .to-event h3 {font-size:20px;margin:2px 0}
+  .to-stats {padding:10px 0}
+  .to-stats strong {font-size:23px;margin-top:3px}
+  .to-legend {padding-bottom:5px;font-size:12px}
+  .to-controls,.to-receipt {padding:13px 18px;gap:10px}
+  .ticket-office .to-promo {padding:9px 0}
+  .ticket-office .to-promo button {margin-top:6px;padding:8px}
+  .ticket-office .to-promo small {margin-top:1px}
+  .to-summary,.to-check {gap:5px}
+  .to-net,.to-check {padding-top:6px}
+  .to-price {font-size:34px}
+}
+@media (forced-colors:active) {
+  #to-price {appearance:auto}
+  .to-promo button[aria-pressed=true] {outline:2px solid Highlight}
+  .to-track {border:1px solid CanvasText;forced-color-adjust:none}
+}

@@ -11,7 +11,7 @@ import {liveLayout} from './live-layout.js?v=20261226-sync1';
 import {renderLogo} from './branding.js?v=20261221-week2';
 import {sportLabel} from './catalog.js?v=20261221-week2';
 import {workingButton,workingNotice} from './working.js?v=20261223-progress';
-import {bindStatHelp,statTerm} from './stat-help.js?v=20261227-poison';
+import {bindStatHelp,statTerm} from './stat-help.js?v=20261227-seats';
 
 const canvas=(w,h)=>{const el=document.createElement('canvas');el.width=w;el.height=h;return el;};
 

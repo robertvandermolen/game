@@ -11,6 +11,7 @@ var FixtureCore = (function () {
   const ranking = () => typeof RankingCore !== 'undefined' ? RankingCore : require('../../site/assets/rankings.js');
   const live = () => typeof ContinuousCoach !== 'undefined' ? ContinuousCoach : require('./Continuous.gs');
   const practice = () => typeof PracticeCore !== 'undefined' ? PracticeCore : require('./Practice.gs');
+  const tickets = () => typeof TicketOfficeCore !== 'undefined' ? TicketOfficeCore : require('./TicketOffice.gs');
   const copy = x => JSON.parse(JSON.stringify(x));
   const own = g => [g.homeId,g.awayId].includes('student');
   const last = a => a[a.length - 1];
@@ -36,6 +37,7 @@ var FixtureCore = (function () {
   const WINDOW = 2;
   const allowance = () => WINDOW;
   const END10 = WINDOW + 2;
+  const END11 = END10 + 2;
   const STRATEGY_VERSION = 1;
   function complete(state) {
     const f = state.fixtures;
@@ -50,19 +52,31 @@ var FixtureCore = (function () {
   function has10(state) {
     return complete(state) && !!(state.fixtures.active?.strategy || state.fixtures.finals[WINDOW]?.strategy);
   }
-  // Drop every round after the second final, including a possible bye
-  // recorded when Game Plan opened. Keep earlier film references intact.
-  function through9(state) {
-    if (!has10(state)) return state;
-    const f = state.fixtures, finals = f.finals.slice(0,WINDOW);
+  function complete11(state) {
+    return complete10(state) && state.fixtures.finals.length >= END11 &&
+      state.fixtures.finals.slice(END10,END11).every((final,i) => final.ticket?.context?.number === i+1 &&
+        final.ticket.context.gameId === final.gameId && final.ticket.projected && final.ticket.actual && final.ticket.result);
+  }
+  function has11(state) {
+    return complete10(state) && !!(state.fixtures.active?.ticket || state.fixtures.finals[END10]?.ticket);
+  }
+  // Drop every round after the requested checkpoint, including any later
+  // intervening byes. Keep earlier film references and evidence intact.
+  function checkpoint(state,count) {
+    const f = state.fixtures, finals = f.finals.slice(0,count);
     const end = f.rounds.findIndex(r=>r.segment.coachedGameId===last(finals).gameId);
     if (end < 0) fail();
     const recordings = {};
     for (const {gameId,mode} of finals) if (mode === 'play') recordings[gameId] = f.recordings[gameId];
     return {...state,fixtures:{...f,active:null,rounds:f.rounds.slice(0,end+1),finals,recordings}};
   }
+  function through9(state) { return has10(state) ? checkpoint(state,WINDOW) : state; }
+  function through10(state) { return has11(state) ? checkpoint(state,END10) : state; }
   function clear10(state) {
     if (has10(state)) state.fixtures = through9(state).fixtures;
+  }
+  function clear11(state) {
+    if (has11(state)) state.fixtures = through10(state).fixtures;
   }
   function poll(state, through) {
     const base = state.poll, rounds = state.fixtures?.rounds || [];
@@ -179,7 +193,7 @@ var FixtureCore = (function () {
     }
   }
   function context(world,state,p,ids,saved,scouting) {
-    const view = scouting ? season().extendedHistory(world,p.segments) : season().scoreHistory(world,p.segments);
+    const view = scouting || season().scoreHistory(world,p.segments);
     const fixture = nextGame(p), formula = state.gameDay.formula;
     let forecast;
     if (fixture.round === view.throughRound + 1) {
@@ -199,9 +213,9 @@ var FixtureCore = (function () {
     if (saved?.strategy) c.input.strategy = planFields(saved.strategy);
     return c;
   }
-  function broadcast(world,state,p,saved,current,number) {
+  function broadcast(world,state,p,saved,current,number,history) {
     const ids = saved?.starterIds || defaultLineup(state);
-    const c = context(world,state,p,ids,saved,true);
+    const c = context(world,state,p,ids,saved,history || season().extendedHistory(world,p.segments));
     const view = coach().broadcast(world,state,saved,ids,c,current);
     view.minimumCalls = 0;
     view.practiceMinutes = (saved?.minutes || state.practice.plan).slice();
@@ -251,6 +265,12 @@ var FixtureCore = (function () {
       checkStrategy(final,f.finals.length-WINDOW+1,world.sportKey);
     }
     const next = postRound(world,state,p,a,{id,result,plan:a.plan});
+    if (a.ticket) {
+      if (mode !== a.mode || c.fixture.home !== 0) fail();
+      // Copy the exact commitment. The posted score cannot affect sales.
+      final.ticket = tickets().post(a.ticket,{id,round:c.fixture.round,homeId:'student',
+        awayId:world.opponents[c.fixture.away-1].id,homeScore:result.homeScore,awayScore:result.awayScore});
+    }
     if (mode === 'play') {
       final.form = a.form;
       f.recordings[id] = a.game;
@@ -285,21 +305,34 @@ var FixtureCore = (function () {
   function apply(world,state,change,week) {
     if (!practice().ready(state.practice)) fail('Confirm your practice schedule first.');
     const f = state.fixtures || create(), a = f.active;
-    const strategy = week === 10;
+    const strategy = week === 10, ticket = week === 11;
     if (strategy && !complete(state)) fail('Finish both Practice Facility games before opening Game Plan.');
-    if (f.finals.length >= (strategy ? END10 : allowance()) || !change || change.stage !== stage(a) ||
-        a && !!a.strategy !== strategy) fail('This game step is closed.');
+    if (ticket && !complete10(state)) fail('Finish both Game Plan fixtures before opening the Ticket Office.');
+    if (f.finals.length >= (ticket ? END11 : strategy ? END10 : allowance()) ||
+        !change || change.stage !== stage(a) || a && (!!a.strategy !== strategy || !!a.ticket !== ticket)) {
+      fail('This game step is closed.');
+    }
     state.fixtures = f;
     let p = poll(state);
     if (change.stage === 'pregame') {
-      exact(change,['stage','step','gameId','starterIds'].concat(strategy ? ['percent'] : []));
-      const id = nextGame(p).id, ids = change.starterIds;
+      exact(change,['stage','step','gameId','starterIds'].concat(strategy ? ['percent'] : ticket ? ['price','promotion'] : []));
+      const fixture = nextGame(p), id = fixture.id, ids = change.starterIds;
       if (!['draft','start','simulate'].includes(change.step) || change.gameId !== id) fail();
       if (!season().validStarters(world,ids)) fail('Select a distinct eligible starter for each position.');
       if (strategy && (change.step === 'draft' || !validPercent(change.percent) ||
           !same(ids,defaultLineup(state)))) fail('Check your Game Plan and use the scouted lineup.');
+      if (ticket && (change.step === 'draft' || fixture.home !== 0 || !same(ids,defaultLineup(state)))) {
+        fail('Use the current home fixture and lineup for ticket sales.');
+      }
+      // Lock both the projection and the gate before the engine draws any
+      // events. Neither attendance nor the promotion enters the sport model.
+      const sales = ticket && tickets().begin(world,state,fixture,change.price,change.promotion);
       const active = f.active = {gameId:id,starterIds:ids.slice(),game:null};
       if (change.step === 'draft') return state;
+      if (ticket) {
+        active.ticket = sales;
+        active.mode = change.step === 'start' ? 'play' : 'simulate';
+      }
       p = byes(world,state,p,ids);
       const c = context(world,state,p,ids);
       active.plan = c.frozen;
@@ -373,7 +406,7 @@ var FixtureCore = (function () {
     return broadcast(world,state,p,active,'complete');
   }
   function validate(world,state,coaching) {
-    const f = state.fixtures, max = Math.max(allowance(),END10);
+    const f = state.fixtures, max = Math.max(allowance(),END11);
     if (!practice().ready(state.practice) || !f || f.version !== 1 || !Array.isArray(f.rounds) ||
         !Array.isArray(f.finals) || f.finals.length > max || !f.recordings ||
         state.poll.checkpoint !== 'coach' || (f.finals.length>=WINDOW) !== !!f.summary ||
@@ -382,6 +415,10 @@ var FixtureCore = (function () {
     if (f.rounds.length) polls().validate(p,world);
     let posted = 0, tapes = 0;
     const view = f.rounds.length && season().scoreHistory(world,p.segments);
+    function checkSale(ticket,number,fixture,game) {
+      tickets().check(ticket,fixture,number,game,view);
+      if (number === 2 && ticket.context.capacity !== f.finals[END10].ticket.context.capacity) fail();
+    }
     f.rounds.forEach(row=>{
       const s = row.segment, h = row.history;
       if (!h || h.round !== s.throughRound || h.upsetId !== null || !same(h.formula,state.gameDay.formula) ||
@@ -393,7 +430,13 @@ var FixtureCore = (function () {
       const final = f.finals[posted++];
       if (!final || !['simulate','play'].includes(final.mode) || !allocation(final.minutes) ||
           final.gameId !== s.coachedGameId || !same(h.starterIds,s.starterIds)) fail();
-      if (posted > allowance()) checkStrategy(final,posted-WINDOW,world.sportKey);
+      const ticket = posted > Math.max(allowance(),END10);
+      if (ticket) {
+        const game = view.games.find(g=>g.id===final.gameId);
+        if (!game || game.homeId !== 'student') fail();
+        checkSale(final.ticket,posted-END10,game,game);
+      } else if (final.ticket !== undefined) fail();
+      if (posted > allowance() && !ticket) checkStrategy(final,posted-WINDOW,world.sportKey);
       else if (final.strategy || final.strategyVersion !== undefined) fail();
       if (final.mode === 'play') {
         tapes++;
@@ -405,8 +448,13 @@ var FixtureCore = (function () {
     if (posted !== f.finals.length || tapes !== Object.keys(f.recordings).length) fail();
     if (f.active) {
       const a = f.active;
-      if (a.gameId !== nextGame(p).id || !season().validStarters(world,a.starterIds)) fail();
-      if (posted >= allowance()) {
+      const fixture = nextGame(p);
+      if (a.gameId !== fixture.id || !season().validStarters(world,a.starterIds)) fail();
+      if (posted >= Math.max(allowance(),END10)) {
+        if (fixture.home !== 0 || a.mode !== 'play' || !a.game || a.strategy || a.strategyVersion !== undefined) fail();
+        checkSale(a.ticket,posted-END10+1,view.schedule.find(g=>g.id===a.gameId),null);
+      } else if (a.ticket !== undefined) fail();
+      else if (posted >= allowance()) {
         if (!a.game) fail();
         checkStrategy(a,posted-WINDOW+1,world.sportKey);
       } else if (a.strategy || a.mode || a.strategyVersion !== undefined) fail();
@@ -424,14 +472,20 @@ var FixtureCore = (function () {
   }
   function project10(world,state) {
     if (!complete(state)) return {next:null,results:[],summary:null};
-    return windowView(world,state,WINDOW,END10);
+    return windowView(world,through10(state),WINDOW,END10);
+  }
+  function project11(world,state) {
+    if (!complete10(state)) return {next:null,results:[],summary:null,history:[],context:null};
+    return windowView(world,state,END10,END11);
   }
   function windowView(world,state,start,end) {
     const f = state.fixtures || create(), p = poll(state);
-    const next = practice().ready(state.practice) && f.finals.length < end ?
-      broadcast(world,state,p,f.active,stage(f.active),start ? f.finals.length-start+1 : 0) : null;
     const finals = f.finals.slice(start,end);
-    const view = finals.length && season().extendedHistory(world,p.segments);
+    const pending = practice().ready(state.practice) && f.finals.length < end;
+    // Decode the ledger once for the scouting report, standings and ticket
+    // context. Only the relevant two results are included in this window.
+    const view = (pending || finals.length) && season().extendedHistory(world,p.segments);
+    const next = pending ? broadcast(world,state,p,f.active,stage(f.active),start === WINDOW ? finals.length+1 : 0,view) : null;
     const results = finals.map(final=>{
       const game = view.games.find(g=>g.id===final.gameId);
       const h = f.rounds.find(r=>r.history.round===game.round).history;
@@ -441,9 +495,19 @@ var FixtureCore = (function () {
       const result = {gameId:final.gameId,mode:final.mode,minutes:final.minutes,game,
         teams:view.teams,standings,rankings,record:{wins,losses,draws}};
       if (final.strategy) result.strategy = final.strategy;
+      if (final.ticket) result.ticket = final.ticket;
       return result;
     });
-    return {next,results:copy(results),summary:start ? complete10(state) || null : copy(f.summary)};
+    const page = {next,results:copy(results),summary:start ? null : copy(f.summary)};
+    if (start === WINDOW) page.summary = complete10(state) || null;
+    if (start === END10) {
+      const fixture = next ? nextGame(p) : null;
+      if (fixture && fixture.home !== 0) fail();
+      if (next) next.mode = f.active?.mode || null;
+      page.summary = complete11(state) || null;
+      Object.assign(page,tickets().project(world,state,fixture,view));
+    }
+    return page;
   }
 
   // Only official columns available in each appearance can enter a pooled
@@ -537,6 +601,6 @@ var FixtureCore = (function () {
     return {beforeGames:before.length,afterGames:after.length,metrics};
   }
   return {apply,append,delta,complete,validate,project,replay,history,poll,formFor,applyForm,simulate,
-    complete10,has10,clear10,through9,project10};
+    complete10,has10,clear10,through9,project10,complete11,has11,clear11,through10,project11};
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = FixtureCore;

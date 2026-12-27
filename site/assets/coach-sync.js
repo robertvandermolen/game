@@ -22,8 +22,8 @@ async function loadEngine() {
 
 // The session always points to the last server confirmation. Only the active
 // coaching surface sees the local extension. A reply never rewinds its viewer.
-export function createCoachSync({session,record,redraw,post,reload,browser=window,fixture=false,gamePlan=false}) {
-  const selection = r => gamePlan ? r.league?.gamePlan?.next : fixture ? r.league?.fixtures?.next : r.league?.coach;
+export function createCoachSync({session,record,redraw,post,reload,browser=window,fixture=false,gamePlan=false,ticketOffice=false}) {
+  const selection = r => ticketOffice ? r.league?.ticketOffice?.next : gamePlan ? r.league?.gamePlan?.next : fixture ? r.league?.fixtures?.next : r.league?.coach;
   const coach = selection(record);
   const id = coach.game.syncId;
   const key = "sm400.w7.1." + (id === "0".repeat(32) ? record.gameId + "." : "") + id;
@@ -229,7 +229,7 @@ export function createCoachSync({session,record,redraw,post,reload,browser=windo
   browser.document?.addEventListener("visibilitychange",visibility);
   if (loading) queueMicrotask(restore);
   return {
-    id, play, retry, fixture, gamePlan,
+    id, play, retry, fixture, gamePlan, ticketOffice,
     get coach() { return current; },
     get pending() { return !!pending.length || loading; },
     get blocked() { return !!fault || loading || closing; },

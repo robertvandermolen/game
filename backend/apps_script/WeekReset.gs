@@ -104,6 +104,12 @@ var WeekResetCore = (function () {
       description: 'Clear both Game Plan fixtures, recordings, coaching breaks and tactical report. Restore the Week 9 standings, polls and rankings. Preserve practice and its two results.',
       hasProgress: function (league) { return !!league.fixtures && leagueRules().fixtureRules().has10(league); },
       clear: function (league) { if (league.fixtures) leagueRules().fixtureRules().clear10(league); }
+    },
+    week11: {
+      label: 'Week 11 · Fill the Seats',
+      description: 'Clear pricing, promotions, both home games and their recordings, financial results and comparison. Restore the Week 10 standings, polls and rankings. Preserve both Game Plan results.',
+      hasProgress: function (league) { return !!league.fixtures && leagueRules().fixtureRules().has11(league); },
+      clear: function (league) { if (league.fixtures) leagueRules().fixtureRules().clear11(league); }
     }
   };
   function normalizedRules(rules) {
