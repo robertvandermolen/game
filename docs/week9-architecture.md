@@ -2,24 +2,35 @@
 
 Week 9 requires its own unlock and all eight earlier completion facts.
 The Practice Facility belongs to My Team. Its assignment ends with the
-third saved session, a confirmed schedule and two posted student games.
+second posted student game following a confirmed 60-minute schedule.
 Later plan changes preserve completion. The feature defaults to locked.
 
 ## Practice records
 
-[Practice.gs](../backend/apps_script/Practice.gs) validates participants,
-groups, conditions, saved observations and allocations. A private, versioned
-Apps Script module supplies the staff proposals and practice model. Keep that
-module in the private deployment bundle. Opening the facility is a pure
-projection. The first session persists the archive alongside its outcomes.
-The server accepts only the next session index and at most three sessions.
-An experiment records both groups, the design and the actual attempts or
-historical comparison. Playback, filtering and pooling read those records.
+[Practice.gs](../backend/apps_script/Practice.gs) validates the archive
+and schedule. The restricted Apps Script module in the private deployment
+bundle supplies the staff proposals, recorded observations and game inputs.
+Opening the facility projects the same three proposals without writing.
+The student can inspect any proposal and change filters without leaving
+the local allocation draft. A new draft starts with 60 minutes of general
+practice. The first confirmation stores the proposals and schedule together.
+Only a four-part allocation in five-minute steps totaling 60 can be saved.
+The server rejects obsolete practice actions. No evidence view is required.
+
+New records use version 2. The public projection of either version contains
+the proposals, plan and original plan. A version 1 archive retains its
+historical records privately, including incomplete work. It can proceed
+directly to confirmation. Archived evidence and original claims stay intact.
+The display expresses each request as a total within the daily budget.
 
 The Week 7 archive remains the source for the prior drill, when available.
 An older review without that choice receives fresh proposals. No practice
-observations enter official statistics. The schedule allocates 60 minutes
-in five-minute increments. Each started fixture retains its own inputs.
+observations enter official statistics. Both game modes use the same private
+adjustments for a given plan, roster and matchup. They use the archived
+athletes and their historical attendance without generating more observations.
+A started fixture retains its minutes and form through resumption and replay.
+The schedule can change between games or after both finals. The report opens
+automatically and preserves both game-specific schedules and official results.
 
 ## Scheduled games
 

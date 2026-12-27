@@ -978,9 +978,6 @@ test('Week 9 classroom contention rejects 30 blocked starts and serializes each 
   save(league,8,pick(save(league,8).bank),true);
   state.league = league.state;
   const practice = f.context.PracticeCore, world = league.world;
-  const proposals = practice.project(world,state.league).proposals;
-  proposals.forEach((p,index) => practice.apply(world,state.league,{type:'experiment',index,
-    setup:{proposalId:p.id,method:'matched',players:p.players.map(p=>p.id),comparison:[],conditions:['both','both'],focus:'a'}}));
   practice.apply(world,state.league,{type:'plan',minutes:[15,15,15,15]});
   const start = sheet.cells.length;
   const codes = Array.from({length:30},(_,i)=>hash('week-nine-class-'+i));
@@ -1024,7 +1021,8 @@ test('Week 9 classroom contention rejects 30 blocked starts and serializes each 
     const row = sheet.cells[start+i], saved = f.context.readGameState_(row);
     assert.equal(saved.version,state.version+1);
     assert.deepEqual(row.slice(4,6),['private '+i,'=SUM(4,5)']);
-    assert.equal(saved.league.practice.sessions.length,3);
+    assert.equal(saved.league.practice.sessions,undefined);
+    assert.deepEqual(clone(saved.league.practice.plan),[15,15,15,15]);
     assert.equal(saved.league.fixtures.finals.length,1);
     assert.equal(saved.league.fixtures.finals[0].gameId,request.change.gameId);
   }
@@ -1047,7 +1045,7 @@ test('Week 9 classroom contention rejects 30 blocked starts and serializes each 
     largestReplyBytes:Math.max(...sizes)});
 });
 
-test('Week 9 recovers experiments and posted recordings, enforces relocks, preserves both reports and clears only the selected history', {skip:!practiceInstalled}, async () => {
+test('Week 9 recovers schedules and posted recordings, enforces relocks, preserves both reports and clears only the selected history', {skip:!practiceInstalled}, async () => {
   const { posted, schedule } = require('./fixtures/film.cjs');
   const { save, pick } = require('./fixtures/meetings.cjs');
   const { createSession, validateRecord } = await import('../site/assets/api.js');
@@ -1071,7 +1069,8 @@ test('Week 9 recovers experiments and posted recordings, enforces relocks, prese
   const record = validateRecord(read());
   assert.equal(record.features.practiceFacility,true);
   assert.equal(record.league.coach,undefined);
-  assert.equal(record.league.practice.sessions.length,0);
+  assert.equal(record.league.practice.sessions,undefined);
+  assert.equal(account().practiceScheduled,false);
   assert.deepEqual(read().league.practice,record.league.practice);
   const api = {makeRequest:f.request,send:async request=>{
     const res = f.postRequest(request);
@@ -1080,17 +1079,20 @@ test('Week 9 recovers experiments and posted recordings, enforces relocks, prese
   }};
   const session = createSession(api);
   await session.login(accessCode);
-  const p = record.league.practice.proposals[0];
-  const trial = index => ({type:'experiment',index,setup:{proposalId:p.id,method:'matched',
-    players:p.players.map(p=>p.id),comparison:[],conditions:['both','both'],focus:'a'}});
+  const retired = {type:'experiment',index:0,setup:require('./fixtures/practice.cjs').proposalSetup(record.league.practice.proposals[0])};
+  const scheduleChange = {type:'plan',minutes:[30,0,5,25]};
+  const prior = stored();
+  assert.equal(f.post('student.league.practice',{accessCode,expectedVersion:state.version,change:retired}).error.code,'VALIDATION');
+  assert.deepEqual(stored(),prior);
   f.failNextWrite('Games',4,1,5);
-  await assert.rejects(session.savePractice(trial(0)),{code:'UNAVAILABLE'});
-  assert.equal(read().league.practice.sessions.length,1);
+  await assert.rejects(session.savePractice(scheduleChange),{code:'UNAVAILABLE'});
+  assert.deepEqual(read().league.practice.plan,scheduleChange.minutes);
   assert.deepEqual((await session.retry()).league.practice,read().league.practice);
-  await assert.rejects(session.savePractice(trial(0)),{code:'VALIDATION'});
-  await session.savePractice(trial(1));
-  await session.savePractice(trial(2));
-  await session.savePractice({type:'plan',minutes:[30,0,5,25]});
+  assert.equal(stored().version,prior.version+1);
+  assert.equal(account().practiceScheduled,true);
+  assert.equal(account().practiceGames,0);
+  assert.equal(account().practiceSessions,undefined);
+  assert.equal(detail(f,token,gameId).progress.practice.sessions,undefined);
   const first = session.record.league.fixtures.next;
   await session.saveFixture({stage:'pregame',step:'start',gameId:first.gameId,starterIds:first.starterIds});
   const g = session.record.league.fixtures.next.game;
@@ -1133,6 +1135,9 @@ test('Week 9 recovers experiments and posted recordings, enforces relocks, prese
   assert.equal(f.admin(accessCode,'admin.accounts.recording',filmRequest).error.code,'AUTH_EXPIRED');
   assert.equal(f.admin(token,'admin.accounts.recording',filmRequest).data.replay.game.events.length,replay.game.events.length);
   assert.deepEqual(before.progress.fixtures,result);
+  assert.equal(before.account.practiceComplete,true);
+  assert.equal(before.account.practiceGames,2);
+  assert.equal(before.progress.practice.sessions,undefined);
   assert.equal(before.record.league.practice,undefined);
   assert.deepEqual(f.games(),stable);
   const request = {week:'week9',target:target(before.account)};

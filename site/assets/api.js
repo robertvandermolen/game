@@ -625,6 +625,49 @@ export function validateGameDay(value, poll, roster) {
     predictions: ["first","lab","second"].includes(stage) ? forecast(value.predictions, today, stage === "second" ? formula : null) : [] };
 }
 
+function validPracticeMinutes(minutes) {
+  return Array.isArray(minutes) && minutes.length === 4 &&
+    Array.from(minutes).every(n => Number.isInteger(n) && n >= 0 && n <= 60 && n % 5 === 0) &&
+    minutes.reduce((total,n) => total + n, 0) === 60;
+}
+function practiceMinutes(minutes) {
+  if (!validPracticeMinutes(minutes)) projectionError();
+  return minutes.slice();
+}
+// The server projects new and historical records into the same public shape.
+// Retain the evidence, never private archives, groups or model parameters.
+function practiceProjection(raw, roster) {
+  if (object(raw).version !== 2) projectionError();
+  const plan = raw.plan === null ? null : practiceMinutes(raw.plan);
+  const originalPlan = raw.originalPlan === null ? null : practiceMinutes(raw.originalPlan);
+  const proposals = list(raw.proposals, 3, (item,index) => {
+    if (object(item).id !== "p"+index || !["period","attendance"].includes(item.claimGroups)) projectionError();
+    const players = list(item.players, 24, p => {
+      if (!roster.some(player => player.id === object(p).id && player.position === p.position)) projectionError();
+      return { id:p.id, name:text(p.name,150), position:p.position, attended:boolean(p.attended) };
+    });
+    const eligible = new Set(players.map(p => p.id));
+    const history = list(item.history, players.length*10+7, row => {
+      if (!eligible.has(object(row).playerId) || ![0,1].includes(row.condition) || number(row.period,true)>4 ||
+          !number(row.n,true) || number(row.a,true)>row.n || number(row.b,true)>row.a) projectionError();
+      const {playerId,period,condition,n,a,b} = row;
+      return {playerId,period,condition,n,a,b};
+    });
+    const metrics = list(item.metrics,2,v=>text(v,100)), conditions = list(item.conditions,2,v=>text(v,100));
+    if (!history.length || metrics.length !== 2 || conditions.length !== 2 || eligible.size !== players.length) projectionError();
+    const film = item.film === null ? null : {
+      minutes:number(object(item.film).minutes,true), phase:text(item.film.phase), action:text(item.film.action),
+      outcome:text(item.film.outcome), playerIds:list(item.film.playerIds,roster.length,id=>text(id,100))
+    };
+    return { id:item.id, role:text(item.role), mode:text(item.mode), drill:text(item.drill),
+      emphasis:text(item.emphasis), detail:text(item.detail), minutes:number(item.minutes,true),
+      metrics, conditions, unit:text(item.unit), film, claimGroups:item.claimGroups,
+      claim:text(item.claim), request:text(item.request), players, history };
+  });
+  if (proposals.length !== 3 || !!plan !== !!originalPlan) projectionError();
+  return {version:2,proposals,plan,originalPlan};
+}
+
 export function validateLeague(value) {
   object(value); object(value.config);
   if (typeof value.sportKey !== "string" || !Object.hasOwn(portraits, value.sportKey) || typeof value.complete !== "boolean" ||
@@ -672,14 +715,17 @@ export function validateLeague(value) {
   if (value.poll !== undefined) result.poll = validatePoll(value.poll, value.sportKey, result.season);
   if (value.coach !== undefined) result.coach = validateCoach(value.coach, result.sportKey, result.roster);
   if (value.practice !== undefined || value.fixtures !== undefined) {
-    const practice = object(value.practice), fixtures = object(value.fixtures);
-    if (practice.version !== 1 || !Array.isArray(practice.proposals) || practice.proposals.length !== 3 ||
-        !Array.isArray(practice.sessions) || practice.sessions.length > 3 ||
-        !Array.isArray(fixtures.results) || fixtures.results.length > 2 ||
-        !practice.plan && (fixtures.next || fixtures.results.length) ||
-        practice.plan && practice.sessions.length !== 3) projectionError();
-    result.practice = structuredClone(practice);
-    result.fixtures = { results:structuredClone(fixtures.results), summary:structuredClone(fixtures.summary),
+    const practice = practiceProjection(value.practice, result.roster), fixtures = object(value.fixtures);
+    const results = list(fixtures.results,2,final => {
+      if (!validPracticeMinutes(object(final).minutes) || final.gameId !== final.game?.id ||
+          !["play","simulate"].includes(final.mode)) projectionError();
+      return structuredClone(final);
+    });
+    if (!!fixtures.summary !== (results.length === 2) || !!fixtures.next !== (!!practice.plan && results.length < 2) ||
+        !practice.plan && results.length ||
+        practice.originalPlan?.some((n,i) => n !== (results[0]?.minutes || practice.plan)[i])) projectionError();
+    result.practice = practice;
+    result.fixtures = { results, summary:structuredClone(fixtures.summary),
       next:fixtures.next ? validateCoach(fixtures.next,result.sportKey,result.roster,true) : null };
   }
   if (value.gameDay !== undefined) result.gameDay = validateGameDay(value.gameDay, result.poll, result.roster);
@@ -1147,7 +1193,10 @@ export function createSession(api) {
         if (!accessCode || !record?.features.practiceFacility || !record.progression?.availableWeeks.week9)
           throw new ApiError("FEATURE_LOCKED","Practice Facility is locked.");
         if (pending) throw new ApiError("PENDING","Resolve the pending save first.");
-        pending = api.makeRequest("student.league.practice",{accessCode,expectedVersion:record.version,change:structuredClone(change)});
+        if (change?.type !== "plan" || !validPracticeMinutes(change.minutes))
+          throw new ApiError("VALIDATION","Assign exactly 60 minutes in five-minute steps.");
+        pending = api.makeRequest("student.league.practice",{accessCode,expectedVersion:record.version,
+          change:{type:"plan",minutes:change.minutes.slice()}});
         return confirmSave();
       });
     },
@@ -1471,7 +1520,7 @@ export function validateCoach(raw, sportKey, roster, fixture = false) {
       review && !scheduled && (v.review.version !== undefined || review.defend === review.reconsider ||
         !game.calls[review.defend] || !game.calls[review.reconsider])) projectionError();
   return {version: 1, sportKey, stage: v.stage,
-    ...(fixture ? {minimumCalls:0,practiceMinutes:list(v.practiceMinutes,4,count),
+    ...(fixture ? {minimumCalls:0,practiceMinutes:practiceMinutes(v.practiceMinutes),
       ...(v.preview ? {preview:simulationPreview(v.preview,roster)} : {})} : {}), home: side(v.home), gameId: id(v.gameId), round: count(v.round),
     date: id(v.date), teams, players, starters, starterIds, slots, ...forecast(v), pollNumber: count(v.pollNumber),
     rankingName: id(v.rankingName), game, review, ...(film ? { film } : {}), plan: v.plan ? {starterId: id(v.plan.starterId),

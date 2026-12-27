@@ -201,8 +201,8 @@ Week 6 completes automatically when both managed rounds, the upset pick,
 named locked formula, advance forecasts and results are saved.
 Week 7 completes on a saved Coaching Review after
 the coached final is posted. Week 8 completes when Board Meeting 2 has a saved
-confirmation. Week 9 completes with three stored sessions, a confirmed 60-minute
-plan and two posted fixtures. Later weeks require every earlier
+confirmation. Week 9 completes with a confirmed 60-minute practice
+schedule and two posted official fixtures. Later weeks require every earlier
 completion, even if the instructor opens several weeks ahead. Unimplemented
 weeks and unregistered future features fail closed. Enforce this in projections
 and saves, and hide unavailable student tools and navigation. Preserve class
@@ -492,7 +492,9 @@ docs/week4-architecture.md and docs/week8-architecture.md.
 
 Use the original Week 7 drill when recorded. Preserve legacy reviews.
 Keep the practice model private and separate practice observations from official
-statistics. Use saved attempts for playback and count each session once.
+statistics. Show all three staff proposals and the allocation controls together.
+Evidence exploration is optional and preserves unsaved edits. Keep older
+experimental records private. Never require or simulate extra sessions.
 Freeze each started game's schedule and retain the original two-game report
 when the student changes future practice. See docs/week9-architecture.md.
 

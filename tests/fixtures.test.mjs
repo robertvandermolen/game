@@ -15,15 +15,19 @@ const Film=require('../site/assets/live-film.js');
 const Decisions=require('../site/assets/live-decisions.js');
 const Day=require('../backend/apps_script/GameDay.gs');
 const Poll=require('../backend/apps_script/Poll.gs');
+const Engine=require('../backend/apps_script/Continuous.gs');
 const url=new URL('../backend/apps_script/Fixtures.gs',import.meta.url);
 const mode={basketball:['handle','shot','defend'],volleyball:['attack','set','block'],
   soccer:['save','finish','pass'],football:['throw','tackle','run'],diamond:['bat','pitch','field']};
 const clone=x=>JSON.parse(JSON.stringify(x));
 const bad={code:'VALIDATION'};
 const bytes=x=>gzipSync(JSON.stringify(x)).toString('base64').length;
-function moduleFor(long=false) {
+function moduleFor(long=false, onStart) {
   const source=readFileSync(url,'utf8');
-  const scope={require:createRequire(url),PracticeCore:{
+  const scope={require:createRequire(url),ContinuousCoach:{...Engine,start(input) {
+    onStart?.(input);
+    return Engine.start(input);
+  }},PracticeCore:{
     ready:p=>!!p?.plan,
     effects:(world,state,minutes)=>Object.fromEntries(world.roster.map(p=>[p.id,
       Object.fromEntries(state.practice.archive.map(({proposal},i)=>[proposal.mode,minutes[i]/60]))]))
@@ -66,7 +70,16 @@ function verifyFilm(c) {
 }
 for(const sport of sports) test(sport+' · all four mode orders, choice sync, immutable results and replay',()=>{
   const {state:initial,world}=ready(sport);
+  const starts=[];
+  const F=moduleFor(false,input=>{
+    const actual=clone(input.players.map(side=>side.map(p=>p.form)));
+    const neutral=clone(F.formFor(input,{}));
+    assert.notDeepEqual(actual[0],neutral[0]);
+    assert.deepEqual(actual[1],neutral[1]);
+    starts.push(actual);
+  });
   for(const both of [['start','start'],['simulate','simulate'],['start','simulate'],['simulate','start']]) {
+    const priorStarts=starts.length;
     let state=clone(initial);
     const submit=action=>{state=F.apply(world,state,action);};
     const read=()=>clone(F.project(world,state));
@@ -84,8 +97,14 @@ for(const sport of sports) test(sport+' · all four mode orders, choice sync, im
       assert.throws(()=>submit({...action,score:[10,0]}),bad);
       submit(begin(next,'draft'));
       assert.deepEqual(check(read().next),next);
+      assert.equal(starts.length,priorStarts+i);
       submit(action);
+      assert.equal(starts.length,priorStarts+i+1);
+      // The chosen practice inputs enter both paths once at kickoff. For the
+      // identical first fixture even the transient game form must match.
+      if(!i)assert.deepEqual(starts.at(-1),starts[0]);
       if (step==='start') {
+        assert.deepEqual(clone(state.fixtures.active.form),starts.at(-1));
         assert.throws(()=>submit(begin(next,'simulate')),bad);
         assert.throws(()=>submit(finish),bad);
         const opening=check(read().next), g=opening.game;
@@ -134,6 +153,8 @@ for(const sport of sports) test(sport+' · all four mode orders, choice sync, im
       assert.deepEqual(detail.games.find(g=>g.id===next.gameId).homeScore,now.results[i].game.homeScore);
       state.practice.plan=i?[0,0,0,60]:[0,0,60,0];
       assert.deepEqual(read().results,now.results);
+      assert.deepEqual(read().summary,now.summary);
+      assert.equal(starts.length,priorStarts+i+1);
     }
     assert.equal(read().next,null);
     assert.equal(read().summary.beforeGames,10);

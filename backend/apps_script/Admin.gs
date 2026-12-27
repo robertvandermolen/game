@@ -19,7 +19,7 @@ var AdminCore = (function () {
     week6: ['Can You Beat the Experts?', 'Pick an upset, build and lock a ranking system, then finish the second round to compare predictions.'],
     week7: ['Do You Play It Safe?', 'Coach a scheduled game and schedule practice in the Film Room. Earlier reviews remain complete.'],
     week8: ['Board Meeting 2', 'Review team development, a ranking forecast and the saved coaching evidence. Prepare and confirm the second report.'],
-    week9: ['Did It Actually Work?', 'Run three practice sessions, confirm a 60-minute schedule and finish the next two matchups.']
+    week9: ['Did It Actually Work?', 'Confirm a 60-minute practice schedule and play or simulate two official games.']
   };
   function weekCatalog() {
     return SportsStorage.weekRules().map(function (rule, index) {
@@ -134,7 +134,7 @@ var AdminCore = (function () {
     else if (action === 'student.league.boardReport') types = [request.meeting === 'meeting2' ? (request.confirmed ? 'board-followup-confirmed' : 'board-followup-saved') :
       request.confirmed ? 'board-report-confirmed' : 'board-report-saved'];
     else if (action === 'student.league.pollAdvance') types = [request.checkpoint === 'nightOff' ? 'poll-night-off' : 'poll-started'];
-    else if (action === 'student.league.practice') types = [request.change.type === 'plan' ? 'practice-schedule' : 'practice-session'];
+    else if (action === 'student.league.practice') types = ['practice-schedule'];
     else if (action === 'student.league.fixture' && request.change.step === 'simulate') types = ['fixture-simulated'];
     else if (action === 'student.league.coach' || action === 'student.league.fixture') {
       // Batches have one save receipt. Keep individual student actions in
@@ -235,7 +235,7 @@ var AdminCore = (function () {
         playingTimeConfirmed: progression.completedWeeks.week3 === true,
         boardReportConfirmed: progression.completedWeeks.week4 === true, boardReportDraft: !!(first ? first.draft : report && report.draft),
         practiceComplete: progression.completedWeeks.week9 === true,
-        practiceSessions: state.league && state.league.practice ? state.league.practice.sessions.length : 0,
+        practiceScheduled: !!(state.league && state.league.practice && state.league.practice.plan),
         practiceGames: state.league && state.league.fixtures ? state.league.fixtures.finals.length : 0,
         followUpConfirmed: progression.completedWeeks.week8 === true, followUpDraft: !!(second && second.draft),
         pollConfirmed: progression.completedWeeks.week5 === true, pollStarted: !!poll,
@@ -262,7 +262,10 @@ var AdminCore = (function () {
       // the student. Restore them only in the instructor's copy.
       if (league.poll && (league.fixtures || !poll || !poll.games || poll.checkpoint !== league.poll.checkpoint)) poll = LeagueCore.projectPoll(league, full);
       var gameDay = league.gameDay ? LeagueCore.projectGameDay(league, full) : null;
-      var facility = league.practice ? LeagueCore.projectFacility(league, full) : {};
+      // Reuse the gated projection when available. After a relock, only
+      // instructor inspection can see the archived schedule and results.
+      var facility = record.league && record.league.practice ? record.league :
+        league.practice ? LeagueCore.projectFacility(league, full) : {};
       return { practice:facility.practice, fixtures:facility.fixtures, teamCreated: !!state.organization, recruitingComplete: full.complete, boardReports: reports, poll: poll, gameDay: gameDay,
         coach: league.coach ? LeagueCore.projectCoach(league, full) : null,
         signedRecruits: full.roster.filter(function (player) { return league.signedIds.indexOf(player.id) !== -1; }),

@@ -1,9 +1,9 @@
-import { renderFacility, bindFacility, facilitySaved } from "./facility.js?v=20261226-facility";
+import { renderFacility, bindFacility, facilitySaved } from "./facility.js?v=20261226-practice2";
 import { renderMeeting, bindMeeting } from "./meeting.js?v=20261226-facility";
 import { createCoachSync } from "./coach-sync.js?v=20261226-facility";
 import { bindCoach, renderCoach } from "./coach.js?v=20261226-facility";
 import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261226-facility";
-import { nextStep } from "./next-step.js?v=20261226-facility";
+import { nextStep } from "./next-step.js?v=20261226-practice2";
 import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261226-facility";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
@@ -30,7 +30,7 @@ function saveProgress({ type, confirmed, step, film }) {
     case "lineup": return ["Saving lineup…", '[data-save-lineup="' + mode + '"]'];
     case "opening": return ["Playing games 6 and 7 and saving league results…", "[data-poll-open]"];
     case "ballot": return [confirmed ? "Submitting your ballot and counting votes…" : "Saving your ballot draft…", '[data-save-ballot="' + mode + '"]'];
-    case "practice": return [step === "experiment" ? "Recording practice attempts…" : "Confirming your practice schedule…", '[data-pf-save="' + step + '"]'];
+    case "practice": return ["Confirming your practice schedule…", '[data-pf-save="' + step + '"]'];
     case "fixture":
     case "coach": return [{ draft: "Saving your lineup…", start: "Starting the game…",
       delegate: "Playing the assistant’s calls…", choose: "Saving your call…", continue: "Setting your coaching pace…", simulate: "Simulating play…",
@@ -1188,6 +1188,9 @@ export function createManagement({ root, session, onLogout }) {
     if (!task || !routeAllowed(task, access, saved.league, saved.progression)) return render();
     const { page, focus } = task;
     if (focus === "original-draft") openReport(page);
+    // Continue returns to the current decision even after visiting evidence.
+    // Keep any minutes edited in this tab.
+    if (page === "facility") facilityView.page = saved.league.practice.plan ? "games" : "plan";
     const targets = {
       "brief-start":"[data-bm-start]", "brief-edit":"[data-bm-editor]", coach: ".c7", "confirm-lineup": ".lineup-actions", compare: ".season-comparison-controls",
       "confirm-playing-time": ".season-coaching", "confirm-report": ".br-actions",

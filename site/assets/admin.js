@@ -1,15 +1,15 @@
-import { renderFacility, bindFacility } from "./facility.js?v=20261226-facility";
+import { renderFacility, bindFacility } from "./facility.js?v=20261226-practice2";
 import { renderMeeting, bindMeeting } from "./meeting.js?v=20261226-facility";
 import { bindStatHelp } from "./stat-help.js?v=20261226-facility";
 import { renderCoach, bindCoach } from "./coach.js?v=20261226-facility";
 import { renderGameDay, bindGameDay } from "./game-day.js?v=20261226-facility";
 import { SPORT_IDS, sportLabel } from "./catalog.js?v=20261224-poll";
-import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261226-facility";
+import { createAdminSession, ADMIN_URL, ADMIN_TIME_ZONE, isAdminLocation, localDate, csvDocument, filteredAccounts, accountTargets, chosenAccessCodes, activityRequest, beginGoogleSignIn, finishGoogleSignIn } from "./admin-api.js?v=20261226-practice2";
 import { workingButton, workingNotice } from "./working.js?v=20261224-poll";
 import { escapeText as esc } from "./athletic-type.js?v=20261224-poll";
 import { renderLogo, createAssetLoader } from "./branding.js?v=20261224-poll";
 import { createPortraitObserver } from "./player-portraits.js?v=20261225-analytics";
-import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261226-facility";
+import { statValue, money, heightLabel, filterAndSortPlayers, featuresForProgress } from "./management.js?v=20261226-practice2";
 import { previewReport, downloadReport, printReport } from "./board-pdf.js?v=20261226-facility";
 import { meeting1 } from "./board-data.js?v=20261224-poll";
 import { activeReport } from "./board-report.js?v=20261226-facility";
@@ -31,7 +31,7 @@ const WEEKS = [
   { key: "week6", label: "Week 6 · Can You Beat the Experts?", description: "Pick an upset, build and lock a ranking system, then finish the second round to compare predictions.", implemented: true },
   { key: "week7", label: "Week 7 · Do You Play It Safe?", description: "Coach a scheduled game and save a practice plan in the Film Room. Earlier reviews remain complete.", implemented: true },
   { key: "week8", label: "Week 8 · Board Meeting 2", description: "Investigate rankings, team development and evidence from the saved coaching review.", implemented: true },
-  { key:"week9", label:"Week 9 · Did It Actually Work?", description:"Three practices, a 60-minute schedule and two official games.", implemented:true },
+  { key:"week9", label:"Week 9 · Did It Actually Work?", description:"Confirm a 60-minute practice schedule and play or simulate two official games.", implemented:true },
 ];
 const weekFlags = (value = {}) => value.weeks || { week1: value.features?.recruiting !== false, week2: false, week3: false, week4: false, week5: false, week6: false, week7: false, week8: false, week9: false };
 const weekCatalog = () => (controls.weekCatalog || WEEKS).filter(week => week.implemented);
@@ -185,7 +185,7 @@ function accountPage() {
 }
 function progress(account) {
   if (account.practiceComplete) return "Week 9 complete";
-  if (account.practiceSessions) return "Week 9 · " + account.practiceSessions + "/3 practice sessions · " + account.practiceGames + "/2 games";
+  if (account.practiceScheduled) return "Week 9 · Schedule confirmed · " + account.practiceGames + "/2 games";
   if (account.followUpConfirmed) return account.followUpDraft ? "Week 8 confirmed · Revision in draft" : "Week 8 report confirmed";
   if (account.followUpDraft) return "Week 8 report in draft";
   if (account.coachComplete) return "Week 7 complete";
@@ -247,7 +247,7 @@ function accountDetail() {
   else if (detailTab === "board-report" || detailTab === "board-meeting-2") body = meetingInspection(detail.progress?.boardReports);
   else if (detailTab === "facility") body = league?.practice
     ? inspectFacility(league,record)
-    : unavailable("No practice sessions on file.");
+    : unavailable("No practice schedule on file.");
   else if (detailTab === "coach") body = league?.coach
     ? seasonPresentation(renderCoach(league.coach, coachView, { readOnly: true, inspect: true, completedWeeks:record.progression?.completedWeeks }))
     : unavailable("No Week 7 lineup, calls or review have been saved.");
