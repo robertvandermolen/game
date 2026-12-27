@@ -116,7 +116,8 @@ news, performance variability and playing-time decisions. Week 3 defaults locked
 Week 4 controls Board Meeting 1 and defaults locked. Week 5 controls the ASPN
 Coaches Poll and defaults locked. Week 6 controls the managed rounds and
 ranking system. Week 7 controls the coached game and Coaching Review. Week 8 controls
-Board Meeting 2. All three default locked. Weeks 9–16 remain locked until their mechanics are implemented.
+Board Meeting 2. Week 9 controls the Practice Facility and the next two official games.
+All four default locked. Weeks 10–16 remain locked until their mechanics are implemented.
 Class defaults and league overrides must preserve legacy permissions.
 Locking never removes progress or invalidates saved choices. Enforce access
 in backend projections and mutations as well as navigation.
@@ -200,7 +201,8 @@ Week 6 completes automatically when both managed rounds, the upset pick,
 named locked formula, advance forecasts and results are saved.
 Week 7 completes on a saved Coaching Review after
 the coached final is posted. Week 8 completes when Board Meeting 2 has a saved
-confirmation. Later weeks require every earlier
+confirmation. Week 9 completes with three stored sessions, a confirmed 60-minute
+plan and two posted fixtures. Later weeks require every earlier
 completion, even if the instructor opens several weeks ahead. Unimplemented
 weeks and unregistered future features fail closed. Enforce this in projections
 and saves, and hide unavailable student tools and navigation. Preserve class
@@ -304,6 +306,8 @@ Restore the exact Week 5 checkpoint, including whether the bye was played.
 Week 7 clears the coached game, dependent results and review and restores
 the Week 6 checkpoint.
 Week 8 clears only Board Meeting 2 and any later dependent work.
+Week 9 clears the practice data, later games, recordings and dependent work.
+Preserve the original Week 7 archive and Week 8 board evidence.
 A subsequent eligible student visit uses the retained seed and lineup, so an
 unchanged setup reproduces the same opening results. Only an explicit reset
 can clear those results. Reading, relocking or changing a lineup preserves them.
@@ -483,3 +487,16 @@ and decisions through Week 3. Preserve earlier formats, originals, reopening
 and exports. Keep rehearsal directions off handouts and visible slides.
 Use two Letter pages and four editable slides with presenter notes. See
 docs/week4-architecture.md and docs/week8-architecture.md.
+
+## Week 9 — Did It Actually Work?
+
+Use the original Week 7 drill when recorded. Preserve legacy reviews.
+Keep the practice model private and separate practice observations from official
+statistics. Use saved attempts for playback and count each session once.
+Freeze each started game's schedule and retain the original two-game report
+when the student changes future practice. See docs/week9-architecture.md.
+
+For each student fixture from Week 9 onward, use the shared choice of
+Play Game or Simulate Game. No personal calls or additional review are
+required. Retain Week 7's eight-call rule. Store film by fixture and
+load it on demand. Never change modes midgame or post another final.

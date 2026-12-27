@@ -111,6 +111,14 @@ const assignments = {
   week5: { feature: "coachesPoll", resolve: ballot },
   week6: { feature: "gameDay", resolve: gameDay },
   week7: { feature: "coach", resolve: coaching },
+  week9: { feature: "practiceFacility", resolve: ({practice,fixtures}) => {
+    if (!practice || !fixtures) return null;
+    const played = fixtures.results.length;
+    if (fixtures.next?.game) return task("fixture","coach","Resume your game and post the final.");
+    return task("facility","facility",practice.plan ? "Play or simulate game " + (played+1) + " of 2." :
+      practice.sessions.length === 3 ? "Confirm your 60-minute practice schedule." :
+      practice.sessions.length ? "Run practice session " + (practice.sessions.length+1) + " of 3." : "Meet your staff and review three practice proposals.");
+  } },
   week8: { feature: "boardFollowUp", resolve: league => meetingTask(league.boardReports?.meeting2, "board-meeting-2") },
 };
 

@@ -212,6 +212,27 @@ var PollCore = (function () {
       ballot: copy(saved.ballot), votes: votes, places: view.standings.map(function (r) { return r.teamId; }),
       rankings: tally(view.standings, votes, saved.editions[count - 1]) });
   }
+  // Later checkpoints have a different owner. A round may contain only
+  // other clubs or exactly one recorded student fixture. Do not register a
+  // general advance action that could bypass the choice of game mode.
+  function fixtureRule(round, segments) {
+    if (!Number.isInteger(round) || round < 14 || round > 30) fail();
+    var fixture = season().nextStudentFixture(round - 1, segments);
+    return { key: 'fixture' + round, round: round, mode: 'automatic',
+      managed: fixture.round === round, coached: fixture.round === round, afterRound: round - 1 };
+  }
+  function publishRound(league, saved, starterIds, coached) {
+    var round = saved.segments[saved.segments.length - 1].throughRound + 1;
+    var rule = fixtureRule(round, saved.segments);
+    if (rule.managed !== !!starterIds || rule.coached !== !!coached || !complete(saved)) fail();
+    var segment = season().playSegment(league, saved.segments, round, starterIds, coached);
+    var next = Object.assign({}, saved, { checkpoint: rule.key, segments: saved.segments.concat(segment),
+      editions: saved.editions.slice() });
+    var view = season().scoreHistory(league, next.segments);
+    view.standings = standings(view.teams, view.games, view.sportKey);
+    publish(league, next, view);
+    return next;
+  }
   function facts(league, saved) {
     var view = season().extendedHistory(league, saved.segments);
     view.standings = standings(view.teams, view.games, view.sportKey);
@@ -297,6 +318,9 @@ var PollCore = (function () {
         !Array.isArray(saved.teamIds) || saved.teamIds.length !== 5 || saved.teamIds[0] !== 'student' ||
         !validOrder(saved.teamIds, saved.teamIds, true) || !Array.isArray(saved.editions)) fail();
     var ids = saved.teamIds, current = checkpointIndex(saved.checkpoint);
+    if (/^fixture(1[4-9]|2[0-9]|30)$/.test(saved.checkpoint)) {
+      current = CHECKPOINTS.length + Number(saved.checkpoint.slice(7)) - 14;
+    }
     if (current < 0 || !Array.isArray(saved.segments) || saved.segments.length !== current + 1) fail();
     if (saved.schemaVersion === 2 && current < checkpointIndex('forecast') ||
         saved.legacyDraft !== undefined && saved.schemaVersion !== 2) fail();
@@ -308,7 +332,8 @@ var PollCore = (function () {
     }
     var count = 0, active = null;
     saved.segments.forEach(function (part, i) {
-      var rule = CHECKPOINTS[i], round = roundOf(rule);
+      var rule = CHECKPOINTS[i] || fixtureRule(14 + i - CHECKPOINTS.length, saved.segments);
+      var round = rule.round || roundOf(rule);
       // New openings persist the lineup reviewed for Games 6–7. Earlier
       // openings have no starterIds and retain the season's original slots.
       var hasLineup = !!rule.managed || rule.key === 'opening' && part.engineVersion === 2;
@@ -390,6 +415,7 @@ var PollCore = (function () {
       media: history && history.length ? news().gameDayEdition(view, history, saved.editions) : news().pollEdition(view, saved.editions) };
   }
   return { through: through, nextRound: nextRound, advance: advance, save: save, project: project, complete: complete, validate: validate,
-    standingVote: standingVote, voteNumber: voteNumber, standings: standings, tally: tally, philosophies: philosophies };
+    standingVote: standingVote, voteNumber: voteNumber, standings: standings, tally: tally, philosophies: philosophies,
+    publishRound: publishRound };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = PollCore;

@@ -1,16 +1,16 @@
 /* One mounted Week 7 broadcast. Playback and server save progress are
  * independent. Only a confirmed write gets an "All plays saved" label. */
-import './live-film.js';
-import './live-diamond.js';
-import './live-field.js';
-import './live-court.js';
-import './live-decisions.js';
+import './live-film.js?v=20261226-facility';
+import './live-diamond.js?v=20261226-facility';
+import './live-field.js?v=20261226-facility';
+import './live-court.js?v=20261226-facility';
+import './live-decisions.js?v=20261226-facility';
 import {liveArt} from './live-art.js';
 import {liveLayout} from './live-layout.js?v=20261226-sync1';
 import {renderLogo} from './branding.js?v=20261221-week2';
 import {sportLabel} from './catalog.js?v=20261221-week2';
 import {workingButton,workingNotice} from './working.js?v=20261223-progress';
-import {bindStatHelp,statTerm} from './stat-help.js?v=20261226-room1';
+import {bindStatHelp,statTerm} from './stat-help.js?v=20261226-facility';
 
 const canvas=(w,h)=>{const el=document.createElement('canvas');el.width=w;el.height=h;return el;};
 
@@ -77,7 +77,12 @@ export function mountGame(host,coach,view,rerender,{save,blocked,readOnly,sync:c
  const crests=[],reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const art=liveArt(input,canvas,crests,reduced);
  const {mint,gold,sky,clamp}=art;
- root.innerHTML=liveLayout;
+ const optional=coach.minimumCalls===0;
+ root.innerHTML=optional?liveLayout.replace("Week 7</b>","Round "+coach.round+"</b>"):liveLayout;
+ if(optional){
+   $('minimum').title="You can hand off any play or the rest of the game.";
+   $('minimumTrack').hidden=true;
+ }
  for(const path of ['live-game.css?v=20261226-sync1','working.css?v=20261223-progress']){
    const link=document.createElement('link');
    link.rel='stylesheet';
@@ -332,21 +337,21 @@ function transition(before,after){
  }
  return ''
 }
-const minimum=8,steps=Array.from({length:minimum},()=>{
+const minimum=optional?0:8,steps=Array.from({length:minimum},()=>{
  const tick=document.createElement('i');$('minimumTrack').append(tick);return tick
 });
 let brought=0,wholeGame=false;
 
 function decisions(){
- const total=game.calls.length, remaining=Math.max(0,8-total);
- return {personal:total,total,automatic:game.automaticCount,remaining,status:remaining?remaining+(remaining===1?' decision left':' decisions left'):'Decision minimum met'}
+ const total=game.calls.length, remaining=Math.max(0,minimum-total);
+ return {personal:total,total,automatic:game.automaticCount,remaining,status:optional?'Your calls':remaining?remaining+(remaining===1?' decision left':' decisions left'):'Decision minimum met'}
 }
 function progressNote(id,message,ready){
  $(id).textContent=message;$(id).dataset.met=ready?'yes':'no'
 }
 function paintMinimum(){
  const {remaining,total,status,personal,automatic}=decisions(),ready=!remaining;
- const now=Math.min(total,minimum),label=now+' / '+minimum;
+ const now=Math.min(total,minimum),label=optional?String(total):now+' / '+minimum;
  if($('minimumValue').textContent!==label){
   $('minimumValue').textContent=label;
   $('minimumStatus').textContent=status;
@@ -354,7 +359,7 @@ function paintMinimum(){
   $('paceBar').dataset.met=ready?'yes':'no';
  }
  $('coachButton').title=ready?'Fast-forward a few plays or the rest of the game.':'Fast-forward a few plays. Make '+remaining+' more decision'+(remaining===1?'':'s')+' yourself to unlock the rest of the game.';
- $('count').textContent=personal||automatic?((brought?'This round · ':'')+personal+' yours  /  '+automatic+' simulated'):(brought?brought+' decisions carried over':'Only your own decisions count.');
+ $('count').textContent=personal||automatic?((brought?'This round · ':'')+personal+' yours  /  '+automatic+' simulated'):(brought?brought+' decisions carried over':optional?'Coach or fast-forward anytime.':'Only your own decisions count.');
 
  $('roundNote').hidden=true
 }
@@ -382,7 +387,7 @@ function planPreview(){
   for(const key of ['tabindex','role','aria-label','aria-describedby'])target.removeAttribute(key)
  }
  $('shortScope').textContent=scene.coach.urgent?'This call':({'at-bat':'This at-bat',series:'Up to two snaps',possession:'This possession',attack:'This attack',rally:'This rally'})[scene.coach.unit];
- progressNote('planMinimum',remaining?remaining+' more personal decision'+(remaining===1?'':'s')+' to unlock the rest of the game. Simulated plays don’t count.':'✓ Decision minimum met. Keep playing or let the assistant finish.',!remaining);
+ progressNote('planMinimum',optional?'You can hand off now or keep coaching.':remaining?remaining+' more personal decision'+(remaining===1?'':'s')+' to unlock the rest of the game. Simulated plays don’t count.':'✓ Decision minimum met. Keep playing or let the assistant finish.',!remaining);
  configurePlan(!remaining);
  $('coachDialog').showModal()
 }
@@ -565,7 +570,7 @@ function show(){
  });
 
  if(end&&coach.stage==='finish'&&!readOnly) {
-   const button=document.createElement('button');button.id='postFinal';button.textContent='Post final & open Film Room';
+   const button=document.createElement('button');button.id='postFinal';button.textContent=optional?'Post final & view results':'Post final & open Film Room';
    restoreFinal=null;
    button.onclick=()=>{
      if(cannotPlay())return;

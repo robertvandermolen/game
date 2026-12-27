@@ -1,0 +1,85 @@
+// Fictional league integration only. Runs with the restricted practice module.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { randomUUID } from "node:crypto";
+import { gzipSync } from "node:zlib";
+import { validateRecord, validateCoach } from "../site/assets/api.js";
+import { nextStep } from "../site/assets/next-step.js";
+import { renderCoach } from "../site/assets/coach.js";
+import { routeAllowed } from "../site/assets/management.js";
+import { renderFacility } from "../site/assets/facility.js";
+import games from "./fixtures/film.cjs";
+import meetings from "./fixtures/meetings.cjs";
+const require = createRequire(import.meta.url);
+const Storage = require("../backend/apps_script/Core.gs");
+const Reset = require("../backend/apps_script/WeekReset.gs");
+const League = globalThis.LeagueCore = meetings.League;
+globalThis.Week2Core = require("../backend/apps_script/Week2.gs");
+const privateModel = existsSync(new URL("../.local/deployment/PracticeModel.gs",import.meta.url));
+const enabled = Object.fromEntries(Storage.weekRules().filter(r=>r.implemented).map(r=>[r.key,true]));
+const flags = locks => Storage.normalizeFeatures({weeks:{...enabled,...locks}}).features;
+const at = "2026-12-24T00:00:00.000Z";
+for (const sport of games.sports) test(sport+" · Week 9 full projections through posted finals, relocks, earlier resets", {skip:!privateModel},()=>{
+  const f = games.schedule(games.posted(sport));
+  Object.assign(f.org,{organizationId:randomUUID(),createdAt:at,creationStatus:"created"});
+  const read = (locks={}) => validateRecord(Storage.publicRecord({gameId:"league-001",state:{
+    version:20,sport,updatedAt:at,receipts:[],organization:f.org,league:f.state
+  }},flags(locks)));
+  const save = (type,change) => { f.state=League.apply(f.state,f.org,{type,change}); };
+  assert.equal(read().league.practice,undefined);
+  assert.throws(()=>save("practice",{type:"plan",minutes:[60,0,0,0]}));
+  meetings.save(f,8,meetings.pick(meetings.save(f,8).bank),true);
+  const original = f.state, initial=read();
+  assert.equal(nextStep(initial).week,9);
+  assert.equal(nextStep(initial).task.page,"facility");
+  assert.ok(routeAllowed({page:"facility"},initial.features,initial.league,initial.progression));
+  for (const [index,p] of initial.league.practice.proposals.entries()) {
+    save("practice",{type:"experiment",index,setup:{proposalId:p.id,method:"matched",players:p.players.map(q=>q.id),
+      conditions:["both","both"],comparison:[],focus:"a"}});
+  }
+  save("practice",{type:"plan",minutes:[20,10,5,25]});
+  assert.equal(read().league.poll.completedGames,10);
+  const first = read().league.fixtures.next;
+  assert.match(renderCoach(first,{}, {preview:first.preview}),/Simulate Game/);
+  const start = (next,step) => save("fixture",{stage:"pregame",step,starterIds:next.starterIds,gameId:next.gameId});
+  start(first,"start");
+  const opened=read();
+  assert.equal(opened.league.fixtures.next.minimumCalls,0);
+  assert.equal(nextStep(opened).task.page,"fixture");
+  assert.equal(read({week9:false}).league.fixtures,undefined);
+  save("fixture",{stage:"call",step:"delegate",scope:"game",frequency:0,eventIndex:0,index:0,plan:0,watch:false,returnClose:false});
+  const finished=read().league.fixtures.next;
+  assert.equal(finished.stage,"finish");
+  save("fixture",{stage:"finish",step:"finish"});
+  const one=read();
+  assert.equal(one.league.poll.completedGames,11);
+  assert.equal(one.progression.completedWeeks.week9,false);
+  start(one.league.fixtures.next,"simulate");
+  const t=performance.now(), done=read(), ms=Math.round(performance.now()-t);
+  assert.equal(done.league.poll.completedGames,12);
+  assert.equal(done.progression.completedWeeks.week9,true);
+  assert.equal(done.progression.currentWeek,null);
+  assert.equal(nextStep(done).task,null);
+  assert.deepEqual(done.league.coach,initial.league.coach);
+  assert.deepEqual(done.league.boardReports,initial.league.boardReports);
+  assert.deepEqual(done.league.poll.editions.slice(0,initial.league.poll.editions.length),initial.league.poll.editions);
+  const replay=League.fixtureRules().replay(f.world,f.state,first.gameId);
+  assert.deepEqual(validateCoach(replay,sport,f.league.roster,true).game,finished.game);
+  const html=renderFacility(done.league,{page:"summary"},{completedWeeks:done.progression.completedWeeks});
+  assert.match(html,/Week 9 complete/i);
+  assert.doesNotMatch(html,/undefined|NaN|Infinity/);
+  const locked=read({week9:false});
+  assert.equal(locked.league.poll.completedGames,10);
+  assert.equal(locked.league.practice,undefined);
+  assert.equal(locked.progression.completedWeeks.week9,true);
+  assert.equal(read({week7:false}).league.fixtures.results.length,2);
+  assert.deepEqual(Reset.resetFrom(f.state,f.org,"week9").league,original);
+  const rewind=Reset.resetFrom(f.state,f.org,"week8").league;
+  assert.equal(rewind.practice,undefined);
+  assert.equal(rewind.fixtures,undefined);
+  assert.deepEqual(rewind.coach,original.coach);
+  const bytes=data=>gzipSync(JSON.stringify(data)).length;
+  console.log(sport,JSON.stringify({ms,prior:bytes(original),stored:bytes(f.state),replay:bytes(f.state.fixtures.recordings),projection:bytes(done),facility:bytes([done.league.practice,done.league.fixtures])}));
+});

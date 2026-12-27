@@ -194,7 +194,7 @@ function court(c){
   G.turn({ceremony:true,metric:'Opening tip',kicker:'Center court  /  0–0',title:'Opening tip-off',
    intro:format+' The tip decides who gets the first possession.',
    body:format+' Watch #'+jerseys[0][4]+' jump against #'+jerseys[1][4]+'. The team that controls the tip gets the first play.',
-   hint:'Click or press 1 to start. The tip doesn’t count toward your eight decisions.',
+   hint:G.freeCoaching?'Click or press 1 to start.':'Click or press 1 to start. The tip doesn’t count toward your eight decisions.',
    choices:[{name:'Tip off',p:.5,run:jumpBall}],draw(c){tipArt(c,-1,false)}})
  }
  // The tip establishes the arrow. Each held ball and period restart flips it.
@@ -547,6 +547,19 @@ function court(c){
    block:limit(G.rate(p,'blocks','minutes',.03,240)-.03,-.024,.055),
    off:limit(G.rate(p,'offensiveRebounds','minutes',.055,240)-.055,-.045,.07),
    def:limit(G.rate(p,'defensiveRebounds','minutes',.125,240)-.125,-.09,.11)
+  }
+  // Match-day form belongs to this athlete in this fixture. Keep the
+  // same branch probabilities in the playbook and on the court.
+  if(p.form){
+   const [shot,range,line,handle,defend,board]=p.form
+   value.two+=.048*shot
+   value.three+=.034*shot+.076*range
+   value.free=limit(value.free+.07*line,.38,.985)
+   value.loose-=.055*handle
+   value.steal+=.029*defend
+   value.block+=.019*defend
+   value.off+=.053*board
+   value.def+=.054*board
   }
   skills.set(p,value);return value
  }
@@ -1971,11 +1984,12 @@ register('volleyball', function(G,variant){
  // Shared rates on both ends of the court. A bad first touch stays
  // playable, so the next decision can be a recovery instead of a set.
  const limit=(v,lo,hi)=>Math.max(lo,Math.min(hi,v))
- const serveErrors=(i,id)=>[.068,.125,.012][i]*limit(1+(G.rate(athlete(id),'serviceErrors','sets',.33,35)-.33)*1.8,.55,1.5)
+ const form=(id,k)=>athlete(id).form?.[k]||0
+ const serveErrors=(i,id)=>[.068,.125,.012][i]*limit(1+(G.rate(athlete(id),'serviceErrors','sets',.33,35)-.33)*1.8,.55,1.5)*(1-.34*form(id,0))
  function aceChance(base,server,receiver){
   const pressure=G.rate(athlete(server),'aces','sets',.25,35)-.25
   const coverage=G.rate(athlete(receiver),'receptionErrors','receptions',.075,60)-.075
-  return base*limit(1+pressure*1.4+coverage*4.5,.44,1.65)
+  return clamp(base*limit(1+pressure*1.4+coverage*4.5,.44,1.65)*(1+.34*form(server,1)-.31*form(receiver,2)))
  }
  function reception(id,miss){
   credit(id,miss?{receptions:1,receptionErrors:1}:{receptions:1})
@@ -1986,23 +2000,25 @@ register('volleyball', function(G,variant){
  function miscSet(i,quality,id){
   const p=athlete(id)
   const control=p.position==='S'?(G.rate(p,'assists','sets',9,35)-9)*.005:-.016
-  return limit([.018,.039,.045][i]-quality*.058-control,.004,.15)
+  return limit([.018,.039,.045][i]-quality*.058-control-.022*form(id,3),.004,.15)
  }
  const secondTouch=.005
  function blockOdds(base,id){
-  return clamp(base*limit(1+(G.rate(athlete(id),'blocks','sets',.45,32)-.45)*.62,.68,1.42))
+  return clamp(base*limit(1+(G.rate(athlete(id),'blocks','sets',.45,32)-.45)*.62,.68,1.42)*(1+.29*form(id,5)))
  }
  function killOdds(base,id,receiver){
   const attack=G.rate(athlete(id),'kills','attacks',.385,75)-.385
   const dig=G.rate(athlete(receiver),'digs','sets',2,40)-2
-  return clamp(base+limit(attack*.86,-.1,.1)-limit(dig*.027,-.04,.075))
+  const setter=setBy[+(id>=6)]
+  const lift=.042*form(id,4)-.024*form(receiver,2)+(Number.isInteger(setter)?.03*form(setter,3):0)
+  return clamp(base+limit(attack*.86,-.1,.1)-limit(dig*.027,-.04,.075)+lift)
  }
  const scrambleRates=[.974,.906,.83]
  // Outcomes are disjoint. A block that brushes a fingertip on its way
  // out is worth a point to the hitter. A clean stuff scores for the block.
  function contactRisk(lane,closing,id){
   const penalty=G.rate(athlete(id),'attackErrors','attacks',.16,70)-.16
-  const err=[.083,.065,.017][lane]*limit(1+penalty*4,.62,1.45),touch=closing?.012:.003,tool=lane===2?0:closing?.047:.019
+  const err=[.083,.065,.017][lane]*limit(1+penalty*4,.62,1.45)*(1-.28*form(id,4)),touch=closing?.012:.003,tool=lane===2?0:closing?.047:.019
   return {err,touch,tool,play:1-err-touch-tool}
  }
  function tagBeat(beats,kind,ours,mark,at,from=beats.length-1){

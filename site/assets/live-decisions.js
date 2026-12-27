@@ -104,7 +104,7 @@ var LiveDecisions = (function () {
     g.finished=f.s.mode==='end';g.score=f.s.board.slice(0,2);
     g.pending=g.finished?null:snapshot(input,g,f,close);
     if(g.finished) {
-      if(g.calls.length<8)fail('The assistant must leave enough calls for you.');
+      if(input.minimumCalls!==0 && g.calls.length<8)fail('The assistant must leave enough calls for you.');
       g.details=clone(f.s.details);
     }
   }
@@ -132,8 +132,8 @@ var LiveDecisions = (function () {
     }
     g.tape.push(row);
   }
-  function allowed(meta,g) {
-    return !!meta && (g.calls.length>=8 ||
+  function allowed(meta,g,input) {
+    return !!meta && (input.minimumCalls===0 || g.calls.length>=8 ||
       (Number.isInteger(meta.remaining)?meta.remaining>8-g.calls.length:g.tape.length<12));
   }
   function apply(input,saved,action,stream,session) {
@@ -157,8 +157,8 @@ var LiveDecisions = (function () {
     } else {
       const {scope,plan,frequency,returnClose,watch}=action;
       if(!['unit','period','game'].includes(scope)||![0,1].includes(plan)||!meta?.plans[plan]||
-        !allowed(meta,g)||typeof watch!=='boolean'||typeof returnClose!=='boolean'||
-        ![0,25,50,75,100].includes(frequency)||g.calls.length<8&&scope!=='unit'||
+        !allowed(meta,g,input)||typeof watch!=='boolean'||typeof returnClose!=='boolean'||
+        ![0,25,50,75,100].includes(frequency)||input.minimumCalls!==0&&g.calls.length<8&&scope!=='unit'||
         scope==='period'&&(!meta.half||meta.urgent))fail('This handoff is unavailable. Keep coaching this stretch.');
       if(scope==='game') {g.frequency=frequency;g.returnClose=returnClose;}
       policy={scope,plan,frequency:scope==='game'?frequency:0,returnClose,watch,
@@ -172,7 +172,7 @@ var LiveDecisions = (function () {
       let n=0;
       while(f.s.mode==='turn') {
         meta=f.s.scene.coach;
-        if(!allowed(meta,g)) {g.reason='Your next decision is required.';break;}
+        if(!allowed(meta,g,input)) {g.reason='Your next decision is required.';break;}
         if(n && (policy.one || policy.scope==='unit'&&meta.key!==policy.key ||
           policy.scope==='period'&&meta.half!==policy.half))break;
         if(n||step==='choose') {
@@ -184,7 +184,9 @@ var LiveDecisions = (function () {
           if(policy.watch && n>=4 && game && policy.frequency===0) {g.resume=true;break;}
         }
         if(policy.frequency===100)break;
-        const p=meta.plans[policy.plan];
+        // A quick simulation can vary its tactics between units. A real
+        // handoff always honors the student's chosen instruction.
+        const p=meta.plans[input.staffChoice ? input.staffChoice(meta.key) : policy.plan];
         if(!p)break;
         const pick=(!game&&!n&&p.oneCall)||p;
         commit(input,g,f,pick.index,pick.name,stream);n++;

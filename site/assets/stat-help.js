@@ -523,3 +523,21 @@ export function reportTerm(value, sport, context = "", rates = []) {
   const stat = aliases[name] || key;
   return stat ? statTerm(label,stat,sport,[],!/last season|prior|recruit|opening day/i.test(context)) : esc(label);
 }
+
+// Both practice measures count outcomes over all recorded repetitions. An
+// official game comparison has its own, possibly different, denominator.
+export function practiceTerm(proposal, index) {
+  const name = proposal.metrics[index], unit = proposal.unit;
+  return helpTerm(name, {name, description:
+    "Practice only. " + name + " divided by " + unit + ", multiplied by 100. " +
+    "A higher percentage means this outcome occurred more often in the drill. " +
+    (index ? "Includes only attempts that also count toward " + proposal.metrics[0] + "." : "Each attempt counts once.")});
+}
+
+export function officialPracticeTerm(metric) {
+  const calculation = metric.numerator + " divided by " + metric.denominator +
+    (metric.percent ? ", multiplied by 100." : ".");
+  return helpTerm(metric.label, {name:metric.label, description:
+    [metric.description,calculation,metric.lowerIsBetter ? "A lower rate is generally favorable." :
+      "A higher rate is generally favorable."].filter(Boolean).join(" ")});
+}

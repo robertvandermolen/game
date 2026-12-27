@@ -51,7 +51,7 @@ var ContinuousCoach = (function () {
           o.chance===o.branches[0].chance&&Math.abs(1-o.branches.reduce((s,b)=>s+b.chance,0))<1e-6);
     }
     if(g.version!==3||g.statsVersion!==4||g.home!==input.home||!Array.isArray(g.tape)||!samples(g.opening)||
-      !Array.isArray(g.calls)||g.finished!==!g.pending||g.finished&&(!g.details||g.calls.length<8)||
+      !Array.isArray(g.calls)||g.finished!==!g.pending||g.finished&&(!g.details||input.minimumCalls!==0&&g.calls.length<8)||
       g.pending&&(!call(g.pending)||g.pending.eventIndex!==g.tape.length||g.pending.event.callIndex!==g.calls.length)||
       g.automaticCount+g.calls.length!==g.tape.length||!score(g.score)||
       ![0,25,50,75,100].includes(g.frequency)||typeof g.returnClose!=='boolean'||

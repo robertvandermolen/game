@@ -90,6 +90,7 @@ var CoachCore = (function () {
       var row = { id: p.id, name: p.name, number: /^c-/.test(p.id) ? String(i + 1) : p.number,
         position: p.position, positionLabel: p.positionLabel };
       if (includeStats) {
+        if (p.form) row.form = p.form.slice();
         row.stats = {};
         Object.keys(p.stats).forEach(function(k) {
           if (typeof p.stats[k]==='number') row.stats[k]=p.stats[k];
@@ -153,12 +154,17 @@ var CoachCore = (function () {
       fail('Finish both Week 6 rounds with your locked rankings before coaching this game.');
     }
     var view = includeScouting ? season().extendedHistory(world, prior.poll.segments) : season().scoreHistory(world, prior.poll.segments);
-    var fixture = season().nextStudentFixture(view.throughRound);
+    var fixture = season().nextStudentFixture(view.throughRound, prior.poll.segments);
     var forecast = day().forecast(view, prior.poll, fixture, prior.gameDay.formula);
+    return matchup(world, starterIds, view, fixture, forecast, gamePlan(world, state.coach, view.completedGames));
+  }
+  // The original coached fixture and each subsequent choice of game mode
+  // share venue, roster order, player participation and scouting inputs.
+  function matchup(world, starterIds, view, fixture, forecast, frozen) {
     var prediction = forecast.predictions.find(function (p) { return p.id === fixture.id; });
     if (!prediction) fail('The next matchup needs a pregame forecast.');
     var home = fixture.home === 0 ? 0 : 1, index = fixture.home || fixture.away;
-    var opponent = world.opponents[index - 1], frozen = gamePlan(world, state.coach, view.completedGames);
+    var opponent = world.opponents[index - 1];
     var plan = season().lineupPlan(starterIds, frozen.usageAdjustment);
     var input = { sportKey: world.sportKey, seed: world.season.seed + '|coach|1|' + fixture.id,
       teams: clubs(world, opponent), players: [players(world.roster, true), players(opponent.roster, true)],
@@ -169,7 +175,10 @@ var CoachCore = (function () {
   }
   function project(world, state) {
     var saved = state.coach || null, ids = saved ? saved.starterIds : state.gameDay.starterIds;
-    var c = context(world, state, ids, true), input = c.input, before = c.forecast.before;
+    return broadcast(world, state, saved, ids, context(world, state, ids, true), stage(saved));
+  }
+  function broadcast(world, state, saved, ids, c, current) {
+    var input = c.input, before = c.forecast.before;
     var ranking = math().rank(before, state.gameDay.formula);
     var teams = input.teams.map(function (team) {
       var row = ranking.find(function (r) { return r.teamId === team.id; });
@@ -178,7 +187,7 @@ var CoachCore = (function () {
         pollRank: row.pollRank, customRank: row.rank, elo: row.elo, eloRank: row.eloRank },
         scouting(c.view, team.id));
     });
-    var view = { version: 1, stage: stage(saved), sportKey: input.sportKey, gameId: c.fixture.id,
+    var view = { version: 1, stage: current, sportKey: input.sportKey, gameId: c.fixture.id,
       round: c.fixture.round, date: 'Season Day ' + c.fixture.round * 7, home: input.home,
       teams: teams, players: input.players.map(function (roster) { return players(roster, !!(saved && saved.game && saved.game.version === 3)); }),
       starterIds: ids, starters: input.starters, slots: slots(world), plan: c.plan,
@@ -312,6 +321,7 @@ var CoachCore = (function () {
     live().validate(input, game);
     return Object.assign({},state,{coach:Object.assign({},state.coach,{game:game})});
   }
-  return { append: append, apply: apply, delta: delta, project: project, validate: validate, complete: complete, throughWeek6: throughWeek6 };
+  return { append: append, apply: apply, delta: delta, project: project, validate: validate, complete: complete,
+    throughWeek6: throughWeek6, matchup: matchup, broadcast: broadcast, history: history, resolveCall: resolveCall };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = CoachCore;

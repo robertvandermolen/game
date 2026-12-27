@@ -998,6 +998,9 @@ var SeasonCore = (function () {
   function gamesCommitted(state) {
     var segments = state && state.poll ? state.poll.segments : [];
     var played = segments.reduce(function (n, part) { return n + part.games.filter(studentGame).length; }, 5);
+    if (state && state.fixtures) {
+      played += state.fixtures.finals.length + Number(!!(state.fixtures.active && state.fixtures.active.game));
+    }
     // Once a coached game starts, its plan is committed even before posting.
     return state && state.coach && state.coach.game && state.poll.checkpoint !== 'coach' ? played + 1 : played;
   }

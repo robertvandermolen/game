@@ -14,6 +14,9 @@ const MODULES = ['Week2.gs', 'News.gs', '../../site/assets/performance-options.j
   'BoardOpening.gs', 'BoardDevelopment.gs', 'Board.gs', 'Poll.gs', '../../site/assets/rankings.js',
   'GameDay.gs', '../../site/assets/live-court.js', '../../site/assets/live-field.js', '../../site/assets/live-diamond.js',
   '../../site/assets/live-film.js', '../../site/assets/live-decisions.js', 'Continuous.gs', 'FilmRoom.gs', 'CoachEngine.gs', 'Coach.gs', 'League.gs', 'WeekReset.gs', 'Auth.gs', 'Admin.gs', 'Core.gs', 'Code.gs', 'InstructorAdapter.gs'];
+const privateModel = '../../.local/deployment/PracticeModel.gs';
+const practiceInstalled = fs.existsSync(path.join(__dirname,'../backend/apps_script',privateModel));
+if (practiceInstalled) MODULES.push(privateModel,'Practice.gs','Fixtures.gs');
 const SOURCES = MODULES.map(name => [name, fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8')]);
 
 function fixture({ google = true } = {}) {
@@ -962,4 +965,184 @@ test('Thirty queued coaching saves write one verified row each and leave all oth
   assert.ok(packed.every(c=>String(c).length<49000));
   console.log('30 sequential mock transactions, delta/full characters',Math.max(...sizes),JSON.stringify(first).length,
     '100% calls, Week 8 raw/packed chars, cells',game().calls.length,JSON.stringify(state).length,JSON.parse(packed[3]).length,packed.length-4);
+});
+
+test('Week 9 classroom contention rejects 30 blocked starts and serializes each retry exactly once', {skip:!practiceInstalled}, () => {
+  const { posted, schedule } = require('./fixtures/film.cjs');
+  const { save, pick } = require('./fixtures/meetings.cjs');
+  const f = fixture(), token = f.login(), sheet = f.sheets.get('Games');
+  const settings = f.admin(token,'admin.controls.get').data;
+  assert.ok(f.admin(token,'admin.controls.set',{week:'week9',enabled:true,expectedFeatureVersion:settings.featureVersion}).ok);
+  const state = JSON.parse(sheet.cells[3][3]);
+  const league = schedule(posted('softball',{branding:state.organization}));
+  save(league,8,pick(save(league,8).bank),true);
+  state.league = league.state;
+  const practice = f.context.PracticeCore, world = league.world;
+  const proposals = practice.project(world,state.league).proposals;
+  proposals.forEach((p,index) => practice.apply(world,state.league,{type:'experiment',index,
+    setup:{proposalId:p.id,method:'matched',players:p.players.map(p=>p.id),comparison:[],conditions:['both','both'],focus:'a'}}));
+  practice.apply(world,state.league,{type:'plan',minutes:[15,15,15,15]});
+  const start = sheet.cells.length;
+  const codes = Array.from({length:30},(_,i)=>hash('week-nine-class-'+i));
+  codes.forEach((code,i) => sheet.cells.push(clone(f.context.gameCells_({
+    gameId:'league-'+String(start+i).padStart(3,'0'),codeHash:hash(code),enabled:true,state
+  },['private '+i,'=SUM(4,5)'],6))));
+  const unchanged = clone(sheet.cells.slice(0,start));
+  const reads = [], saves = [], sizes = [];
+  const requests = codes.map(accessCode => {
+    const t = performance.now();
+    const response = f.post('student.get',{accessCode});
+    reads.push(performance.now()-t);
+    assert.ok(response.ok,JSON.stringify(response.error));
+    const {gameId,starterIds} = response.data.record.league.fixtures.next;
+    return f.request('student.league.fixture',{accessCode,expectedVersion:state.version,
+      change:{stage:'pregame',step:'simulate',gameId,starterIds}});
+  });
+  // Model a burst during another transaction. A busy mock lock fails
+  // immediately. The serial retry timings do not include Apps Script waits.
+  const lock = f.context.LockService.getScriptLock();
+  assert.ok(lock.tryLock(0));
+  f.events.length = f.reads.length = 0;
+  try {
+    for (const request of requests) {
+      const output = f.context.doPost({queryString:null,postData:{type:'text/plain;charset=UTF-8',contents:JSON.stringify(request)}});
+      const reply = JSON.parse(output.text);
+      assert.equal(reply.error.code,'BUSY');
+      assert.equal(reply.error.retryable,true);
+    }
+    assert.equal(f.reads.length,0);
+    assert.equal(f.events.length,0);
+  } finally { lock.releaseLock(); }
+  f.events.length = 0;
+  for (const [i,request] of requests.entries()) {
+    const t = performance.now();
+    const reply = f.postRequest(request);
+    saves.push(performance.now()-t);
+    assert.ok(reply.ok,JSON.stringify(reply.error));
+    sizes.push(Buffer.byteLength(JSON.stringify(reply)));
+    assert.equal(reply.data.record.league.fixtures.results.length,1);
+    const row = sheet.cells[start+i], saved = f.context.readGameState_(row);
+    assert.equal(saved.version,state.version+1);
+    assert.deepEqual(row.slice(4,6),['private '+i,'=SUM(4,5)']);
+    assert.equal(saved.league.practice.sessions.length,3);
+    assert.equal(saved.league.fixtures.finals.length,1);
+    assert.equal(saved.league.fixtures.finals[0].gameId,request.change.gameId);
+  }
+  const writes = () => f.events.filter(e=>e.sheet==='Games' && e.type==='write');
+  assert.deepEqual(writes().map(e=>e.row),requests.map((_,i)=>start+i+1));
+  assert.ok(writes().every(e=>e.rows===1));
+  assert.ok(f.reads.filter(e=>e.sheet==='Games').every(e=>e.columns<=4 || e.rows===1));
+  assert.equal(f.events.filter(e=>e.type==='lock').length,30);
+  assert.equal(f.events.filter(e=>e.type==='release').length,30);
+  assert.ok(f.postRequest(requests[0]).data.replayed);
+  assert.equal(f.postRequest({...requests[0],requestId:crypto.randomUUID()}).error.code,'CONFLICT');
+  assert.equal(writes().length,30);
+  assert.deepEqual(sheet.cells.slice(0,start),unchanged);
+  const timing = values => {
+    const sorted = values.slice().sort((a,b)=>a-b);
+    return {median:Math.round((sorted[14]+sorted[15])/2),p95:Math.round(sorted[28]),
+      total:Math.round(values.reduce((a,b)=>a+b,0))};
+  };
+  console.log('Week 9 mock 30-account burst', {readMs:timing(reads),simulationSaveMs:timing(saves),
+    largestReplyBytes:Math.max(...sizes)});
+});
+
+test('Week 9 recovers experiments and posted recordings, enforces relocks, preserves both reports and clears only the selected history', {skip:!practiceInstalled}, async () => {
+  const { posted, schedule } = require('./fixtures/film.cjs');
+  const { save, pick } = require('./fixtures/meetings.cjs');
+  const { createSession, validateRecord } = await import('../site/assets/api.js');
+  const f = fixture(), token = f.login(), sheet = f.sheets.get('Games');
+  const row = sheet.cells[3], state = JSON.parse(row[3]), gameId = row[0], accessCode = CODES[2];
+  const league = schedule(posted('softball',{branding:state.organization}));
+  save(league,8,pick(save(league,8).bank),true);
+  state.league = league.state;
+  const cells = sheet.cells[3] = clone(f.context.gameCells_({gameId,codeHash:row[1],enabled:true,state}, row.slice(4),6));
+  const stored = () => clone(f.context.readGameState_(cells));
+  const read = () => f.post('student.get',{accessCode}).data.record;
+  const account = () => detail(f,token,gameId).account;
+  const control = (week,enabled) => {
+    const reply = f.admin(token,'admin.controls.set',{week,enabled,targets:[target(account())]});
+    assert.ok(reply.ok,JSON.stringify(reply.error));
+  };
+  assert.equal(read().league.practice,undefined);
+  assert.equal(f.post('student.league.practice',{accessCode,expectedVersion:state.version,change:{type:'plan',minutes:[0,0,0,60]}}).error.code,'FEATURE_LOCKED');
+  control('week9',true);
+  const original = stored().league;
+  const record = validateRecord(read());
+  assert.equal(record.features.practiceFacility,true);
+  assert.equal(record.league.coach,undefined);
+  assert.equal(record.league.practice.sessions.length,0);
+  assert.deepEqual(read().league.practice,record.league.practice);
+  const api = {makeRequest:f.request,send:async request=>{
+    const res = f.postRequest(request);
+    if (!res.ok) throw Object.assign(Error(res.error.message),res.error);
+    return res.data;
+  }};
+  const session = createSession(api);
+  await session.login(accessCode);
+  const p = record.league.practice.proposals[0];
+  const trial = index => ({type:'experiment',index,setup:{proposalId:p.id,method:'matched',
+    players:p.players.map(p=>p.id),comparison:[],conditions:['both','both'],focus:'a'}});
+  f.failNextWrite('Games',4,1,5);
+  await assert.rejects(session.savePractice(trial(0)),{code:'UNAVAILABLE'});
+  assert.equal(read().league.practice.sessions.length,1);
+  assert.deepEqual((await session.retry()).league.practice,read().league.practice);
+  await assert.rejects(session.savePractice(trial(0)),{code:'VALIDATION'});
+  await session.savePractice(trial(1));
+  await session.savePractice(trial(2));
+  await session.savePractice({type:'plan',minutes:[30,0,5,25]});
+  const first = session.record.league.fixtures.next;
+  await session.saveFixture({stage:'pregame',step:'start',gameId:first.gameId,starterIds:first.starterIds});
+  const g = session.record.league.fixtures.next.game;
+  assert.equal(g.calls.length,0);
+  const action = {stage:'call',step:'delegate',scope:'game',plan:0,index:0,eventIndex:0,frequency:0,watch:false,returnClose:false};
+  await session.saveFixture({stage:'call',step:'batch',syncId:g.syncId,entries:[{action,nonce:'a'.repeat(32)}]});
+  const finish = session.record.league.fixtures.next;
+  assert.equal(finish.stage,'finish');
+  assert.equal(finish.game.calls.length,0);
+  f.failNextWrite('_FixtureFilm',1,1,1);
+  await assert.rejects(session.saveFixture({stage:'finish',step:'finish'}),{code:'UNAVAILABLE'});
+  assert.equal(read().league.fixtures.results.length,1);
+  await session.retry();
+  assert.equal(session.record.league.fixtures.results.length,1);
+  assert.equal(stored().league.fixtures.recordings[first.gameId].format,'fixture-film-v1');
+  const films = () => f.reads.filter(r=>r.sheet==='_FixtureFilm').length;
+  const n = films();
+  await session.refresh();
+  assert.equal(films(),n);
+  const replay = await session.replayFixture(first.gameId);
+  assert.deepEqual(replay.game.events,finish.game.events);
+  assert.equal(films(),n+1);
+  const second = session.record.league.fixtures.next;
+  await session.saveFixture({stage:'pregame',step:'simulate',gameId:second.gameId,starterIds:second.starterIds});
+  assert.equal(session.record.progression.completedWeeks.week9,true);
+  const result = session.record.league.fixtures;
+  assert.equal(result.results.length,2);
+  assert.ok(result.summary.metrics.length);
+  assertStudentProjection(session.record);
+  await session.savePractice({type:'plan',minutes:[0,0,0,60]});
+  assert.deepEqual(session.record.league.fixtures,result);
+  for (const key of Object.keys(original)) assert.deepEqual(stored().league[key],original[key]);
+  control('week9',false);
+  assert.equal(read().league.fixtures,undefined);
+  assert.equal(f.post('student.replay',{accessCode,fixtureId:first.gameId}).error.code,'FEATURE_LOCKED');
+  const stable = f.games(), before = detail(f,token,gameId);
+  const filmRequest = {gameId,fixtureId:first.gameId,preview:true};
+  assert.equal(f.admin(token,'admin.accounts.recording',filmRequest).error.code,'VALIDATION');
+  filmRequest.preview=false;
+  assert.equal(f.admin(accessCode,'admin.accounts.recording',filmRequest).error.code,'AUTH_EXPIRED');
+  assert.equal(f.admin(token,'admin.accounts.recording',filmRequest).data.replay.game.events.length,replay.game.events.length);
+  assert.deepEqual(before.progress.fixtures,result);
+  assert.equal(before.record.league.practice,undefined);
+  assert.deepEqual(f.games(),stable);
+  const request = {week:'week9',target:target(before.account)};
+  const preview = f.admin(token,'admin.accounts.resetWeekPreview',request);
+  assert.equal(preview.data.plan.canReset,true);
+  const reset = f.admin(token,'admin.accounts.resetWeek',{...request,confirmation:'RESET WEEK 9'});
+  assert.ok(reset.ok,JSON.stringify(reset.error));
+  assert.deepEqual(stored().league,original);
+  assert.ok(f.sheets.get('_FixtureFilm').cells.every(row=>row.every(x=>!x)));
+  const backup = f.jsonTab(f.jsonTab('_InstructorBackups').at(-1).sheetName);
+  assert.ok(backup.rows[2].state.league.fixtures.recordings[first.gameId].finished);
+  assert.equal(backup.rows[2].state.league.fixtures.finals.length,2);
 });

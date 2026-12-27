@@ -80,6 +80,91 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     if (memoMeta === undefined) memoMeta = readJson('_InstructorState');
     return memoMeta == null ? null : JSON.parse(JSON.stringify(memoMeta));
   }
+  // A posted recording is immutable. The account carries only its own range
+  // and checksum. Ordinary reads and further play never touch earlier film.
+  var filmSheet = '_FixtureFilm';
+  function recordings(row) {
+    var league = row.state && row.state.league;
+    return league && league.fixtures && league.fixtures.recordings || {};
+  }
+  function readRecording(account, id, ref) {
+    assertLocked();
+    if (!ref || ref.format !== 'fixture-film-v1') return ref;
+    if (!Number.isSafeInteger(ref.start) || ref.start < 1 || !Number.isSafeInteger(ref.count) ||
+        ref.count < 1 || ref.count > 100 || !Number.isSafeInteger(ref.original) || ref.original < 1 ||
+        ref.original > 16000000) throw new Error('Invalid recording range.');
+    var sheet = jsonSheet(filmSheet, false);
+    var data = sheet.getRange(ref.start,1,ref.count,2).getValues().map(function (pair,i) {
+      if (pair[0] !== ref.hash + ':' + i || typeof pair[1] !== 'string' || pair[1][0] !== '~')
+        throw new Error('Invalid recording order.');
+      return pair[1].slice(1);
+    }).join('');
+    if (hashToken_(account + '|' + id + '|' + data) !== ref.hash) throw new Error('Invalid recording.');
+    var blob = Utilities.newBlob(Utilities.base64DecodeWebSafe(data), 'application/x-gzip', 'recording.json.gz');
+    var value = Utilities.ungzip(blob).getDataAsString('UTF-8');
+    if (value.length !== ref.original) throw new Error('Incomplete recording.');
+    return JSON.parse(value);
+  }
+  dependencies.readRecording = readRecording;
+  dependencies.withRecordings = function (rows) {
+    var result = JSON.parse(JSON.stringify(rows));
+    result.forEach(function (row) {
+      var films = recordings(row);
+      Object.keys(films).forEach(function (id) { films[id] = readRecording(row.gameId,id,films[id]); });
+    });
+    return result;
+  };
+  function filmChanges(plan) {
+    if (plan.metadataOnly) return [];
+    var changes = [], at;
+    plan.rows.forEach(function (row) {
+      var films = recordings(row);
+      Object.keys(films).forEach(function (id) {
+        var game = films[id];
+        if (game.format === 'fixture-film-v1') return;
+        if (!at) {
+          var sheet = jsonSheet(filmSheet, false);
+          at = sheet ? sheet.getLastRow() + 1 : 1;
+        }
+        var text = JSON.stringify(game);
+        var blob = Utilities.newBlob(text, 'application/json', 'recording.json');
+        var data = Utilities.base64EncodeWebSafe(Utilities.gzip(blob).getBytes());
+        var ref = {format:'fixture-film-v1',start:at,count:Math.ceil(data.length/chunkSize),
+          hash:hashToken_(row.gameId + '|' + id + '|' + data),original:text.length};
+        if (ref.count > 100 || text.length > 16000000) SportsStorage.fail('CAPACITY','Recording exceeds storage capacity.',false);
+        films[id] = ref;
+        changes.push({ref:ref,data:data});
+        at += ref.count;
+      });
+    });
+    // The reset/delete path has already verified a full private backup.
+    // Clear only the exact ranges removed from those account images.
+    if (dashboardRows && !plan.coachRow) dashboardRows.forEach(function (old) {
+      var kept = plan.rows.find(function (row) { return row.gameId === old.gameId; });
+      var before = recordings(old), after = kept ? recordings(kept) : {};
+      Object.keys(before).forEach(function (id) {
+        if (!after[id] && before[id].format === 'fixture-film-v1') changes.push({ref:before[id],data:null});
+      });
+    });
+    return changes;
+  }
+  function applyFilms(changes) {
+    if (!changes || !changes.length) return;
+    var sheet = jsonSheet(filmSheet, true);
+    changes.forEach(function (change) {
+      var ref = change.ref, rows = sheet.getMaxRows(), end = ref.start + ref.count - 1;
+      if (end > rows) sheet.insertRowsAfter(rows,end-rows);
+      var range = sheet.getRange(ref.start,1,ref.count,2);
+      var image = range.getValues().map(function (pair,i) {
+        var key = ref.hash + ':' + i;
+        if (pair[0] !== '' && pair[0] !== key) throw new Error('Recording range changed.');
+        return change.data === null ? ['', ''] : [key, '~' + change.data.slice(i*chunkSize,(i+1)*chunkSize)];
+      });
+      range.setNumberFormat('@').setValues(image);
+      SpreadsheetApp.flush();
+      if (JSON.stringify(range.getValues()) !== JSON.stringify(image)) throw new Error('Recording verification failed.');
+    });
+  }
   function gamesImage(rows, rowIndex) {
     var target = jsonSheet(STORAGE_SHEET_NAME_, false);
     var snapshot = rowIndex && repository.coachImage && repository.coachImage(rowIndex);
@@ -116,6 +201,7 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     var metadataOnly = plan.metadataOnly === true;
     var single = plan.schemaVersion === 2;
     if ((single ? metadataOnly : plan.schemaVersion !== 1) || (metadataOnly ? plan.image != null : !plan.image || !Array.isArray(plan.image.values))) throw new Error('Instructor recovery journal is invalid.');
+    applyFilms(plan.films);
     if (!metadataOnly) {
       var target = jsonSheet(STORAGE_SHEET_NAME_, false);
       var count = Math.max(plan.image.values.length, plan.image.previousCount);
@@ -185,9 +271,11 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     var tick = Date.now();
     assertLocked();
     var metadataOnly = plan.metadataOnly === true;
+    var films = filmChanges(plan);
     var persisted = { schemaVersion: plan.coachRow ? 2 : 1, requestId: plan.requestId,
       image: metadataOnly ? null : gamesImage(plan.rows, plan.coachRow), nextMeta: plan.nextMeta,
       nextFeatureState: plan.nextFeatureState || null };
+    if (films.length) persisted.films = films;
     if (metadataOnly) persisted.metadataOnly = true;
     if (timing) { timing.image = Date.now() - tick; tick = Date.now(); }
     // All business validation precedes this durable redo journal. A failed
@@ -205,7 +293,7 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     var id = 'backup-' + Utilities.getUuid().toLowerCase();
     var sheetName = '_Backup_' + now.replace(/[^0-9]/g, '').slice(0, 14) + '_' + id.slice(-8);
     var snapshot = { format: 'sm400-private-backup-v1', exportedAt: now, reason: reason,
-      saveSchemaVersion: 3, rows: rows.map(function (row) {
+      saveSchemaVersion: 3, rows: dependencies.withRecordings(rows).map(function (row) {
         return { gameId: row.gameId, codeHash: row.codeHash, enabled: row.enabled, state: row.state };
       }), adminMeta: readMeta(), featureState: dependencies.readFeatureState(),
       gamesImage: gamesImage(rows) };
@@ -238,7 +326,7 @@ function instructorInfrastructure_(dependencies, initialProperties) {
   var admin = AdminCore.createService({
     now: dependencies.now, newId: dependencies.newId, newToken: newToken, hash: dependencies.hash,
     normalizeState: SportsStorage.normalizeState, projectRecord: SportsStorage.publicRecord,
-    readAdminMeta: readMeta, commitAdminTransaction: commit, backup: backup,
+    readRecording:readRecording, readAdminMeta: readMeta, commitAdminTransaction: commit, backup: backup,
     listBackups: listBackups, downloadBackup: downloadBackup,
     readFeatureState: dependencies.readFeatureState, writeFeatureState: dependencies.writeFeatureState,
     fail: SportsStorage.fail, adminTokenHash: dependencies.adminTokenHash
@@ -313,7 +401,7 @@ function instructorInfrastructure_(dependencies, initialProperties) {
       return candidate.gameId === row.gameId && nextState ? Object.assign({}, candidate, { state: nextState }) : candidate;
     });
     var nextMeta = AdminCore.recordStudentEvent(readMeta(), row, request, dependencies.now(), nextState, updatedRows);
-    var coaching = request.action === 'student.league.coach' && nextState;
+    var coaching = ['student.league.coach','student.league.fixture','student.league.practice'].indexOf(request.action) >= 0 && nextState;
     commit({ requestId: request.requestId, rows: coaching ? [Object.assign({},row,{state:nextState})] : updatedRows,
       coachRow: coaching ? row.rowIndex : undefined, nextMeta: nextMeta, metadataOnly: !nextState }, timing);
   };

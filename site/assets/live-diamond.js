@@ -503,6 +503,7 @@ register('baseball',function(G,variant){
  // Each rate uses actual opportunities with prior counts for small samples.
  let matchup;
  const limit=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));
+ const form=(p,i)=>p?.form?.[i]||0;
  function matchupForPitch(){
   const arm=pitcher(),hitter=byNumber(batter);
   const k=G.rate(arm,'strikeouts','outs',.285,75);
@@ -511,15 +512,16 @@ register('baseball',function(G,variant){
   const patience=G.rate(hitter,'walks','ab',.105,75);
   const hitRate=G.rate(hitter,'hits','ab',.265,70);
   const allowed=G.rate(arm,'hitsAllowed','battersFaced',.214,90);
-  const power=G.rate(hitter,'hr','hits',.085,23);
-  const pressure=limit((hitRate-.265)*.82+(allowed-.214)*.62,-.10,.10);
-  const command=limit((walks-.085)*1.48,-.075,.075);
-  const touch=limit((.285-k)*.58+(.205-discipline)*.44,-.105,.105);
+  const power=G.rate(hitter,'hr','hits',.085,23)+.064*form(hitter,1);
+  const pressure=limit((hitRate-.265)*.82+(allowed-.214)*.62,-.10,.10)+.042*form(hitter,0)-.027*form(arm,2);
+  const command=limit((walks-.085)*1.48,-.075,.075)-.021*form(arm,2);
+  const touch=limit((.285-k)*.58+(.205-discipline)*.44,-.105,.105)+.028*form(hitter,0)-.041*form(arm,2);
   const gloves=defense().players.map(p=>{
    const f=p.stats||{};
-   if(!Number.isFinite(f.errors)||!Number.isFinite(f.putouts)||!Number.isFinite(f.fieldingAssists))return 1;
+   const handling=1-.36*form(p,3)-.27*form(p,5);
+   if(!Number.isFinite(f.errors)||!Number.isFinite(f.putouts)||!Number.isFinite(f.fieldingAssists))return handling;
    const baseline=p.position==='IF'?.034:.020;
-   return limit((f.errors+baseline*70)/(f.errors+f.putouts+f.fieldingAssists+70)/baseline,.45,1.7)
+   return limit((f.errors+baseline*70)/(f.errors+f.putouts+f.fieldingAssists+70)/baseline,.45,1.7)*handling
   });
   return {power,pressure,touch,command,patience,gloves}
  }
@@ -1136,7 +1138,7 @@ register('baseball',function(G,variant){
  const tossRisk=(distance,relay,base,f)=>clamp((relay?.022:.026+distance*.000137+(base===3?.018:0))*matchup.gloves[f])
  function looseRisk(kind,out,strike,balls=B,strikes=S,loaded=r.some(Boolean)){
   if(!loaded||(strike?strikes===2:balls===3))return 0
-  return out?[.052,soft?.10:.086,.15][kind]*(1+matchup.command*4):[.014,.024,.037][kind]*matchup.gloves[1]
+  return out?[.052,soft?.10:.086,.15][kind]*(1+matchup.command*4)*(1-.32*form(field(1),5)):[.014,.024,.037][kind]*matchup.gloves[1]
  }
  // A short arc, a collision ring and a hop mark the instant control is lost.
  function skipBall(c,a,b,p,height=21){
@@ -1399,7 +1401,8 @@ register('baseball',function(G,variant){
    G.note({headline:already?'RUN SCORES!':'BASE HIT',tag:who().toUpperCase()+'   /   '+fName.toUpperCase()+' FIELD',detail:(already?'A run is in. ':'')+'#'+main+' rounds '+names[source]+'.',tone:bat?'good':'bad'});
    G.report?.('Hit to '+fName+' field. '+(already?'A run scores. ':'')+'#'+main+' '+(bat?'rounds '+names[source]:end===3?'heads home':'goes for '+names[end])+'.');
    const target=D[end],dist=Math.hypot(dest[0]-target[0],dest[1]-target[1]);
-   const tagChance=directRate(dist,deep,loft), relayChance=dist>360?.63:.35;
+   const tagEdge=.07*form(field(f),3)+(end===3?.07*form(field(1),5):0)-.085*form(byNumber(main),4);
+   const tagChance=clamp(directRate(dist,deep,loft)+tagEdge), relayChance=clamp((dist>360?.63:.35)+tagEdge);
    const cutPlayer=f===6&&receiver!==5?5:3;
    const trail=canStretch&&!bat;
    const offLine=[tossRisk(dist,false,end,f),trail?tossRisk(Math.hypot(dest[0]-D[1][0],dest[1]-D[1][1]),false,1,f):tossRisk(dist,true,end,cutPlayer)]

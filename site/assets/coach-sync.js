@@ -15,14 +15,15 @@ function samePlay(a,b) {
 }
 
 async function loadEngine() {
-  await Promise.all([import("./live-film.js"),import("./live-court.js"),import("./live-field.js"),
-    import("./live-diamond.js"),import("./live-decisions.js")]);
+  await Promise.all([import("./live-film.js?v=20261226-facility"),import("./live-court.js?v=20261226-facility"),import("./live-field.js?v=20261226-facility"),
+    import("./live-diamond.js?v=20261226-facility"),import("./live-decisions.js?v=20261226-facility")]);
 }
 
 // The session always points to the last server confirmation. Only the active
 // coaching surface sees the local extension. A reply never rewinds its viewer.
-export function createCoachSync({session,record,redraw,post,reload,browser=window}) {
-  const coach = record.league.coach;
+export function createCoachSync({session,record,redraw,post,reload,browser=window,fixture=false}) {
+  const selection = r => fixture ? r.league?.fixtures?.next : r.league?.coach;
+  const coach = selection(record);
   const id = coach.game.syncId;
   const key = "sm400.w7.1." + (id === "0".repeat(32) ? record.gameId + "." : "") + id;
   let store, disk;
@@ -102,7 +103,7 @@ export function createCoachSync({session,record,redraw,post,reload,browser=windo
   }
 
   function acknowledged(saved, recovered=false) {
-    const game = saved.league?.coach?.game;
+    const game = selection(saved)?.game;
     if (!game || game.syncId !== id) {
       stop("Access to this game changed. Reload saved progress.");
       return false;
@@ -123,7 +124,7 @@ export function createCoachSync({session,record,redraw,post,reload,browser=windo
       }
     }
     if (!persist(pending.slice(confirmed))) return false;
-    if (!pending.length) current = saved.league.coach;
+    if (!pending.length) current = selection(saved);
     sending = null;
     interrupted = false;
     retryCount = 0;
@@ -140,7 +141,7 @@ export function createCoachSync({session,record,redraw,post,reload,browser=windo
       let saved, recovered=false;
       try {
         saved = session.hasPendingSave ? await session.retry() :
-          await session.saveCoach({stage:"call",step:"batch",syncId:id,entries:sending});
+          await session[fixture ? "saveFixture" : "saveCoach"]({stage:"call",step:"batch",syncId:id,entries:sending});
       } catch (error) {
         if (stopped || fault || error.code !== "CONFLICT" || !session.refresh) throw error;
         saved = await session.refresh();
@@ -227,7 +228,7 @@ export function createCoachSync({session,record,redraw,post,reload,browser=windo
   browser.document?.addEventListener("visibilitychange",visibility);
   if (loading) queueMicrotask(restore);
   return {
-    id, play, retry,
+    id, play, retry, fixture,
     get coach() { return current; },
     get pending() { return !!pending.length || loading; },
     get blocked() { return !!fault || loading || closing; },

@@ -45,6 +45,7 @@ export function simulationCard(stage, {
   const bye = stage === "nightOff";
   const coach = stage === "coach";
   const introduction = {
+    fixture: `Review the starters and ${playingTime}. You can coach any number of plays, hand off to your staff or simulate this game.`,
     season: `Review your ${lineup} and confirm any final adjustments before playing your first five games.`,
     opening: `Review your ${lineup} and ${playingTime} decisions for games 6 and 7. Confirm any changes before you simulate.`,
     nightOff: "Your team sits out. The other teams play and the coaches vote again. Your ballot stays the same. There’s no lineup to set.",
@@ -56,7 +57,7 @@ export function simulationCard(stage, {
   const plan = preview.plan;
   let planCopy = "";
   if (plan) {
-    const applies = managed && starterIds
+    const applies = (managed || stage === "fixture") && starterIds
       ? starterIds.includes(plan.starterId) && !starterIds.includes(plan.reserveId) : plan.applies;
     const share = { more: "more", same: "the same", less: "less" }[plan.direction];
     planCopy = applies
@@ -74,17 +75,17 @@ export function simulationCard(stage, {
         return player ? `<li><b>${esc(player.position)}</b> ${esc(player.name)}</li>` : "";
       }).join("")}</ul>
     </details>`;
-  const closed = [confirmed && review.lineup === false && "Starting Lineup",
+  const closed = [confirmed && stage !== "fixture" && review.lineup === false && "Starting Lineup",
     !bye && stage !== "season" && review.playingTime === false && "Playing Time"].filter(Boolean);
   const unavailable = closed.length && !readOnly
     ? `<p class="sim-alert">${closed.join(" and ")} ${closed.length === 1 ? "is" : "are"} closed for changes. Your confirmed choices remain on file.</p>` : "";
-  const changed = confirmed && review.lineupChanged
+  const changed = confirmed && stage !== "fixture" && review.lineupChanged
     ? "<p class=\"sim-alert\">Unsaved lineup edits won’t be used. Confirm them in Starting Lineup to use them here.</p>" : "";
   const draft = !bye && stage !== "season" && (review.timeChanged || preview.playingTimeDraft)
     ? `<p class="sim-alert">${review.timeChanged ? "Unsaved Playing Time edits." : "Playing Time draft saved."} Only your last confirmed plan applies.</p>` : "";
-  if (coach && coachEditor) {
+  if ((coach || stage === "fixture") && coachEditor) {
     const controls = readOnly ? "<p>Read-only preview. Only the student can start play.</p>" : action;
-    return `<section class="sim-preview c7-ready" data-simulation="coach" tabindex="-1" aria-label="Game setup">
+    return `<section class="sim-preview c7-ready" data-simulation="${stage}" tabindex="-1" aria-label="Game setup">
       <div class="c7-ready-bar">
         <div><h3>Starting lineup</h3>${note}
           <button type="button" data-review-starters aria-expanded="${!!coachEditor.open}" aria-controls="c7-lineup"${blocked ? " disabled" : ""}>
@@ -95,12 +96,12 @@ export function simulationCard(stage, {
         <div class="c7-start">${controls}</div>
       </div>
       <div id="c7-lineup"${coachEditor.open ? "" : " hidden"}>${coachEditor.content}</div>
-      <div class="c7-ready-foot"><p>Start with this lineup and plan. Make eight calls, then choose how often to coach.</p>
+      <div class="c7-ready-foot"><p>Start with this lineup and plan. ${coach ? "Make eight calls, then choose how often to coach." : "Delegate from the start or take any number of calls. You can also simulate this game."}</p>
         ${preview.fixtures?.length ? `<details><summary>League schedule</summary>${fixturesPanel(stage, preview)}
-          <p>The other game becomes final when you post your result.</p></details>` : ""}</div>
+          <p>${coach ? "The other game becomes final when you post your result." : "Other scheduled games through this round become final with your result."}</p></details>` : ""}</div>
     </section>`;
   }
-  const outcome = bye || coach ? "" : managed
+  const outcome = stage === "fixture" ? "Each choice applies to this matchup only. Once play begins, the lineup and practice plan are fixed for that game." : bye || coach ? "" : managed
     ? "Simulating commits this lineup and makes both scores final."
     : "Simulate when you’re ready. These results are permanent. You can still change decisions for later games.";
   return `<section class="sim-preview ${className}" data-simulation="${stage}" tabindex="-1" aria-labelledby="sim-title">

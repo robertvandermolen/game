@@ -1,8 +1,8 @@
-import { createApi, ApiError, validatePoll, validateGameDay, validateCoach } from "./api.js?v=20261226-room1";
+import { createApi, ApiError, validatePoll, validateGameDay, validateCoach } from "./api.js?v=20261226-facility";
 
 export const ADMIN_URL = "https://robertvandermolen.github.io/game/admin/";
 export const ADMIN_TIME_ZONE = "America/Indiana/Indianapolis";
-const ACTIONS = new Set(["admin.auth.logout", "admin.dashboard.overview", "admin.accounts.list", "admin.accounts.detail", "admin.accounts.create", "admin.accounts.rename", "admin.accounts.change", "admin.accounts.resetWeekPreview", "admin.accounts.resetWeek", "admin.activity.list", "admin.controls.get", "admin.controls.set", "admin.batches.list", "admin.batches.create", "admin.batches.change", "admin.backups.list", "admin.backups.create", "admin.backups.download", "admin.settings.get"]);
+const ACTIONS = new Set(["admin.auth.logout", "admin.dashboard.overview", "admin.accounts.list", "admin.accounts.detail", "admin.accounts.recording", "admin.accounts.create", "admin.accounts.rename", "admin.accounts.change", "admin.accounts.resetWeekPreview", "admin.accounts.resetWeek", "admin.activity.list", "admin.controls.get", "admin.controls.set", "admin.batches.list", "admin.batches.create", "admin.batches.change", "admin.backups.list", "admin.backups.create", "admin.backups.download", "admin.settings.get"]);
 const WRITES = new Set(["admin.accounts.resetWeek", "admin.accounts.create", "admin.accounts.rename", "admin.accounts.change", "admin.controls.set", "admin.batches.create", "admin.batches.change", "admin.backups.create"]);
 
 export function isAdminLocation(value) {

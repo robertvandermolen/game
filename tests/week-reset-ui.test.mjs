@@ -58,8 +58,8 @@ test('instructor week reset uses only the authoritative catalog and never appear
   f.context.setPreview(true);
   assert.equal(f.context.showAccount(), '<main>READ ONLY STUDENT PREVIEW</main>');
   assert.deepEqual(f.calls, []);
-  f.detail.weekReset.catalog.push({ key: 'week9', label: 'Future implemented assignment', available: true });
-  assert.match(f.context.showReset(), /value="week9">Future implemented assignment/);
+  f.detail.weekReset.catalog.push({ key: 'week10', label: 'Future implemented assignment', available: true });
+  assert.match(f.context.showReset(), /value="week10">Future implemented assignment/);
   delete f.detail.weekReset;
   assert.equal(f.context.showReset(), '', 'older backends cannot enable an unsupported reset');
 });

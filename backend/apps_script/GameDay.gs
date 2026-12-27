@@ -53,7 +53,7 @@ var GameDayCore = (function () {
     // Neither an old review flag nor a later ballot is a prerequisite.
     if (!day || !day.upsetId || !day.formula || !day.formula.name || !day.locked ||
         !Array.isArray(day.history) || day.history.length !== 2 || !poll ||
-        ['forecast', 'coach'].indexOf(poll.checkpoint) < 0) return false;
+        ['forecast', 'coach'].indexOf(poll.checkpoint) < 0 && !/^fixture(1[4-9]|2[0-9]|30)$/.test(poll.checkpoint)) return false;
     var first = day.history[0], last = day.history[1];
     return !!(first.round === 11 && first.upsetId === day.upsetId && first.score &&
       last.round === 12 && last.formula && last.predictions && last.predictions.length && last.score);
@@ -120,7 +120,7 @@ var GameDayCore = (function () {
     var today = snapshot(view, poll, view.throughRound);
     var predictions = current === 'second' ? day.locked.predictions :
       current === 'first' || current === 'lab' ? math().predict(today, view.schedule, null) : [];
-    var later = coach && poll.checkpoint === 'coach' ? coach.history : [];
+    var later = coach && (poll.checkpoint === 'coach' || /^fixture/.test(poll.checkpoint)) ? coach.history : [];
     return copy({ stage: current, starterIds: day.starterIds, upsetId: day.upsetId,
       formula: day.formula, snapshot: today, predictions: predictions, history: day.history.concat(later) });
   }

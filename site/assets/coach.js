@@ -1,17 +1,17 @@
-import { isFilmRoom, filmRoom, bindFilmRoom, canReplay } from "./film-room.js?v=20261226-room1";
-import { statTerm } from "./stat-help.js?v=20261226-room1";
-import { simulationCard } from "./simulation.js?v=20261225-sideline";
+import { isFilmRoom, filmRoom, bindFilmRoom, canReplay } from "./film-room.js?v=20261226-facility";
+import { statTerm } from "./stat-help.js?v=20261226-facility";
+import { simulationCard } from "./simulation.js?v=20261226-facility";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261226-room1";
+import { aspnMark } from "./broadcast.js?v=20261226-facility";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
-import { bindBroadcast, broadcast, box, probabilityChart, bindProbabilityChart, likelihood, player, percent, breakdown, transcript } from "./coach-broadcast.js?v=20261226-room1";
+import { bindBroadcast, broadcast, box, probabilityChart, bindProbabilityChart, likelihood, player, percent, breakdown, transcript } from "./coach-broadcast.js?v=20261226-facility";
 
 const logo = t => `<span class="c7-mark" data-logo-id="${esc(t.logoId)}" data-logo-primary="${esc(t.primaryColor)}" data-logo-secondary="${esc(t.secondaryColor)}"></span>`;
 const button = (step, label, blocked) => `<button type="button" data-coach-save="${step}"${blocked ? " disabled" : ""}>${label}</button>`;
 
 function header(c, title) {
-  return `<div class="c7-intro"><div><b class="c7-kicker">Week 7 · Do You Play It Safe?</b>
+  return `<div class="c7-intro"><div><b class="c7-kicker">${c.minimumCalls === 0 ? "Game Day · Practice Facility" : "Week 7 · Do You Play It Safe?"}</b>
     <h2>${esc(title)}</h2></div><span>${esc(sportLabel(c.sportKey))} · Round ${c.round} · ${esc(c.date)}</span></div>`;
 }
 
@@ -89,11 +89,12 @@ function pregame(c, view, options) {
   const ids = view.starters || c.starterIds;
   const {blocked, readOnly, preview, review} = options;
   return `${header(c,"Pregame scouting")}${scouting(c)}
-    ${simulationCard("coach", {
+    ${c.minimumCalls === 0 ? `<div class="c7-guide">Daily practice · ${c.practiceMinutes.map((n,i)=>esc(options.drills?.[i] || "General team practice") + " " + n + " min").join(" · ")}</div>` : ""}
+    ${simulationCard(c.minimumCalls === 0 ? "fixture" : "coach", {
       preview, review, blocked, readOnly, planText:planCopy(c,ids),
       coachEditor:{open:view.lineupOpen, content:lineupEditor(c,view,ids,options)},
       note:`<p data-c7-note role="status">${lineupNote(ids,!!view.starters)}</p>`,
-      action:button("start","Start Game →",blocked)
+      action:c.minimumCalls === 0 ? button("start","Play Game",blocked) + button("simulate","Simulate Game",blocked) : button("start","Start Game →",blocked)
     })}`;
 }
 
@@ -319,14 +320,16 @@ export function validPicks(picks, n) {
 
 export function renderCoach(c, view = {}, options = {}) {
   const {completedWeeks, readOnly, inspect} = options;
-  const status = renderWeekStatus(7,{ completedWeeks, confirmed: !!c.review, draft: !!c.game,
+  const status = c.minimumCalls === 0 ? renderWeekStatus(9,{completedWeeks, draft:!!c.game,
+    detail:"Your results are on file. Schedule changes apply to future games.",
+    nextStep:"Coach any number of plays or hand the game to your staff. Post the final to record the result."}) : renderWeekStatus(7,{ completedWeeks, confirmed: !!c.review, draft: !!c.game,
     detail: isFilmRoom(c) ? "Your 30-minute practice plan is final. Revisit the film and your plan here." :
       "Your calls and review are final. Replay any recorded play and revisit your choices for Week 8.",
     nextStep: isFilmRoom(c) ? "Final posted. Choose a drill and an emphasis, then schedule practice to finish Week 7." :
       c.stage === "review" ? "The score is final. Save one call to defend and another to reconsider." :
       c.game?.version === 3 && !readOnly ? "Before leaving, check that all plays are saved. You can resume here." :
       "Committed calls are saved. Return here to resume at the last checkpoint." });
-  const showGame = view.replay != null || (!inspect && ["call","finish"].includes(c.stage));
+  const showGame = c.minimumCalls === 0 && !!c.game || view.replay != null || (!inspect && ["call","finish"].includes(c.stage));
   return `<main class="c7"${isFilmRoom(c) && !showGame ? " data-film-room" : ""}>${status}${readOnly ? '<p class="c7-guide">Read only · No results or decisions will be saved.</p>' : ""}
     ${showGame ? c.game.version===3 ? '<div class="c7-film"><p role="status">Opening the recorded game…</p></div>' : broadcast(c,view,options) : `<div class="c7-content">${c.game ? review(c,view,options) : pregame(c,view,options)}</div>`}
     </main>`;
@@ -458,7 +461,7 @@ export function bindCoach(root, c, view, rerender, options = {}) {
   const host = el.querySelector(".c7-film");
   if (host) {
     let cancelled = false, dispose;
-    import("./live-game.js?v=20261226-room1").then(({mountGame}) => {
+    import("./live-game.js?v=20261226-facility").then(({mountGame}) => {
       if (!cancelled) dispose = mountGame(host,c,view,rerender,options);
     }).catch(error => {
       if (!cancelled) {

@@ -148,7 +148,7 @@ register('football',function(G){
   ask({grid:grid(ot?'overtime':'choice',true),coach:special('order'+ot,options,1,0,'Decide who gets the ball first.'),
    title:ot?'Who goes first?':'Receive or defer?',kicker:(G.home?'Heads':'Tails')+'  /  You win the toss',
    body:ot?'Each team gets a drive from the other team’s 25. No kickoff.':`If you defer, you save your choice for the second half. The ${G.name(false)} will take the ball now.`,
-   metric:ot?'Your drive':'First kickoff you receive',note:ot?'Both teams get a possession.':'These are the periods when you receive. Your first choice counts toward the eight decisions.',
+   metric:ot?'Your drive':'First kickoff you receive',note:ot?'Both teams get a possession.':G.freeCoaching?'These are the periods when you receive.':'These are the periods when you receive. Your first choice counts toward the eight decisions.',
    choices:options,draw(c){tossArt(c,1,true,'won')}})
  }
  function startHalf(receive){
@@ -521,31 +521,36 @@ register('football',function(G){
  // independently by opportunities, then bound each tactical adjustment.
  const bounded=(x,limit)=>Math.max(-limit,Math.min(limit,x));
  const edge=(us,id,key,den,prior,weight)=>G.rate(slot(us,id),key,den,prior,weight)-prior;
+ const form=(us,id,key)=>slot(us,id).form?.[key]||0;
+ const lineForm=us=>[6,7,8,9,10].reduce((v,i)=>v+form(us,i,2),0)/5;
+ const frontForm=us=>[11,12,13,14,15,16,17].reduce((v,i)=>v+form(us,i,4),0)/7;
  const passEdge=s=>edge(s.us,0,'passCompletions','passAttempts',.605,90);
  const carrierEdge=(s,id)=>edge(s.us,id,'rushYards','rushAttempts',4.3,60);
  const tackleEdge=s=>edge(!s.us,17,'tackles','snaps',.115,220);
- const breakaway=s=>.12+bounded(.052*carrierEdge(s,1)-.33*tackleEdge(s),.085);
+ const breakaway=s=>.12+bounded(.052*carrierEdge(s,1)-.33*tackleEdge(s)+.05*(form(s.us,1,3)-frontForm(!s.us)),.085);
  const rateOfKick=s=>Math.min(.99,.967-.004*s.y-.00023*s.y*s.y+
-  bounded(.49*edge(s.us,22,'fgMade','fgAttempts',.785,18),.09));
+  bounded(.49*edge(s.us,22,'fgMade','fgAttempts',.785,18),.09)+.078*form(s.us,22,6));
  const rateOfSack=(s,deep)=>(deep?.21:.086)+bounded(
   2.1*edge(!s.us,13,'sacks','snaps',.012,230)+
-  1.6*edge(s.us,8,'sacksAllowed','passBlockSnaps',.019,160),.062);
+  1.6*edge(s.us,8,'sacksAllowed','passBlockSnaps',.019,160)-.048*lineForm(s.us),.062);
  const rateOfCatch=(s,k,open,deep)=>(open?(deep?.68:.83):(deep?.21:.31))+
-  bounded(.86*passEdge(s)+.68*edge(s.us,k+2,'receptions','targets',.685,35),.144);
+  bounded(.86*passEdge(s)+.68*edge(s.us,k+2,'receptions','targets',.685,35)
+   +.048*(form(s.us,0,0)+form(s.us,k+2,0)-form(!s.us,18+k,5))
+   +(deep?.11*(form(s.us,0,1)+form(s.us,k+2,1)):0),.144);
  const runRange=(s,d)=>{
-  const shift=Math.round(bounded(.76*carrierEdge(s,1)-4.3*tackleEdge(s),1));
+  const shift=Math.round(bounded(.76*carrierEdge(s,1)-4.3*tackleEdge(s)+.68*(form(s.us,1,3)-frontForm(!s.us)),1));
   return [[-3,3],[2,7],[4,9]][d].map(y=>y+shift)
  };
  const scrambleRange=(s,d)=>(d===2?[3,9]:[0,5]).map(y=>y+Math.round(bounded(carrierEdge(s,0),1)));
  const sackRange=[3,6],bonusRange=[6,13],extraRange=open=>[0,open?4:1];
  const capGain=(s,y)=>Math.min(s.y,Math.max(s.y-100,y));
- const fumbleRate=s=>.013+bounded(.037*tackleEdge(s),.006);
+ const fumbleRate=s=>.013+bounded(.037*tackleEdge(s)-.006*form(s.us,1,3),.006);
  // Penalties are sampled once. The coach sees both spots before a live
  // penalty is enforced. The same enforcement function draws and moves the ball.
  const pct=n=>(n*100).toFixed(1)+'%';
  const pickRisk=(s,k,open)=>(open?.029:.078)+bounded(
   .72*edge(s.us,0,'interceptionsThrown','passAttempts',.027,115)+
-  1.72*edge(!s.us,18+k,'interceptions','snaps',.005,250),.022);
+  1.72*edge(!s.us,18+k,'interceptions','snaps',.005,250)+.012*form(!s.us,18+k,5),.022);
  const preRates=(i,d)=>[i===2?.015:.009,d===0?.018:.007];
  const liveRates=(i,d,k,open,sack)=>[
   i===0?.016:i===2?.024:.019,
@@ -710,9 +715,10 @@ register('football',function(G){
   return Math.min(100-own,span)
  }
  function blockRisk(s,mode,pressure=0){
-  if(mode==='punt')return .013;
-  if(mode==='pat')return s.us?.013:pressure?.008:.036;
-  return .014+s.y*.00027+pressure
+  const rush=1+.48*frontForm(!s.us);
+  if(mode==='punt')return .013*rush;
+  if(mode==='pat')return (s.us?.013:pressure?.008:.036)*rush;
+  return (.014+s.y*.00027+pressure)*rush
  }
  function blockShape(s,mode,own,t,rusher){
   const {o,d,y}=setup(s),punt=mode==='punt',deep=punt?Math.min(144,step*(108-s.y)):82;
@@ -1719,7 +1725,7 @@ register('football',function(G){
    [[[.48,-4],[.34,2],[.18,7]],[[.13,-1],[.42,4],[.35,9],[.10,14]],[[.25,12],[.52,17],[.23,22]]][style];
   for(let [weight,dist] of starts){
    const puntShift=punt?Math.round(bounded(.85*edge(base.us,23,'puntYards','punts',41,18),4)):0;
-   const land=punt?Math.max(-7,100-base.start-dist-puntShift):dist+35-base.start;
+   const land=punt?Math.max(-7,100-base.start-dist-puntShift):dist+35-base.start-Math.round(3*form(base.us,22,6));
    const lane=base.us?(style===1?2:1):index;
    const m={...base,land,style,lane,touch:land<=0,fair:false};
    if(m.touch){rows.push({...m,w:weight,end:punt?20:25});continue}
@@ -1734,7 +1740,7 @@ register('football',function(G){
     const offset=base.us?0:free?5:lane===1?1:-2;
     const cut=!base.us&&style===1&&lane!==base.side?2:0;
     const extra=!base.us&&lane!==1&&yards>=20?4:0;
-    const end=Math.min(96,land+Math.max(0,yards+offset+extra-cut));
+    const end=Math.min(96,land+Math.max(0,yards+offset+extra-cut+Math.round(3*form(!base.us,1,7))));
     rows.push({...m,end,w:weight*(1-fair)*chance})
    }
   }
@@ -1901,7 +1907,7 @@ register('football',function(G){
   const labels=us?twoOnly?[`Give #${shirt(true,1)} the ball from the three.`,`Try #${shirt(true,2)} in the end zone.`]:['A kick through the uprights adds one.',`Throw to #${shirt(true,2)} from the three for two points.`]:
     twoOnly?['Close the edge and risk a quick pass.',`Cover #${shirt(false,2)} and give up room inside.`]:['Hurry the kicker. A two-point play may get through.',`Cover #${shirt(false,2)}. Leave less pressure on the kick.`];
   const options=rows.map((name,i)=>{
-   const unblocked=Math.min(.997,(us?.973:i?.985:.94)+bounded(.38*edge(us,22,'extraPoints','extraPointAttempts',.965,25),.05)),blockP=blockRisk(s,'pat',i),kickP=(1-blockP)*unblocked;
+   const unblocked=Math.min(.997,(us?.973:i?.985:.94)+bounded(.38*edge(us,22,'extraPoints','extraPointAttempts',.965,25),.05)+.023*form(us,22,6)),blockP=blockRisk(s,'pat',i),kickP=(1-blockP)*unblocked;
    const twoP=(us?(i?.476:.526):i?.362:.61)+bounded(
     us&&twoOnly&&!i?.06*carrierEdge(s,1):.6*passEdge(s),.07);
    const p=us?twoOnly||i?twoP:kickP:1-((1-chanceTwo)*kickP+chanceTwo*twoP);
@@ -2245,13 +2251,14 @@ register('soccer',function(G,variant){
  const passRead=.64,shotRead=.59;
  const bounded=(x,limit)=>Math.max(-limit,Math.min(limit,x));
  const edge=(i,key,den,prior,n)=>G.rate(player(i),key,den,prior,n)-prior;
- const distribution=i=>bounded(.46*edge(i,'passCompletions','passAttempts',.77,160),.068);
- const pressure=i=>bounded(.36*edge(i,'tacklesWon','tackles',.64,26),.054);
+ const form=(i,k)=>player(i).form?.[k]||0;
+ const distribution=i=>bounded(.46*edge(i,'passCompletions','passAttempts',.77,160),.068)+.057*form(i,1);
+ const pressure=i=>bounded(.36*edge(i,'tacklesWon','tackles',.64,26),.054)+.061*form(i,4);
  // Goalkeepers in early leagues only recorded saves and goals allowed.
  function keeper(){
   const x=player(11).stats||{};
   const n=Number.isFinite(x.shotsFaced)?x.shotsFaced:x.saves+x.goalsAllowed;
-  return n>0&&Number.isFinite(x.saves)?bounded((x.saves-.71*n)/(n+42),.16):0
+  return (n>0&&Number.isFinite(x.saves)?bounded((x.saves-.71*n)/(n+42),.16):0)+.10*form(11,3)
  }
  const readRate=(i,cue,rate)=>i===cue?rate:(1-rate)/2;
  const combine=(cue,rate,f)=>three.reduce((v,j)=>v+readRate(j,cue,rate)*f(j),0);
@@ -2287,19 +2294,19 @@ register('soccer',function(G,variant){
   .22*keeper()-distribution(8+i));
  const pullLoss=(screen,room,i)=>clamp((screen?.37:.101)+(room?0:.067)-balance()*.027+
   pressure(back(i===0?13:14))-distribution(8+i));
- const passQuality=(j,room)=>(room?.04:0)+(j?-.022:.091);
+ const passQuality=(j,room)=>(room?.04:0)+(j?-.022:.091)+.12*form(6,2);
  function shotRates(lane,quality,guard,mode,shooter){
   const pk=mode==='penalty',fk=mode==='free',second=mode==='rebound',tight=mode==='direct';
   const gap=Math.abs(lane-guard),middle=lane===1;
   const block=pk?0:fk?.245:second?.165:tight?.083:clamp(.113-quality*.17-balance()*.012);
   const wood=pk?.04:fk?.064:middle?.048:.061;
-  const wide=pk?.062:fk?.326:tight?.39:(middle?.289:.253)-quality*.21;
+  const wide=(pk?.062:fk?.326:tight?.39:(middle?.289:.253)-quality*.21)-.038*form(shooter,0);
   const empty=1-block-wood-wide;
   // The three-way dive matters most from the spot. A short-handed
   // back line covers less ground on open-play shots.
   // Finishing is estimated per shot. The keeper term only acts after a shot
   // clears the block and frame. The two probabilities remain complementary.
-  const adjustment=bounded(.42*edge(shooter,'goals','shots',.128,32)-.47*keeper(),.097);
+  const adjustment=bounded(.42*edge(shooter,'goals','shots',.128,32)-.47*keeper(),.097)+.039*form(shooter,0);
   const chance=pk?clamp((gap?.97:.46)+adjustment*.48):Math.max(.047,Math.min(.68,adjustment+
    (fk?.146:second?.382:tight?.175:.213)+quality*.47+balance()*.024+
    (gap===0?-.108:gap===2?.098:.005)));
@@ -2718,7 +2725,7 @@ register('soccer',function(G,variant){
  function opening(){
   score('Kickoff');
   G.turn({ceremony:true,kicker:'Center circle  /  0–0',title:'Opening kickoff',intro,
-   body:intro,hint:'Click or press 1 to kick off. Starting play doesn’t count toward your eight decisions.',
+   body:intro,hint:G.freeCoaching?'Click or press 1 to kick off.':'Click or press 1 to kick off. Starting play doesn’t count toward your eight decisions.',
    choices:[{name:'Kick off',run:()=>start({event:'opening'})}],draw(c){
     pitch(c,.5);
     const team=centre.map(pos=>screen(pos,.5));

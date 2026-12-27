@@ -92,6 +92,12 @@ var WeekResetCore = (function () {
         delete league.boardReports.meeting2;
         if (!Object.keys(league.boardReports).length) delete league.boardReports;
       }
+    },
+    week9: {
+      label: 'Week 9 · Did It Actually Work?',
+      description: 'Clear practice trials, schedules, later games, recordings and results. Keep the original coached final, review and both board reports.',
+      hasProgress: function (league) { return !!(league.practice || league.fixtures); },
+      clear: function (league) { delete league.fixtures; delete league.practice; }
     }
   };
   function normalizedRules(rules) {

@@ -1,9 +1,9 @@
 // Read-only playback for a posted engine-3 game. This module has no decision
 // resolver, save transport or random source. It is only loaded in Film Room.
-import "./live-film.js";
-import "./live-diamond.js";
-import "./live-field.js";
-import "./live-court.js";
+import "./live-film.js?v=20261226-facility";
+import "./live-diamond.js?v=20261226-facility";
+import "./live-field.js?v=20261226-facility";
+import "./live-court.js?v=20261226-facility";
 import { liveArt } from "./live-art.js";
 
 function canvas(w,h) {

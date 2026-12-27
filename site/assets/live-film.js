@@ -40,7 +40,7 @@ var LiveFilm = (function () {
     function turn(o) { s.scene=o; s.mode='turn'; }
     const clamp=p=>Math.max(0,Math.min(1,p)), mix=(a,b,p)=>a+(b-a)*p;
     const G=Object.assign({clamp,mix,lerp:(a,b,p)=>a.map((v,i)=>mix(v,b[i],p)),ease:p=>clamp(p)**2*(3-2*clamp(p)),blue:kit[0],sky:'#78D2FF',gold:'#FFCA58',mint:'#5CF2C0'},art,{
-      home:input.home===0,plan:input.usageAdjustment || null,
+      home:input.home===0,plan:input.usageAdjustment || null,freeCoaching:input.minimumCalls===0,
       name:ours=>club(input,+!ours),color:ours=>kit[+!ours],
       lineup:ours=>starters[+!ours],bench:ours=>bench[+!ours],
       stat(player,counts) {
