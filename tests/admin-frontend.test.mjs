@@ -445,7 +445,11 @@ test("weekly controls show independent class defaults, descriptions and preserve
   assert.match(markup, /recruiting history/); assert.match(markup, /three starting lineup decisions/);
   assert.match(markup, /Always available:.*team creation/);
   assert.match(markup, /data-global-week="week1"/); assert.match(markup, /data-global-week="week2"/);
-  assert.match(markup, /Individual override/); assert.match(markup, /Weeks 13–16 remain locked/);
+  assert.match(markup, /Individual override/); assert.match(markup, /Weeks 15–16 remain locked/);
+  assert.match(markup, /data-global-week="week14" data-enabled="true"/);
+  assert.match(markup, /data-global-week="week14" data-enabled="false"/);
+  assert.match(markup, /<option value="week14">Week 14 · Can We Make the Playoffs/);
+  assert.doesNotMatch(markup, /data-global-week="week15"/);
   assert.doesNotMatch(markup, /data-global-feature/);
 });
 
@@ -636,4 +640,63 @@ test("Playing Time inspection distinguishes assignment evidence, the active plan
   assert.match(result, /Pooled rate.*\.333.*6 \/ 18/s);
   assert.doesNotMatch(result, /123456|data-save-playing-time|data-season-start/);
   assert.deepEqual(season, before);
+});
+
+test('Week 14 inspector and student preview use only their own authorized read-only bracket', async () => {
+  const source = (await readFile(new URL('../site/assets/admin.js', import.meta.url), 'utf8')).replace(/^import .+;\n/gm, '');
+  const bootstrap = source.lastIndexOf('\nif (!isAdminLocation(location.href))');
+  const mounted = [], disposed = [], panel = {};
+  const root = { innerHTML: '', contains: () => false, querySelectorAll: () => [],
+    querySelector: key => key === '[data-bracket-inspection]' && root.innerHTML.includes('data-bracket-inspection') ? panel : null };
+  const props = { featuresForProgress, SPORT_IDS, document: { getElementById: () => root, activeElement: null },
+    createAssetLoader, createPortraitObserver: () => () => {}, esc: escapeText, localDate, money,
+    ADMIN_URL, ADMIN_TIME_ZONE: 'America/Indiana/Indianapolis', Date, Intl, URL, setTimeout: () => 1, clearTimeout() {},
+    renderPlayoffs(node, record, options) {
+      assert.equal(node,panel);
+      assert.equal(options.readOnly,true);
+      assert.equal(typeof options.loadSvg,'function');
+      for (const action of ['save','simulate','finish']) assert.equal(options[action],undefined);
+      mounted.push(record.league.playoffs);
+      return () => disposed.push(record.league.playoffs);
+    } };
+  const ctx = vm.createContext(props);
+  vm.runInContext(source.slice(0, bootstrap) + `
+    session={authenticated:true,expiresAt:Date.now()+45000,hasPending:false};
+    section='account';
+    globalThis.show=(value,student,tab='playoffs')=>{detail=value;preview=student;detailTab=tab;render();return root.innerHTML;};
+  `,ctx);
+  const earlier = Object.fromEntries(Array.from({length:13},(_,i)=>['week'+(i+1),true]));
+  const league = { complete:true, roster:[], candidates:[], totalSpots:0, config:{currency:'USD'},
+    lastSeasonRecord:{wins:12,losses:14}, playoffs:{stage:1,versions:[['a']],picks:['a',null]} };
+  const record = { stage:'team-home', sport:'softball', league, features:{playoffs:true},
+    progression:{currentWeek:'week14',completedWeeks:earlier,unlockedWeeks:{week14:true},availableWeeks:{week14:true}} };
+  const item = { record, account:{gameId:'league-001',playoffStage:1,playoffPicksRemaining:2} };
+  const before = structuredClone(item);
+  assert.match(ctx.show(item,true,'overview'),/data-week-assignment="week14"/);
+  for (const student of [false,true]) {
+    const html = ctx.show(item,student);
+    assert.match(html,/data-bracket-inspection/);
+    assert.doesNotMatch(html,/data-reset-week|data-account-operation|data-rename-team/);
+    if (!student) assert.match(html,/League finals · 2 replacements left/);
+    assert.equal(mounted.at(-1),league.playoffs);
+  }
+  assert.deepEqual(item,before);
+  const locked = structuredClone(item);
+  locked.progress={playoffs:locked.record.league.playoffs};
+  delete locked.record.league.playoffs;
+  locked.record.features.playoffs=false;
+  locked.record.progression.availableWeeks.week14=false;
+  locked.record.progression.unlockedWeeks.week14=false;
+  assert.match(ctx.show(locked,false),/data-bracket-inspection/);
+  assert.equal(mounted.at(-1),locked.progress.playoffs);
+  const student = ctx.show(locked,true);
+  assert.match(student,/currently locked/);
+  assert.doesNotMatch(student,/data-bracket-inspection|data-detail-tab="playoffs"/);
+  assert.equal(mounted.length,3);
+  assert.deepEqual(mounted,disposed);
+  item.account.playoffsComplete=true;
+  record.progression.completedWeeks.week14=true;
+  record.progression.currentWeek=null;
+  assert.doesNotMatch(ctx.show(item,true,'overview'),/data-week-assignment/);
+  assert.match(ctx.show(item,false),/Week 14 complete/);
 });

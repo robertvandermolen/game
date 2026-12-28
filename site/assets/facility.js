@@ -3,7 +3,7 @@
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { statTerm, practiceTerm, officialPracticeTerm } from "./stat-help.js?v=20261228-training";
-import { simulationCard } from "./simulation.js?v=20261227-poison";
+import { simulationCard } from "./simulation.js?v=20261228-playoffs";
 import { sportFamily } from "./catalog.js?v=20261221-week2";
 
 const phases = ["Practice plan","Official games","Results"];

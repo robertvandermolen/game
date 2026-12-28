@@ -416,6 +416,6 @@ var PollCore = (function () {
   }
   return { through: through, nextRound: nextRound, advance: advance, save: save, project: project, complete: complete, validate: validate,
     standingVote: standingVote, voteNumber: voteNumber, standings: standings, tally: tally, philosophies: philosophies,
-    publishRound: publishRound };
+    publishRound: publishRound, standingsRule: standingsRule };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = PollCore;

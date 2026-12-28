@@ -51,3 +51,6 @@
 .poll-inspection-edition details{margin-top:14px}
 .poll-inspection-edition summary{color:var(--blue);cursor:pointer;font-weight:600}
 .poll-inspection-edition details[open] summary{margin-bottom:10px}
+
+/* Let the same bracket adapt to the space beside the dashboard navigation. */
+.admin-content [data-bracket-inspection]{min-width:0;border-radius:12px;background:#051529}

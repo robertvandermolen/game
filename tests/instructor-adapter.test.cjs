@@ -26,6 +26,7 @@ if (ticketsInstalled) MODULES.push('../../site/assets/ticket-math.js',ticketMode
 const trainingModel = '../../.local/deployment/TrainingModel.gs';
 const trainingInstalled = ticketsInstalled && fs.existsSync(path.join(__dirname,'../backend/apps_script',trainingModel));
 if (trainingInstalled) MODULES.push('../../site/assets/training-math.js',trainingModel,'Training.gs','Workload.gs');
+MODULES.push('../../site/assets/bracket.js','PlayoffSeason.gs','Playoffs.gs');
 const SOURCES = MODULES.map(name => [name, fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8')]);
 
 function fixture({ google = true } = {}) {
@@ -153,7 +154,17 @@ function create(f, token, quantity = 1) {
   assert.equal(result.ok, true); return result.data;
 }
 function assertStudentProjection(record) {
-  const text = JSON.stringify(record);
+  // The public tournament seed is a finishing position. No other field
+  // named seed may appear, including anything in a team profile.
+  const view = clone(record);
+  const playoff = view.league?.playoffs;
+  if (playoff) {
+    for (const team of Object.values((playoff.field || playoff.preview).teams)) {
+      assert.ok(Number.isInteger(team.seed) && team.seed >= 1 && team.seed <= 5);
+      delete team.seed;
+    }
+  }
+  const text = JSON.stringify(view);
   for (const forbidden of ['codeHash', 'sessionToken', 'adminToken', 'seed', 'pinnedSub', 'subjectHash', 'firstLoginAt', 'lastLoginAt', 'loginCount', 'retainedPrivate', 'instructorOnly', 'audit', 'receipts']) assert.equal(text.includes('"' + forbidden + '"'), false, forbidden);
   for (const secret of [MASTER, ...CODES, SECRET, 'private-test-league-seed-only']) assert.equal(text.includes(secret), false);
 }
@@ -1406,7 +1417,7 @@ test('Week 12 saves only the report owner, recovers once, and resets without cha
   const fields={week:'week12',target:target(checked.account)};
   const plan=f.admin(token,'admin.accounts.resetWeekPreview',fields).data.plan;
   assert.equal(plan.canReset,true);
-  assert.deepEqual(plan.affectedWeeks.map(item=>item.key),['week12','week13']);
+  assert.deepEqual(plan.affectedWeeks.map(item=>item.key),['week12','week13','week14']);
   assert.deepEqual(saved(),image);
   assert.equal(f.admin(token,'admin.accounts.resetWeek',{...fields,confirmation:'RESET WEEK 11'}).error.code,'CONFIRMATION_REQUIRED');
   assert.deepEqual(saved(),image);
@@ -1481,7 +1492,7 @@ test('Week 13 single-row journal, film recovery, reset, report preservation and 
   assert.deepEqual(review.record.league.trainingRoom,room);
   const fields={week:'week13',target:target(review.account)};
   const preview=f.admin(token,'admin.accounts.resetWeekPreview',fields).data.plan;
-  assert.deepEqual(preview.affectedWeeks.map(w=>w.key),['week13']);
+  assert.deepEqual(preview.affectedWeeks.map(w=>w.key),['week13','week14']);
   assert.deepEqual(saved(),image);
   const reset=f.admin(token,'admin.accounts.resetWeek',{...fields,confirmation:'RESET WEEK 13'});
   assert.ok(reset.ok,JSON.stringify(reset.error));
@@ -1493,4 +1504,135 @@ test('Week 13 single-row journal, film recovery, reset, report preservation and 
   const backup=f.jsonTab(f.jsonTab('_InstructorBackups').at(-1).sheetName);
   assert.deepEqual(backup.rows[2].state.league.fixtures.training,image.league.fixtures.training);
   assert.ok(backup.rows[2].state.league.fixtures.recordings[id].finished);
+});
+
+test('Week 14 uses the single-row journal and keeps the bracket inspectable through relock and reset',
+    {skip:!trainingInstalled},()=>{
+  const f=fixture(), token=f.login(), sheet=f.sheets.get('Games'), row=sheet.cells[3];
+  const state=JSON.parse(row[3]), gameId=row[0], accessCode=CODES[2];
+  const {ready,plan}=require('./fixtures/training.cjs');
+  const {Fixtures:F,kickoff}=require('./fixtures/game-plan.cjs');
+  const B=require('../site/assets/bracket.js');
+  const original=ready('softball',{branding:state.organization});
+  const week12=clone(original.state);
+  for (let i=0;i<2;i++) {
+    const next=()=>F.project13(original.world,original.state).next;
+    F.apply(original.world,original.state,plan(next()),13);
+    F.apply(original.world,original.state,kickoff(next(),'simulate'),13);
+  }
+  state.league=original.state;
+  sheet.cells[3]=clone(f.context.gameCells_({gameId,codeHash:row[1],enabled:true,state},row.slice(4),6));
+  const saved=()=>clone(f.context.readGameState_(sheet.cells[3]));
+  const ok=reply=>{assert.ok(reply.ok,JSON.stringify(reply.error));return reply.data;};
+  const read=()=>ok(f.post('student.get',{accessCode})).record;
+  const inspect=()=>detail(f,token,gameId);
+  const earlier=clone(sheet.cells.slice(0,3));
+  const unlock=enabled=>ok(f.admin(token,'admin.controls.set',{week:'week14',enabled,targets:[target(inspect().account)]}));
+  const initial=read();
+  assert.equal(initial.progression.currentWeek,'week14');
+  assert.equal(initial.features.playoffs,false);
+  assert.equal(initial.league.playoffs,undefined);
+  assert.equal(inspect().account.playoffStage,null);
+  const requests=[];
+  function commit(change,interrupt=false) {
+    const expectedVersion=saved().version;
+    const unrelated=clone(sheet.cells.slice(0,3));
+    const req=f.request('student.league.playoffs',{accessCode,change,expectedVersion});
+    requests.push(req);
+    f.reads.length=0;
+    if (interrupt) {
+      f.failNextWrite('Games',4,1,5);
+      assert.equal(f.postRequest(req).error.code,'UNAVAILABLE');
+      const journal=f.jsonTab('_InstructorJournal');
+      assert.equal(journal.image.rowIndex,4);
+      assert.equal(journal.image.values.length,1);
+      assert.ok(journal.image.values[0].every(s=>String(s).length<50000));
+      assert.ok(!JSON.stringify(journal).includes(accessCode));
+      assert.equal(read().version,expectedVersion+1);
+    } else {
+      ok(f.postRequest(req));
+      assert.ok(f.reads.filter(e=>e.sheet==='Games').every(e=>e.columns<=4 || e.rows===1));
+    }
+    const result=read();
+    assert.equal(result.version,expectedVersion+1);
+    assert.equal(ok(f.postRequest(req)).replayed,true);
+    assert.deepEqual(read(),result);
+    assertStudentProjection(result);
+    assert.deepEqual(sheet.cells.slice(0,3),unrelated);
+    assert.deepEqual(sheet.cells[3].slice(4,6),row.slice(4,6));
+    return result.league.playoffs;
+  }
+  unlock(true);
+  const empty=read();
+  assertStudentProjection(empty);
+  assert.equal(empty.league.playoffs.stage,-1);
+  assert.equal(empty.league.playoffs.preview.remaining,6);
+  assert.equal(saved().league.playoffs,undefined);
+  let current=commit({step:'finish',stage:-1},true);
+  const first=clone(current);
+  assert.equal(current.stage,0);
+  assert.equal(inspect().account.seasonGamesPlayed,24);
+  const draft=current.picks.slice();
+  draft[0]=B.pair(current.field,draft,0)[1];
+  current=commit({step:'save',stage:0,picks:draft});
+  assert.deepEqual(current.picks,draft);
+  assert.equal(inspect().account.playoffPicksRemaining,10);
+  for (let stage=0;stage<4;stage++) {
+    const picks=current.picks.slice();
+    picks.forEach((team,i)=>{if (team===null) picks[i]=B.pair(current.field,picks,i)[i%2];});
+    current=commit({step:'simulate',stage,picks},stage===0 || stage===3);
+    assert.equal(current.stage,stage+1);
+    assert.deepEqual(current.versions[stage],picks);
+    assert.equal(current.results.length,[4,8,10,11][stage]);
+    const before=clone(f.games());
+    const inspection=inspect();
+    assert.equal(inspection.readOnly,true);
+    assert.equal(inspection.account.playoffStage,stage+1);
+    assert.equal(inspection.account.playoffsComplete,stage===3);
+    assert.equal(inspection.account.loginCount,0);
+    assert.deepEqual(inspection.record.league.playoffs,current);
+    assert.equal(inspection.progress.playoffs,undefined,'send only one copy');
+    assert.deepEqual(f.games(),before);
+  }
+  assert.ok(current.recap);
+  assert.equal(overview(f,token).summary.playoffsCompleted,1);
+  const image=saved();
+  unlock(false);
+  assert.equal(read().league.playoffs,undefined);
+  const closed=inspect();
+  assert.equal(closed.record.league.playoffs,undefined);
+  assert.deepEqual(closed.progress.playoffs,current);
+  assert.equal(closed.account.loginCount,0);
+  assert.equal(closed.activity.filter(e=>e.type==='regular-season-finished').length,1);
+  assert.equal(closed.activity.filter(e=>e.type==='bracket-saved').length,1);
+  assert.equal(closed.activity.filter(e=>e.type==='playoff-round-completed').length,4);
+  assert.doesNotMatch(JSON.stringify(closed.activity),/versions|picks|accessCode/);
+  const fields={week:'week14',target:target(closed.account)};
+  const preview=ok(f.admin(token,'admin.accounts.resetWeekPreview',fields)).plan;
+  assert.deepEqual(preview.affectedWeeks.map(w=>w.key),['week14']);
+  assert.match(preview.affectedWeeks[0].summary,/11 of 11 tournament results.*recap/);
+  assert.deepEqual(saved(),image);
+  assert.equal(f.admin(token,'admin.accounts.resetWeek',{...fields,confirmation:'RESET WEEK 13'}).error.code,'CONFIRMATION_REQUIRED');
+  ok(f.admin(token,'admin.accounts.resetWeek',{...fields,confirmation:'RESET WEEK 14'}));
+  assert.deepEqual(saved().league,state.league);
+  assert.deepEqual(saved().receipts,[]);
+  assert.equal(read().league.playoffs,undefined);
+  assert.equal(inspect().account.playoffStage,null);
+  const backup=f.jsonTab(f.jsonTab('_InstructorBackups').at(-1).sheetName);
+  assert.deepEqual(backup.rows[2].state.league.playoffs,image.league.playoffs);
+  // Admin reset writes a rectangular range. A larger archive may have
+  // extended its width, but the other rows must contain only blank padding.
+  earlier.forEach((before,i)=>{
+    assert.deepEqual(sheet.cells[i].slice(0,before.length),before);
+    assert.ok(sheet.cells[i].slice(before.length).every(v=>v===''));
+  });
+  unlock(true);
+  for(const req of requests) assert.equal(f.postRequest(req).error.code,'CONFLICT');
+  assert.deepEqual(commit({step:'finish',stage:-1}),first);
+  const previous={week:'week13',target:target(inspect().account)};
+  const cascade=ok(f.admin(token,'admin.accounts.resetWeekPreview',previous)).plan;
+  assert.deepEqual(cascade.affectedWeeks.map(w=>w.key),['week13','week14']);
+  ok(f.admin(token,'admin.accounts.resetWeek',{...previous,confirmation:'RESET WEEK 13'}));
+  assert.deepEqual(saved().league,week12);
+  assert.equal(read().league.playoffs,undefined);
 });

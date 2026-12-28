@@ -34,6 +34,11 @@ export function simulationCard(stage, {
   preview = {}, roster = [], starterIds = preview.starterIds, review = {}, blocked, readOnly,
   kicker, action, note = "", className = "", planText, title = titles[stage], coachEditor, gamePlan
 } = {}) {
+  // Tournament opponents and seeds are visible on the bracket. Keep the
+  // entire round on a single action, including from the previous results.
+  if (stage === "tournament") {
+    return readOnly ? "" : `<div class="sim-round" data-simulation="tournament">${note}${action}</div>`;
+  }
   const link = (page, label, enabled) => enabled && !readOnly
     ? `<button type="button" data-review-before-sim data-route="${page}"${blocked ? " disabled" : ""}>${label}</button>`
     : label;
@@ -45,6 +50,7 @@ export function simulationCard(stage, {
   const bye = stage === "nightOff";
   const coach = stage === "coach";
   const introduction = {
+    postseason: `Your remaining games will use your confirmed ${lineup}, ${playingTime} and ${link("facility","practice",review.practiceFacility)} plans.`,
     fixture: `Review the starters and ${playingTime}. You can coach any number of plays, hand off to your staff or simulate this game.`,
     season: `Review your ${lineup} and confirm any final adjustments before playing your first five games.`,
     opening: `Review your ${lineup} and ${playingTime} decisions for games 6 and 7. Confirm any changes before you simulate.`,
@@ -111,7 +117,8 @@ export function simulationCard(stage, {
           <p>${coach ? "The other game becomes final when you post your result." : "Other scheduled games through this round become final with your result."}</p></details>` : ""}</div>
     </section>`;
   }
-  const outcome = stage === "fixture" ? "Each choice applies to this matchup only. Once play begins, the lineup and practice plan are fixed for that game." : bye || coach ? "" : managed
+  const outcome = stage === "postseason" ? "All remaining results become final. You’ll see the standings before picking your bracket." :
+    stage === "fixture" ? "Each choice applies to this matchup only. Once play begins, the lineup and practice plan are fixed for that game." : bye || coach ? "" : managed
     ? "Simulating commits this lineup and makes both scores final."
     : "Simulate when you’re ready. These results are permanent. You can still change decisions for later games.";
   return `<section class="sim-preview ${className}" data-simulation="${stage}" tabindex="-1" aria-labelledby="sim-title">

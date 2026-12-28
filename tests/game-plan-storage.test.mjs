@@ -90,7 +90,7 @@ function reject(result,code) {
   assert.equal(result.error.code,code);
 }
 
-test('Weeks 10–13 default closed and 14–16 stay unimplemented',()=>{
+test('Weeks 10–14 default closed and 15–16 stay unimplemented',()=>{
   const defaults=Storage.normalizeFeatures(null);
   assert.equal(defaults.weeks.week10,false);
   assert.equal(defaults.features.gamePlan,false);
@@ -103,7 +103,10 @@ test('Weeks 10–13 default closed and 14–16 stay unimplemented',()=>{
   assert.equal(defaults.weeks.week13,false);
   assert.equal(defaults.features.trainingRoom,false);
   assert.equal(Storage.weekRules()[12].implemented,true);
-  for(const rule of Storage.weekRules().slice(13))assert.equal(rule.implemented,false);
+  assert.equal(defaults.weeks.week14,false);
+  assert.equal(defaults.features.playoffs,false);
+  assert.equal(Storage.weekRules()[13].implemented,true);
+  for(const rule of Storage.weekRules().slice(14))assert.equal(rule.implemented,false);
 });
 test('Student saves, relocks, read-only inspection, film authorization and recovery at each stop', {skip:!restricted},()=>{
   const f=prepared('mens-basketball');
@@ -114,7 +117,7 @@ test('Student saves, relocks, read-only inspection, film authorization and recov
   assert.equal(initial.league.gamePlan,undefined);
   assert.equal(initial.league.poll.completedGames,12);
   reject(save(opening),'FEATURE_LOCKED');
-  reject(teacher('controls.set',{week:'week14',enabled:true,expectedFeatureVersion:4}),'VALIDATION');
+  reject(teacher('controls.set',{week:'week15',enabled:true,expectedFeatureVersion:4}),'VALIDATION');
   const override=enabled=>success(teacher('controls.set',{targets:[target()],week:'week10',enabled}));
   override(true);
   const one=read();
@@ -688,4 +691,77 @@ test('Week 13 · classroom contention and serialized retries isolate 24 workload
     assert.deepEqual(db.meta.accounts[gameId].activityReceipts,[requestId]);
     assert.ok(db.meta.audit.some(e=>e.gameId===gameId && e.requestId===requestId && e.type==='workloads-confirmed'));
   }
+});
+
+for (const [i,sport] of sports.entries()) test(sport+' · Week 14 authenticated bracket, interruption, lock and resume',
+  {skip:!trainingInstalled},async()=>{
+  const {checkpoint}=require('./calibrate-playoffs.cjs');
+  const b=globalThis.BracketCore;
+  const f=checkpoint(sport,{generatorVersion:1+i%4});
+  const {db,send,read}=service(f);
+  for(let w=10;w<=13;w++) db.features.weeks['week'+w]=true;
+  const start={step:'finish',stage:-1};
+  const action='student.league.playoffs';
+  const save=(change,expectedVersion=db.rows[0].state.version,id)=>send(action,{accessCode,change,expectedVersion},id);
+  reject(save(start),'FEATURE_LOCKED');
+  db.features.weeks.week14=true;
+  const session=createSession({
+    makeRequest:(action,payload)=>({action,...payload,requestId:randomUUID()}),
+    send({action,requestId,...fields}) {
+      const result=send(action,fields,requestId);
+      if (!result.ok) throw Object.assign(Error(result.error.message),result.error);
+      if(result.data.playoffUpdate) assert.ok(JSON.stringify(result.data).length<4000);
+      return success(result);
+    }
+  });
+  const before=await session.login(accessCode);
+  const get=()=>session.record.league.playoffs;
+  assert.equal(get().preview.remaining,6);
+  const version=before.version;
+  await session.savePlayoffs(start);
+  assert.equal(session.record.league.poll.completedGames,24);
+  assert.deepEqual(session.record.league.poll.games.slice(0,before.league.poll.games.length),before.league.poll.games);
+  reject(save(start,version),'CONFLICT');
+  reject(save(start),'VALIDATION');
+  assert.equal(Object.hasOwn(get(),'squads'),false);
+  for(let stage=0;stage<4;stage++) {
+    let p=get();
+    assert.equal(p.stage,stage);
+    const picks=p.picks.slice();
+    for(let j=0;j<11;j++) if(!picks[j]) picks[j]=b.pair(p.field,picks,j)[Number(j%2===0)];
+    const locked=p.picks.findIndex((v,j)=>b.frozen(p,j));
+    if(locked!==-1) {
+      const bad=picks.slice();
+      bad[locked]=b.pair(p.field,bad,locked).find(id=>id!==picks[locked]);
+      reject(save({step:'save',stage,picks:bad}),'VALIDATION');
+    }
+    const change={stage,picks,step:'simulate'};
+    if(!stage) {
+      await session.savePlayoffs({stage,step:'save',picks:picks.map((id,i)=>i<3?id:null)});
+      assert.equal(get().picks.filter(Boolean).length,3);
+      db.fail=true;
+      await assert.rejects(session.savePlayoffs(change));
+      assert.ok(session.hasPendingSave);
+      await session.retry();
+    } else await session.savePlayoffs(change);
+    assert.equal(get().results.length,b.starts[stage+1]);
+    assert.deepEqual(get().versions[stage],picks);
+    assert.deepEqual(get().results.slice(0,p.results.length),p.results);
+    const confirm=get();
+    reject(save(change),'VALIDATION');
+    session.logout(); await session.login(accessCode);
+    assert.deepEqual(get(),confirm);
+    assert.equal(session.record.progression.completedWeeks.week14,stage===3);
+    if(stage===1) {
+      db.features.weeks.week14=false;
+      const hidden=validateRecord(read());
+      assert.equal(hidden.league.playoffs,undefined);
+      assert.deepEqual(hidden.league.poll,before.league.poll);
+      db.features.weeks.week14=true;
+    }
+  }
+  assert.deepEqual(get().recap.versions.map(v=>v.total),[11,7,3,1]);
+  assert.equal(get().recap.updated,get().results.filter(x=>x.pick===x.winner).length);
+  assert.equal(session.record.progression.currentWeek,null);
+  assert.deepEqual(session.record.league.trainingRoom,before.league.trainingRoom);
 });

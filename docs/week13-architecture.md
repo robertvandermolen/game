@@ -3,7 +3,8 @@
 The Training Room belongs to the permanent My Team menu. Its class setting
 defaults to locked. Access requires all twelve previous completions. Week 12
 ends at Board Meeting 3 without advancing the season. Week 13 then owns the
-next two scheduled student fixtures. Weeks 14–16 remain unavailable.
+next two scheduled student fixtures. The second final is the checkpoint
+for the [Week 14 bracket challenge](week14-architecture.md).
 
 ## Evidence and workloads
 

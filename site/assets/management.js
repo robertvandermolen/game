@@ -1,13 +1,15 @@
-import { renderFacility, bindFacility, facilitySaved } from "./facility.js?v=20261228-training";
-import { renderTrainingRoom, bindTrainingRoom } from "./training-room.js?v=20261228-training";
-import { renderTicketOffice, bindTicketOffice } from "./ticket-office.js?v=20261228-training";
-import { renderGamePlan, bindGamePlan } from "./game-plan.js?v=20261228-training";
+import { renderFacility, bindFacility, facilitySaved } from "./facility.js?v=20261228-playoffs";
+import { renderPlayoffs } from "./playoffs.js?v=20261228-playoffs";
+import { createPlayoffQueue } from "./playoff-sync.js?v=20261228-playoffs";
+import { renderTrainingRoom, bindTrainingRoom } from "./training-room.js?v=20261228-playoffs";
+import { renderTicketOffice, bindTicketOffice } from "./ticket-office.js?v=20261228-playoffs";
+import { renderGamePlan, bindGamePlan } from "./game-plan.js?v=20261228-playoffs";
 import { renderMeeting, bindMeeting } from "./meeting.js?v=20261228-training";
 import { createCoachSync } from "./coach-sync.js?v=20261228-training";
-import { bindCoach, renderCoach } from "./coach.js?v=20261228-training";
-import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261228-training";
-import { nextStep } from "./next-step.js?v=20261228-training";
-import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261228-training";
+import { bindCoach, renderCoach } from "./coach.js?v=20261228-playoffs";
+import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261228-playoffs";
+import { nextStep } from "./next-step.js?v=20261228-playoffs";
+import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261228-playoffs";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo } from "./branding.js?v=20261221-week2";
@@ -15,13 +17,13 @@ import { createPortraitObserver } from "./player-portraits.js?v=20261225-analyti
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 
 import { bindStatHelp, statHelp, statTerm } from "./stat-help.js?v=20261228-training";
-import { renderPoll, bindPoll } from "./poll.js?v=20261228-training";
-import { currentLeague, renderOpeningFive, bindOpeningReveal, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261228-training";
+import { renderPoll, bindPoll } from "./poll.js?v=20261228-playoffs";
+import { currentLeague, renderOpeningFive, bindOpeningReveal, renderSeasonHome, renderSchedule, renderSeasonAnalysis, renderSeasonResults, renderPlayerSeason, bindSeasonEvents } from "./season.js?v=20261228-playoffs";
 
 import { bindSportsCentral } from "./broadcast.js?v=20261228-training";
 import { renderPressRow, bindPressRow } from "./press-row.js?v=20261228-training";
 
-import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261228-training";
+import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261228-playoffs";
 import { workingButton, workingNotice } from "./working.js?v=20261223-progress";
 
 // New mutations get a visible default. Long forms also mark the active button.
@@ -67,9 +69,9 @@ const LOCK_COPY = "Unlocks later in the semester";
 const ARROW = '<svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 10h19m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 const LOCK = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M5 10V6a5 5 0 0 1 10 0v4M4 10h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M10 14v4" stroke="currentColor" stroke-width="2.4"/></svg>';
 const DISCLAIMER = "Names, interviews, statistics and scouting reports are fictional. Photographs courtesy of SMWC Athletics.";
-const knownPages = new Set(["home", "front-office", "schedule", "opening-five", "roster", "recruiting", "team-stats", "recruiting-history", "lineup", "season-analysis", "playing-time", "results", "press-row", "board-report", "board-meeting-2", "board-meeting-3", "coaches-poll", "game-day", "coach", "facility", "fixture", "game-plan", "fixture-plan", "ticket-office", "fixture-tickets", "training-room", "fixture-training"]);
+const knownPages = new Set(["home", "front-office", "schedule", "opening-five", "roster", "recruiting", "team-stats", "recruiting-history", "lineup", "season-analysis", "playing-time", "results", "press-row", "board-report", "board-meeting-2", "board-meeting-3", "coaches-poll", "game-day", "coach", "facility", "fixture", "game-plan", "fixture-plan", "ticket-office", "fixture-tickets", "training-room", "fixture-training", "playoffs"]);
 const tabs = new Set(["overview", "statistics", "scouting", "game-log", "advanced"]);
-export const FEATURE_ROUTES = Object.freeze({ "team-stats": "teamStats", "game-log": "gameLog", advanced: "advancedAnalytics", "recruiting-history": "recruitingHistory", lineup: "startingLineup", "season-analysis": "performanceAnalysis", "playing-time": "playingTime", schedule: "currentSeason", "opening-five": "currentSeason", results: "currentSeason", "press-row": "currentSeason", "board-report": "boardReports", "board-meeting-2": "boardFollowUp", "board-meeting-3": "boardThird", "coaches-poll": "coachesPoll", "game-day": "gameDay", coach: "coach", facility:"practiceFacility", fixture:"practiceFacility", "game-plan":"gamePlan", "fixture-plan":"gamePlan", "ticket-office":"ticketOffice", "fixture-tickets":"ticketOffice", "training-room":"trainingRoom", "fixture-training":"trainingRoom" });
+export const FEATURE_ROUTES = Object.freeze({ "team-stats": "teamStats", "game-log": "gameLog", advanced: "advancedAnalytics", "recruiting-history": "recruitingHistory", lineup: "startingLineup", "season-analysis": "performanceAnalysis", "playing-time": "playingTime", schedule: "currentSeason", "opening-five": "currentSeason", results: "currentSeason", "press-row": "currentSeason", "board-report": "boardReports", "board-meeting-2": "boardFollowUp", "board-meeting-3": "boardThird", "coaches-poll": "coachesPoll", "game-day": "gameDay", coach: "coach", facility:"practiceFacility", fixture:"practiceFacility", "game-plan":"gamePlan", "fixture-plan":"gamePlan", "ticket-office":"ticketOffice", "fixture-tickets":"ticketOffice", "training-room":"trainingRoom", "fixture-training":"trainingRoom", playoffs:"playoffs" });
 
 export function parseManagementRoute(hash) {
   const raw = String(hash || "").replace(/^#\/?/, "");
@@ -146,6 +148,9 @@ export function featuresForProgress(league, features = {}, progression = null) {
   if (!league?.trainingRoom || !league.complete || progression?.availableWeeks?.week13 !== true ||
       progression.unlockedWeeks?.week13 !== true || !Array.from({length:12},(_,i)=>progression.completedWeeks?.["week"+(i+1)]).every(v=>v===true))
     available.trainingRoom = false;
+  if (!league?.playoffs || !league.complete || progression?.availableWeeks?.week14 !== true ||
+      progression.unlockedWeeks?.week14 !== true || !Array.from({length:13},(_,i)=>progression.completedWeeks?.["week"+(i+1)]).every(v=>v===true))
+    available.playoffs = false;
   return available;
 }
 
@@ -515,7 +520,7 @@ export function createManagement({ root, session, onLogout }) {
       <p>Week ${laterWeek} is open, but Week ${week} is unfinished. ${catchUp}</p></section>` : "";
     if (task && allowed(task.page)) {
       const title = { 1: "Build your roster", 2: "Choose your starters", 3: league().season ? "Week 3 · Boom or Bust?" : "Start your season",
-        4: "Prepare Your Board Report", 5: "Coaches Poll", 6: "How much is an upset worth?", 7: "Do You Play It Safe?", 8: "Board Meeting 2", 9: "Did It Actually Work?", 10: "Pick Your Poison", 11: "Fill the Seats", 12: "The Third Board Meeting", 13: "Running on Empty" }[week];
+        4: "Prepare Your Board Report", 5: "Coaches Poll", 6: "How much is an upset worth?", 7: "Do You Play It Safe?", 8: "Board Meeting 2", 9: "Did It Actually Work?", 10: "Pick Your Poison", 11: "Fill the Seats", 12: "The Third Board Meeting", 13: "Running on Empty", 14: "Can We Make the Playoffs?" }[week];
       if (week === 6 && task.focus === "prepare") {
         return notice + `<div class="home-bye coaches-poll" data-assignment-week="6">${renderMatchupStart({
           poll: league().poll, readOnly: typeof session.saveGameDay !== "function", blocked: blocked()
@@ -1026,7 +1031,7 @@ export function createManagement({ root, session, onLogout }) {
       '<button type="button" data-return-third>← Return to report</button><span>Board Meeting 3</span></div>';
     if (!simulationReturn || route.page !== simulationReturn.review || !allowed(simulationReturn.page)) return "";
     const title = { "playing-time": "season opener", "coaches-poll": "games 6 and 7",
-      "game-day": "Game Day", coach: "pregame", fixture: "pregame", facility: "Practice Facility", "game-plan":"Game Plan", "ticket-office":"Ticket Office", "training-room":"Training Room" }[simulationReturn.page];
+      "game-day": "Game Day", coach: "pregame", fixture: "pregame", facility: "Practice Facility", "game-plan":"Game Plan", "ticket-office":"Ticket Office", "training-room":"Training Room", playoffs:"Bracket Challenge" }[simulationReturn.page];
     return `<div class="sim-return">
       <button type="button" data-return-before-sim${busy ? " disabled" : ""}>← Back to ${title}</button>
       <span>Confirm any changes you want to use before returning.</span>
@@ -1120,6 +1125,7 @@ export function createManagement({ root, session, onLogout }) {
     else if (route.page === "facility") content = renderFacility(state,facilityView,{
       completedWeeks,blocked:blocked(),readOnly:typeof session.savePractice !== "function",review:simulationReview(state)
     });
+    else if (route.page === "playoffs") content = '<main data-playoffs></main>';
     else if (route.page === "training-room") content = renderTrainingRoom(state,trainingView,{
       completedWeeks,blocked:blocked(),readOnly:typeof session.saveFixture !== "function",review:simulationReview(state)
     });
@@ -1168,7 +1174,7 @@ export function createManagement({ root, session, onLogout }) {
     if (route.page === "coach" && returnFromReplay && features().boardFollowUp)
       content = '<div class="management-main bm-old bm-film-return"><button class="management-secondary" type="button" data-bm-back>← Return to meeting evidence</button></div>' + content;
     disposeStatHelp?.();
-    root.innerHTML = '<div class="management-shell">' + renderNavigation(route, allowed, state, busy) + (ownedProfile || route.page === "opening-five" || ["coach","facility","fixture","game-plan","fixture-plan","ticket-office","fixture-tickets","training-room","fixture-training"].includes(route.page) || meetingKey() && state?.boardReports?.[meetingKey()]?.brief ? "" : banner()) + feedback() + returnBar() + content + footer() + '<div id="stat-tooltip" class="stat-tooltip" role="tooltip" hidden></div></div>';
+    root.innerHTML = '<div class="management-shell">' + renderNavigation(route, allowed, state, busy) + (ownedProfile || route.page === "opening-five" || ["coach","facility","fixture","game-plan","fixture-plan","ticket-office","fixture-tickets","training-room","fixture-training","playoffs"].includes(route.page) || meetingKey() && state?.boardReports?.[meetingKey()]?.brief ? "" : banner()) + feedback() + returnBar() + content + footer() + '<div id="stat-tooltip" class="stat-tooltip" role="tooltip" hidden></div></div>';
     root.style.setProperty?.("--club-primary", organization().primaryColor);
     root.style.setProperty?.("--club-secondary", organization().secondaryColor);
     bind();
@@ -1359,7 +1365,7 @@ export function createManagement({ root, session, onLogout }) {
     if (page === "facility") facilityView.page = saved.league.practice.plan ? "games" : "plan";
     if (page === "ticket-office") ticketView.prepare = true;
     const targets = {
-      training: ".training-room", tickets: ".ticket-office",
+      bracket: ".po", training: ".training-room", tickets: ".ticket-office",
       "brief-start":"[data-bm-start]", "brief-edit":"[data-bm-editor]", coach: ".c7", "confirm-lineup": ".lineup-actions", compare: ".season-comparison-controls",
       "confirm-playing-time": ".season-coaching", "confirm-report": ".br-actions",
       "open-season": "[data-simulation]", "open-poll": "[data-simulation]", rank: ".cp-workspace", evidence: ".cp-select-proof",
@@ -1389,7 +1395,68 @@ export function createManagement({ root, session, onLogout }) {
     else location.hash = next;
   }
 
+  let playoffQueue = null, revealPlayoffs = false;
+  function closeBracket() {
+    playoffQueue?.dispose();
+    playoffQueue = null;
+  }
+  function bracketError(failure) {
+    if (disposed) return;
+    closeBracket();
+    lastIntent = {type:"playoffs",step:"save"};
+    failed(failure);
+    if (!busy) render();
+  }
+  async function postPlayoffs(step,picks) {
+    if (busy || disposed) return;
+    const intent = {type:"playoffs",step};
+    busy=true;
+    lastIntent=intent;
+    message=step==="finish" ? "Finishing the regular season…" : "Simulating the round…";
+    try {
+      if (step==="finish") await session.savePlayoffs({stage:-1,step});
+      else await playoffQueue.simulate(picks);
+      if (!disposed) saved(intent);
+    } catch (failure) {
+      if (!disposed) failed(failure);
+      throw failure;
+    } finally {
+      busy=false;
+      closeBracket();
+      if (!disposed) render();
+    }
+  }
+  async function leaveBracket(control,leave) {
+    if (busy) return;
+    if (!playoffQueue?.pending) { closeBracket(); return leave(); }
+    const restore=workingButton(control,"Saving picks…");
+    busy=true;
+    try {
+      await playoffQueue.flush();
+      closeBracket();
+      busy=false;
+      if (!disposed) leave();
+    } catch { busy=false; if (!disposed) render(); }
+    finally { restore(); }
+  }
+
   function bind() {
+    if (route.page==="playoffs" && features().playoffs) {
+      const display=record(), p=display.league.playoffs;
+      const readOnly=typeof session.savePlayoffs!=="function";
+      const disabled=busy || conflict || (session.hasPendingSave && !playoffQueue);
+      if (!readOnly && !disabled && p.stage>=0 && p.stage<4) {
+        playoffQueue ||= createPlayoffQueue(session,display,bracketError);
+        p.picks=playoffQueue.picks;
+      }
+      coachCleanup=renderPlayoffs(root.querySelector("[data-playoffs]"),display,{
+        readOnly,blocked:disabled,review:{...simulationReview(display.league),practiceFacility:allowed("facility")},
+        restoring:playoffQueue?.pending ? playoffQueue.flush() : null, reveal:revealPlayoffs,
+        save:picks=>playoffQueue.save(picks),
+        simulate:picks=>postPlayoffs("simulate",picks), finish:()=>postPlayoffs("finish")
+      });
+      revealPlayoffs=false;
+    }
     if (meetingKey()) {
       const id = meetingKey(), current = league().boardReports[id], view = meetingView();
       const repaint = () => {
@@ -1540,6 +1607,9 @@ export function createManagement({ root, session, onLogout }) {
     }
     disposeStatHelp = bindStatHelp(root, window);
     root.querySelectorAll("[data-route]").forEach(button => button.addEventListener("click", () => {
+      if (route.page==="playoffs" && playoffQueue) {
+        return void leaveBracket(button,()=>navigate(button.dataset.route,null,null,button.dataset.section));
+      }
       if (button.dataset.bmStart !== undefined) return startReport(button.dataset.route);
       if (button.dataset.continue !== undefined) return resume();
       if (meetingKey(button.dataset.route)) openReport(button.dataset.route);
@@ -1551,6 +1621,7 @@ export function createManagement({ root, session, onLogout }) {
       navigate(button.dataset.route, null, null, button.dataset.section);
     }));
     root.querySelectorAll("[data-logout]").forEach((button) => button.addEventListener("click", () => {
+      if (playoffQueue) return void leaveBracket(button,()=>{ dispose(); onLogout(); });
       if (unsavedReports() && !window.confirm("Log out and discard your unsaved Board Report edits?")) return;
       if (dayView.dirty && !window.confirm("Log out and discard your unsaved Game Day edits?")) return;
       if (pollView.dirty && !window.confirm("Log out and discard your unsaved ballot?")) return;
@@ -1699,6 +1770,11 @@ export function createManagement({ root, session, onLogout }) {
     conflict = false;
     error = false;
     message = "Progress saved";
+    if (intent?.type==="playoffs") {
+      closeBracket();
+      revealPlayoffs=route.page==="playoffs" && intent.step!=="save";
+      message="";
+    }
     if (intent?.type === "lineup" || intent?.type === "playingTime") {
       const lineup = intent.type === "lineup";
       if (lineup) lineupDraft = null;
@@ -1873,7 +1949,7 @@ export function createManagement({ root, session, onLogout }) {
     error = true;
     focusToRestore = "save-error";
     // A failed refresh cannot make a known-stale record safe to edit again.
-    const accessChanged = failure.code === "FEATURE_LOCKED" && ["boardReport", "gameDay", "coach", "practice", "fixture", "ballot", "playingTime", "season", "opening", "nightOff"].includes(lastIntent?.type);
+    const accessChanged = failure.code === "FEATURE_LOCKED" && ["playoffs", "boardReport", "gameDay", "coach", "practice", "fixture", "ballot", "playingTime", "season", "opening", "nightOff"].includes(lastIntent?.type);
     conflict = conflict || accessChanged || failure.code === "CONFLICT" || failure.code === "FINALIZED" || failure.code === "ALREADY_SIGNED";
     message = accessChanged ? "Access changed. Reload your saved progress." :
       conflict ? "Your saved game changed elsewhere. Reload saved progress before continuing." :
@@ -1960,6 +2036,15 @@ export function createManagement({ root, session, onLogout }) {
 
   function onHashChange() {
     if (disposed) return;
+    if (route.page==="playoffs" && playoffQueue && !busy) {
+      if (playoffQueue.pending) {
+        const hash=location.hash;
+        history.replaceState(null,"","#/playoffs");
+        void leaveBracket(root.querySelector("[data-logout]"),()=>{ location.hash=hash; });
+        return;
+      }
+      closeBracket();
+    }
     fromOpening = route.page === "opening-five";
     const fromFixture = ["fixture","fixture-plan","fixture-tickets","fixture-training"].includes(route.page) && route.page;
     const fromCoach = route.page === "coach";
@@ -1987,13 +2072,14 @@ export function createManagement({ root, session, onLogout }) {
   }
 
   function warnUnsavedReport(event) {
-    if (unsavedReports() || pollView.dirty || dayView.dirty || sync?.pending) { event.preventDefault(); event.returnValue = ""; }
+    if (unsavedReports() || pollView.dirty || dayView.dirty || sync?.pending || playoffQueue?.pending && !playoffQueue.durable) { event.preventDefault(); event.returnValue = ""; }
   }
 
   function dispose() {
     if (disposed) return;
     disposeStatHelp?.();
     closeSync();
+    closeBracket();
     disposed = true; revision += 1; observer?.(); mediaCleanup?.(); mediaCleanup = null; pollCleanup?.(); pollCleanup = null;
     coachCleanup?.(); coachCleanup = null;
     if (document.fullscreenElement === root) void document.exitFullscreen();

@@ -126,6 +126,12 @@ var WeekResetCore = (function () {
       description: 'Clear Training Room evidence, plans, both games, recordings and report. Restore the standings after Week 11 and keep the third board report.',
       hasProgress: function (league) { return !!(league.fixtures && league.fixtures.training); },
       clear: function (league) { if (league.fixtures) leagueRules().fixtureRules().clear13(league); }
+    },
+    week14: {
+      label: 'Week 14 · Can We Make the Playoffs?',
+      description: 'Clear the regular-season finish, final standings, bracket, predictions, tournament results and recap. Keep the Training Room report and all earlier games.',
+      hasProgress: function (league) { return !!league.playoffs; },
+      clear: function (league) { delete league.playoffs; }
     }
   };
   function normalizedRules(rules) {

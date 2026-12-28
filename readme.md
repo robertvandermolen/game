@@ -22,6 +22,17 @@ and any focus target in `management.js`, and place it in an existing section
 in `navigation.js`. Both the section links and direct routes use the same
 access checks. The existing nine-sport fixtures cover reopening and relocking.
 
+**Week 14 — Can We Make the Playoffs?** opens the
+[Bracket Challenge](docs/week14-architecture.md) after the two Training Room
+games and the Week 14 unlock. Finish the regular season, compare the
+qualifiers and predict all 11 winners. Simulate one whole round at a time
+and replace eliminated picks. Everyone completes the same challenge.
+
+**Week 13 — Running on Empty** opens the
+[Training Room](docs/week13-architecture.md) after Board Meeting 3 and
+the Week 13 unlock. Review three players’ workload charts, choose how
+much they should play and compare predictions with two official games.
+
 **Week 12 — The Third Board Meeting** opens [Meeting 3](docs/week12-architecture.md)
 after both home dates and its own unlock. Choose five graphs, a headline,
 a board concern and one or two recommendations. The two-page report and nine editable

@@ -937,6 +937,10 @@ var LeagueCore = (function () {
       practiceRules().validate(world, state);
       if (state.fixtures !== undefined) fixtureRules().validate(world, state, coaching && coaching.fixture ? coaching : null);
     }
+    if (state.playoffs !== undefined) {
+      if (!completion(state).week13) fail('VALIDATION', 'The bracket requires the completed Training Room.');
+      playoffRules().validate(Object.assign({}, world, {team:teamFrom(organization)}), state);
+    }
     // Reads (including instructor inspection) only normalize a copy. The next
     // ordinary save persists any filled assignments through the existing journal.
     return copy(Object.assign({}, state, { portraitAssignments: portraits }));
@@ -989,11 +993,14 @@ var LeagueCore = (function () {
   }
   function apply(state, organization, action, reportUsage) {
     state = validate(state, organization);
-    if (object(action) && (['practice','fixture','gamePlan','ticketOffice','trainingRoom'].indexOf(action.type) !== -1)) {
+    if (object(action) && (['practice','fixture','gamePlan','ticketOffice','trainingRoom','playoffs'].indexOf(action.type) !== -1)) {
       var priorWork = completion(state);
       for (var i = 1; i < 9; i++) if (!priorWork['week' + i]) fail('VALIDATION', 'Finish Weeks 1–8 to enter the Practice Facility.');
       var world = Object.assign({}, project(state, organization), {season:state.season});
-      if (action.type === 'trainingRoom') {
+      if (action.type === 'playoffs') {
+        for (var w = 9; w <= 13; w++) if (!priorWork['week'+w]) fail('VALIDATION', 'Finish Weeks 1–13 first.');
+        state = playoffRules().apply(world, state, action.change);
+      } else if (action.type === 'trainingRoom') {
         if (!priorWork.week9 || !priorWork.week10 || !priorWork.week11 || !priorWork.week12)
           fail('VALIDATION', 'Finish both home games and the third board meeting first.');
         state = fixtureRules().apply(world, state, action.change, 13);
@@ -1138,11 +1145,27 @@ var LeagueCore = (function () {
       week10: !!state.fixtures && fixtureRules().complete10(state),
       week11: !!state.fixtures && fixtureRules().complete11(state),
       week12: !!(state.boardReports && state.boardReports.meeting3 && state.boardReports.meeting3.confirmed),
-      week13: !!state.fixtures && fixtureRules().complete13(state) };
+      week13: !!state.fixtures && fixtureRules().complete13(state),
+      week14: !!state.playoffs && playoffRules().complete(state.playoffs) };
   }
 
   function practiceRules() { return typeof PracticeCore !== 'undefined' ? PracticeCore : require('./Practice.gs'); }
   function fixtureRules() { return typeof FixtureCore !== 'undefined' ? FixtureCore : require('./Fixtures.gs'); }
+  function opponentRosters(seed, sportKey) {
+    var spec = {seed:seed, sportKey:sportKey, generatorVersion:4, portraitAssignments:{}};
+    return generate(spec, {}).opponents.map(function (t) { return t.roster; });
+  }
+  function playoffRules() { return typeof PlayoffCore !== 'undefined' ? PlayoffCore : require('./Playoffs.gs'); }
+  function projectPlayoffs(state, league) {
+    return playoffRules().project(Object.assign({}, league, {season:state.season}), state);
+  }
+  function fullPoll(state) {
+    var base = fixtureRules().poll(state);
+    return state.playoffs ? playoffRules().poll(base, state.playoffs) : base;
+  }
+  function fullHistory(state) {
+    return fixtureRules().history(state).concat(state.playoffs ? state.playoffs.history : []);
+  }
   function projectTrainingRoom(state, league) {
     return fixtureRules().project13(Object.assign({}, league, {season:state.season}), state);
   }
@@ -1186,16 +1209,16 @@ var LeagueCore = (function () {
   function projectGameDay(state, league) {
     var extended = state.fixtures && state.fixtures.rounds.length;
     return dayRules().project(Object.assign({}, league, { season: state.season }),
-      extended ? fixtureRules().poll(state) : state.poll, state.gameDay,
-      extended ? {history:state.coach.history.concat(fixtureRules().history(state))} : state.coach);
+      extended ? fullPoll(state) : state.poll, state.gameDay,
+      extended ? {history:state.coach.history.concat(fullHistory(state))} : state.coach);
   }
   function projectPoll(state, league, weekFiveOnly) {
     if (!state.poll) return null;
     var day = state.gameDay;
     var extended = !weekFiveOnly && state.fixtures && state.fixtures.rounds.length;
-    var poll = weekFiveOnly && day ? pollRules().through(state.poll, 'nightOff') : extended ? fixtureRules().poll(state) : state.poll;
+    var poll = weekFiveOnly && day ? pollRules().through(state.poll, 'nightOff') : extended ? fullPoll(state) : state.poll;
     return pollRules().project(Object.assign({}, league, { season: state.season }), poll,
-      !weekFiveOnly && day ? day.history.concat(state.coach && state.coach.history || [], extended ? fixtureRules().history(state) : []) : null);
+      !weekFiveOnly && day ? day.history.concat(state.coach && state.coach.history || [], extended ? fullHistory(state) : []) : null);
   }
 
   function boardRules() {
@@ -1219,6 +1242,7 @@ var LeagueCore = (function () {
   return { create: create, validate: validate, project: project, apply: apply, completion: completion, sportKeyFor: sportKeyFor,
     seasonRules: seasonRules, boardRules: boardRules, pollRules: pollRules, projectPoll: projectPoll, projectGameDay: projectGameDay,
     coachRules: coachRules, projectCoach: projectCoach, fixtureRules: fixtureRules, projectFacility: projectFacility,
-    projectGamePlan: projectGamePlan, projectTicketOffice: projectTicketOffice, projectTrainingRoom: projectTrainingRoom, recordingFeature: recordingFeature };
+    projectGamePlan: projectGamePlan, projectTicketOffice: projectTicketOffice, projectTrainingRoom: projectTrainingRoom,
+    projectPlayoffs: projectPlayoffs, playoffRules: playoffRules, opponentRosters: opponentRosters, recordingFeature: recordingFeature };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = LeagueCore;

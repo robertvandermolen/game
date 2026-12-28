@@ -3,7 +3,7 @@
 import "./training-math.js?v=20261228-training";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { statTerm, helpTerm } from "./stat-help.js?v=20261228-training";
-import { simulationCard } from "./simulation.js?v=20261227-poison";
+import { simulationCard } from "./simulation.js?v=20261228-playoffs";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 
 const levels = ["Full Rest", "Reduced Workload", "Normal Workload", "Push Harder"];

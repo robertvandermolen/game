@@ -99,6 +99,22 @@ var SeasonCore = (function () {
   }
   function unit(sport,position) {var f=family(sport);return f==='basketball'||f==='soccer'?{key:'minutes',label:'Minutes'}:f==='volleyball'?{key:'sets',label:'Sets played'}:f==='football'?{key:'snaps',label:'Snaps'}:position==='P'?{key:'outs',label:'Pitching outs'}:{key:'plateAppearances',label:'Plate appearances'};}
   function totals(rows) {var t={};rows.forEach(function(row){Object.keys(row.stats).forEach(function(k){if(k!=='gp')t[k]=(t[k]||0)+row.stats[k];});});return t;}
+  // External Week 14 games persist team summaries only. Start those totals
+  // with the measured keys of a freshly simulated v2 box, just as encode()
+  // and decode() do for North. A game without a reception error is observed
+  // even when the event allocator never needed to set a player's error key.
+  function regionalTotals(sport, rows) {
+    var result = totals(rows), roles = {};
+    rows.forEach(function (row) {
+      var position = row.player.position;
+      if (roles[position]) return;
+      roles[position] = true;
+      statKeys(sport,position,false,2).forEach(function (key) {
+        if (key !== 'gp' && result[key] === undefined) result[key] = 0;
+      });
+    });
+    return result;
+  }
   // Compact integer vectors retain exact completed statistics. Older v1
   // records used number arrays; both encodings are accepted indefinitely.
   // A v2 vector packs two small counts per code unit. Single larger values
@@ -1448,6 +1464,7 @@ var SeasonCore = (function () {
   }
   return {start:start,project:project,applyDecision:applyDecision,validate:validate,summary:summary,analysis:analysis,comparison:comparison,statistics:statistics,version:VERSION,simulateGame:simulateGame,
     preview:preview,activePlan:activePlan,planSnapshot:planSnapshot,lineupPlan:lineupPlan,validatePlan:validatePlan,
-    calendar:calendar,scheduleNext:scheduleNext,nextStudentFixture:nextStudentFixture,coachedVector:coachedVector,playSegment:playSegment,validStarters:validStarters,validateSegments:validateSegments,extendedHistory:extendedHistory,scoreHistory:scoreHistory,usageHistory:usageHistory};
+    calendar:calendar,scheduleNext:scheduleNext,nextStudentFixture:nextStudentFixture,coachedVector:coachedVector,playSegment:playSegment,validStarters:validStarters,validateSegments:validateSegments,extendedHistory:extendedHistory,scoreHistory:scoreHistory,usageHistory:usageHistory,
+    confirmedStarters:confirmedStarters,fixtureForm:fixtureForm,rng:rng,regionalTotals:regionalTotals};
 }());
 if(typeof module!=='undefined'&&module.exports)module.exports=SeasonCore;

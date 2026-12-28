@@ -1,3 +1,4 @@
+import {} from "./bracket.js?v=20261228-playoffs";
 import {} from "./training-math.js?v=20261228-training";
 import {} from "./ticket-math.js?v=20261227-seats";
 import {} from "./meeting-data.js?v=20261227-third";
@@ -39,7 +40,7 @@ export function validateApiUrl(value) {
 }
 
 export const DEFAULT_BRANDING = Object.freeze({ homeCity: "", nickname: "", primaryColor: "#0D2C6C", secondaryColor: "#61AEE1", logoId: "mustangs" });
-export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false, practiceFacility: false, gamePlan: false, ticketOffice: false, boardThird: false, trainingRoom: false });
+export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false, practiceFacility: false, gamePlan: false, ticketOffice: false, boardThird: false, trainingRoom: false, playoffs: false });
 const logoIds = ["foxes", "comets", "summit", "tempest", "wings", "breakers", "royals", "pilots", "mustangs", "anchors", "guardians", "inferno"];
 
 export function validateBranding(value, final = false) {
@@ -671,6 +672,65 @@ function practiceProjection(raw, roster) {
   return {version:2,proposals,plan,originalPlan};
 }
 
+// Accept only visible tournament evidence. The private season segments and
+// roster inputs never belong in a comparison, in the queue or in the recap.
+export function validatePlayoffs(raw, sportKey) {
+  const {stage} = object(raw);
+  const preview = stage === -1;
+  const f = object(preview ? raw.preview : raw.field);
+  const ids = Object.keys(object(f.teams));
+  if (f.sportKey !== sportKey || ids.length !== (preview ? 5 : 20) || !ids.includes("student") ||
+      ids.some(id => !/^(student|(?:opponent|east|south|west)-[1-5])$/.test(id))) projectionError();
+  const teamId = id => ids.includes(id) ? id : projectionError();
+  const standings = list(f.standings,5,teamId);
+  if (new Set(standings).size !== 5 || !standings.includes("student")) projectionError();
+  const teams = {};
+  const fixtures = list(f.fixtures,60,scheduleProjection);
+  if (fixtures.some(g=>!standings.includes(g.homeId) || !standings.includes(g.awayId) ||
+      g.homeId === g.awayId || g.status !== (preview ? "scheduled" : "final"))) projectionError();
+  const field = {sportKey,teams,standings,fixtures,remaining:number(f.remaining,true),tiebreak:text(f.tiebreak)};
+  for (const id of ids) {
+    const t = object(f.teams[id]);
+    if (id !== t.id || ![1,2,3,4,5].includes(t.seed) || standings.includes(id) && standings[t.seed-1]!==id) projectionError();
+    teams[id] = {id,...teamProjection(t),seed:t.seed,...seasonRecord(t),rec:text(t.rec,40),short:text(t.short,100)};
+  }
+  if (preview) {
+    if (field.remaining !== fixtures.filter(g=>[g.homeId,g.awayId].includes("student")).length) projectionError();
+    if (f.starterIds) field.starterIds = list(f.starterIds,50,id=>text(id,100));
+    if (f.plan) field.plan = {starterId:text(f.plan.starterId),reserveId:text(f.plan.reserveId),
+      direction:text(f.plan.direction,10),applies:boolean(f.plan.applies)};
+    return {stage,preview:field};
+  }
+  field.regions = list(f.regions,4,r=>list(r,3,teamId));
+  if (field.remaining || new Set(field.regions.flat()).size!==12 ||
+      !standings.slice(0,3).every((id,i)=>id===field.regions[0][i])) projectionError();
+  field.metrics = list(f.metrics,50,m=>{
+    const {dir,decimals} = object(m);
+    if (![-1,1].includes(dir) || number(decimals,true)>5) projectionError();
+    return {id:text(m.id),label:text(m.label),help:text(m.help),dir,decimals,suffix:text(m.suffix,10)};
+  });
+  if (field.metrics.length<6) projectionError();
+  for (const id of ids) {
+    const t = f.teams[id];
+    if (t.wins+t.losses+t.draws!==24) projectionError();
+    if (!t.stats && !field.regions.flat().includes(id)) continue;
+    const stats = list(t.stats,50,v=>v===null || Number.isFinite(v) ? v : projectionError());
+    const samples = list(t.samples,50,v=>v===null ? null : text(v));
+    const meetings = Object.fromEntries(Object.entries(object(t.meetings)).map(([other,s])=>[teamId(other),text(s)]));
+    if (stats.length!==field.metrics.length || samples.length!==stats.length || !/^[WLD]{5}$/.test(t.recent)) projectionError();
+    Object.assign(teams[id],{stats,samples,meetings,recent:t.recent});
+  }
+  const results = list(raw.results,11,r=>({winner:teamId(object(r).winner),pick:teamId(r.pick),
+    scores:list(r.scores,2,v=>number(v,true)),extra:text(r.extra,100)}));
+  const versions = list(raw.versions,4,v=>list(v,11,teamId));
+  const picks = list(raw.picks,11,id=>id===null ? null : teamId(id));
+  const bracket = {stage,field,picks,versions,results};
+  if (!globalThis.BracketCore.valid(bracket)) projectionError();
+  bracket.recap = globalThis.BracketCore.recap(bracket);
+  if (JSON.stringify(raw.recap)!==JSON.stringify(bracket.recap)) projectionError();
+  return bracket;
+}
+
 function trainingProjection(raw, league) {
   const room = object(raw);
   const level = n => [0,1,2,3].includes(n) ? n : projectionError();
@@ -834,6 +894,7 @@ export function validateLeague(value) {
     result.fixtures = { results, summary:structuredClone(fixtures.summary),
       next:fixtures.next ? validateCoach(fixtures.next,result.sportKey,result.roster,true) : null };
   }
+  if (value.playoffs !== undefined) result.playoffs = validatePlayoffs(value.playoffs,result.sportKey);
   if (value.trainingRoom !== undefined) result.trainingRoom = trainingProjection(value.trainingRoom,result);
   if (value.ticketOffice !== undefined) result.ticketOffice = ticketProjection(value.ticketOffice,result);
   if (value.gamePlan !== undefined) {
@@ -938,7 +999,7 @@ export function validateRecord(record) {
   const features = { ...DEFAULT_FEATURES };
   if (record.features != null) {
     for (const key of Object.keys(features)) {
-      if (["recruiting", "recruitingHistory", "statisticalRates", "playerComparisons", "startingLineup", "currentSeason", "performanceAnalysis", "playingTime", "boardReports", "coachesPoll", "gameDay", "coach", "boardFollowUp", "practiceFacility", "gamePlan", "ticketOffice", "boardThird", "trainingRoom"].includes(key) && record.features[key] === undefined) continue;
+      if (["recruiting", "recruitingHistory", "statisticalRates", "playerComparisons", "startingLineup", "currentSeason", "performanceAnalysis", "playingTime", "boardReports", "coachesPoll", "gameDay", "coach", "boardFollowUp", "practiceFacility", "gamePlan", "ticketOffice", "boardThird", "trainingRoom", "playoffs"].includes(key) && record.features[key] === undefined) continue;
       if (typeof record.features[key] !== "boolean" || (key === "traditionalScouting" && record.features[key] !== true)) {
         throw new ApiError("TRANSPORT", "The server returned invalid feature settings.", { uncertain: true });
       }
@@ -963,6 +1024,10 @@ export function validateRecord(record) {
     progression.unlockedWeeks.week10 && Array.from({length:9}, (_,i) => progression.completedWeeks["week"+(i+1)]).every(Boolean);
   const ticketAccess = features.ticketOffice && league?.complete && progression?.availableWeeks.week11 &&
     progression.unlockedWeeks.week11 && Array.from({length:10}, (_,i) => progression.completedWeeks["week"+(i+1)]).every(Boolean);
+  const playoffAccess = features.playoffs && league?.complete && progression?.availableWeeks.week14 &&
+    progression.unlockedWeeks.week14 && Array.from({length:13}, (_,i) => progression.completedWeeks["week"+(i+1)]).every(Boolean);
+  if (!!league?.playoffs !== !!playoffAccess || league?.playoffs &&
+      (league.playoffs.stage===4) !== progression.completedWeeks.week14) projectionError();
   const trainingAccess = features.trainingRoom && league?.complete && progression?.availableWeeks.week13 &&
     progression.unlockedWeeks.week13 && Array.from({length:12}, (_,i) => progression.completedWeeks["week"+(i+1)]).every(Boolean);
   if (!!league?.trainingRoom !== !!trainingAccess || league?.trainingRoom &&
@@ -1024,7 +1089,7 @@ export function createApi(apiUrl, {
 
   async function send(request) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const timeout = setTimeout(() => controller.abort(), request.action==="student.league.playoffs" ? Math.max(timeoutMs,90000) : timeoutMs);
     try {
       const response = await fetchFn(endpoint, {
         method: "POST",
@@ -1166,6 +1231,20 @@ export function createSession(api) {
     return { ...record, updatedAt:update.updatedAt, version:update.version, league:{ ...record.league, ...(fixture ? {[key]:{...record.league[key],next:coach}} : {coach}) } };
   }
 
+  function playoffUpdate(update) {
+    const old = record.league?.playoffs, change = pending.change;
+    if (pending.action!=="student.league.playoffs" || !pending.coachBase || !old?.field ||
+        update.gameId!==record.gameId || update.version!==record.version+1 || !Number.isFinite(Date.parse(update.updatedAt)) ||
+        update.stage!==old.stage+Number(change.step==="simulate") || update.stage>=4) projectionError();
+    const {stage,picks,results,versions} = update;
+    const expected = change.step==="simulate" ? [...old.versions,change.picks] : old.versions;
+    const playoffs = validatePlayoffs({stage,picks,results,versions,field:old.field,recap:null},record.league.sportKey);
+    if (JSON.stringify(versions)!==JSON.stringify(expected) ||
+        JSON.stringify(playoffs.results.slice(0,old.results.length))!==JSON.stringify(old.results) ||
+        JSON.stringify(picks)!==JSON.stringify(globalThis.BracketCore.advance(old.field,change.picks,results))) projectionError();
+    return {...record,version:update.version,updatedAt:update.updatedAt,league:{...record.league,playoffs}};
+  }
+
   function trainingUpdate(update) {
     const room = record.league?.trainingRoom;
     if (pending.action !== "student.league.fixture" || !pending.coachBase || !room?.next ||
@@ -1187,11 +1266,11 @@ export function createSession(api) {
           // With one script lock, synchronized class bursts can outlast two
           // lock waits. Only a definite BUSY permits automatic resubmission.
           const limit = pending.change?.stage === "call" && record.league?.coach?.game?.version === 3 ? 6 : 2;
-          if (!["student.league.coach","student.league.fixture","student.league.practice"].includes(pending.action) || error.code !== "BUSY" || attempt >= limit) throw error;
+          if (!["student.league.coach","student.league.fixture","student.league.practice","student.league.playoffs"].includes(pending.action) || error.code !== "BUSY" || attempt >= limit) throw error;
           await new Promise(resolve => setTimeout(resolve, (attempt+1)*400 + Math.random()*500));
         }
       }
-      const confirmed = data.trainingUpdate ? trainingUpdate(data.trainingUpdate) : data.coachUpdate ? appendCoach(data.coachUpdate) : validateRecord(data.record);
+      const confirmed = data.playoffUpdate ? playoffUpdate(data.playoffUpdate) : data.trainingUpdate ? trainingUpdate(data.trainingUpdate) : data.coachUpdate ? appendCoach(data.coachUpdate) : validateRecord(data.record);
       if (confirmed.gameId !== record.gameId) {
         throw new ApiError("TRANSPORT", "The returned record does not match this session.", { uncertain: true });
       }
@@ -1362,6 +1441,18 @@ export function createSession(api) {
           throw new ApiError("VALIDATION","Assign exactly 60 minutes in five-minute steps.");
         pending = api.makeRequest("student.league.practice",{accessCode,expectedVersion:record.version,
           change:{type:"plan",minutes:change.minutes.slice()}});
+        return confirmSave();
+      });
+    },
+    savePlayoffs(change) {
+      return exclusive(async () => {
+        if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
+        if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
+        if (!record.features.playoffs || !record.progression?.availableWeeks.week14 ||
+            change.stage !== record.league?.playoffs?.stage) throw new ApiError("FEATURE_LOCKED", "Reload the tournament before continuing.");
+        const bits = flags => Object.keys(flags).sort().map(key => +flags[key]).join("");
+        pending = api.makeRequest("student.league.playoffs", {accessCode,expectedVersion:record.version,
+          coachBase:bits(record.weeks)+"/"+bits(record.features),change:structuredClone(change)});
         return confirmSave();
       });
     },

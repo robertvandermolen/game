@@ -104,7 +104,7 @@ and prevent duplicate submissions. Clear the indicator on success or failure
 and keep recovery controls usable. Never indicate completion before the
 server confirms a save. Immediate local navigation needs no artificial delay.
 
-## Weekly course progression (Weeks 1–10)
+## Weekly course progression (Weeks 1–14)
 
 Team creation and customization, sport selection, login, team home and the basic
 roster are always available. Week 1 governs recruiting, reports, interviews,
@@ -117,7 +117,11 @@ Week 4 controls Board Meeting 1 and defaults locked. Week 5 controls the ASPN
 Coaches Poll and defaults locked. Week 6 controls the managed rounds and
 ranking system. Week 7 controls the coached game and Coaching Review. Week 8 controls
 Board Meeting 2. Week 9 controls the Practice Facility and the next two official games.
-Week 10 controls Game Plan and the next two fixtures. Weeks 6–10 default locked. Weeks 11–16 remain locked until their mechanics are implemented.
+Week 10 controls Game Plan and the next two fixtures. Week 11 controls the
+Ticket Office and two home games. Week 12 controls Board Meeting 3. Week 13
+controls the Training Room and two games. Week 14 controls the end of the
+regular season and the Bracket Challenge. Weeks 6–14 default locked.
+Weeks 15–16 remain locked until their mechanics are implemented.
 Class defaults and league overrides must preserve legacy permissions.
 Locking never removes progress or invalidates saved choices. Enforce access
 in backend projections and mutations as well as navigation.
@@ -203,7 +207,12 @@ Week 7 completes on a saved Coaching Review after
 the coached final is posted. Week 8 completes when Board Meeting 2 has a saved
 confirmation. Week 9 completes with a confirmed 60-minute practice
 schedule and two posted official fixtures. Week 10 completes when both subsequent
-fixtures have posted finals and saved tactical evidence. Later weeks require every earlier
+fixtures have posted finals and saved tactical evidence. Week 11 completes
+with two posted home finals and their sales. Week 12 completes on a
+confirmed third board report. Week 13 completes with both Training Room
+finals and their report. Week 14 completes after the regular season and
+the final tournament round, with every prediction version and the recap
+available. Later weeks require every earlier
 completion, even if the instructor opens several weeks ahead. Unimplemented
 weeks and unregistered future features fail closed. Enforce this in projections
 and saves, and hide unavailable student tools and navigation. Preserve class
@@ -311,6 +320,12 @@ Week 9 clears the practice data, later games, recordings and dependent work.
 Preserve the original Week 7 archive and Week 8 board evidence.
 Week 10 clears only Game Plan fixtures, recordings and dependent results. Restore
 the Week 9 checkpoint, practice schedule, films and original report.
+Week 11 clears the ticket ledger, sales, home games and their recordings.
+Week 12 clears Board Meeting 3, retaining the two home finals and sales.
+Week 13 clears Training Room plans, results, report and recordings.
+Week 14 clears the regular-season finish, regional field, predictions,
+postseason results and recap. Restore the season through the second
+Training Room final. Each reset also clears all later dependent work.
 A subsequent eligible student visit uses the retained seed and lineup, so an
 unchanged setup reproduces the same opening results. Only an explicit reset
 can clear those results. Reading, relocking or changing a lineup preserves them.
@@ -501,8 +516,8 @@ experimental records private. Never require or simulate extra sessions.
 Freeze each started game's schedule and retain the original two-game report
 when the student changes future practice. See docs/week9-architecture.md.
 
-For each student fixture from Week 9 onward, use the shared choice of
-Play Game or Simulate Game. No personal calls or additional review are
+For each student fixture from Week 9 onward, except Week 14, use the shared
+choice of Play Game or Simulate Game. No personal calls or additional review are
 required. Retain Week 7's eight-call rule. Store film by fixture and
 load it on demand. Never change modes midgame or post another final.
 
@@ -516,3 +531,47 @@ Use one required break per game in either mode. Retain the original and
 resumed mixes, manual calls, opposing responses and actual outcomes for the
 automatic report and Week 12. Never require a strategy change, review or
 extra submission. See docs/week10-architecture.md.
+
+## Week 11 — Fill the Seats
+
+Freeze the selected price and promotion for each home game when play
+starts. Reveal the actual sale with the final. Preserve the historical
+ledger, both sales and the financial comparison. Ticket choices never
+affect play. See docs/week11-architecture.md.
+
+## Week 12 — The Third Board Meeting
+
+Close the reporting period at the second Ticket Office final. Freeze
+the evidence bank on the first save. Retain the selected graphs,
+recommendations and confirmed report when a student starts a revision.
+Use the same evidence for preview, print and exports. This meeting never
+advances the season. See docs/week12-architecture.md.
+
+## Week 13 — Running on Empty
+
+Use the Training Room to confirm three workload choices for each of two
+games. Retain the original observations, fitted lines, instructions and
+recorded performances. Keep practice samples distinct from official games.
+Freeze the instructions at kickoff and allow changes for the second game
+before it starts. See docs/week13-architecture.md.
+
+## Week 14 — Can We Make the Playoffs?
+
+Week 14 is the exception to individual game controls. One explicit action
+finishes the remaining regular season across the league. Each subsequent
+simulation settles exactly one tournament round of four, four, two or one
+games. Never stop for coaching, simulate on a read, or let picks affect scores.
+Preserve the real league in the North and the three generated regional
+leagues. Qualification, the bye, elimination and accuracy never gate completion.
+
+Require a full 11-game prediction sheet before the opening round. Archive
+the picks before each simulation. Lock surviving picks even when their
+opponent changes. Only impossible picks reopen. Show replacements ready to
+make in gold and replacements still editable this round in purple. Clear
+only downstream picks that become invalid. Keep the backend authoritative.
+
+Compare original and updated accuracy over all 11 games, using the last
+permitted pick before each game for the updated total. Score the four
+versions over the 11, 7, 3 and 1 games still to come. Keep all final
+standings, the roster, tournament results and prediction evidence for
+future assignments. See docs/week14-architecture.md.

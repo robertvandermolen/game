@@ -1,5 +1,5 @@
 import { renderLogo } from "./branding.js?v=20261221-week2";
-import { simulationCard, byeCard } from "./simulation.js?v=20261227-poison";
+import { simulationCard, byeCard } from "./simulation.js?v=20261228-playoffs";
 import { statTerm } from "./stat-help.js?v=20261228-training";
 import "./rankings.js?v=20261225-experts";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";

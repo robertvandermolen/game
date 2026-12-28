@@ -1,6 +1,6 @@
 import { isFilmRoom, filmRoom, bindFilmRoom, canReplay } from "./film-room.js?v=20261228-training";
 import { statTerm } from "./stat-help.js?v=20261228-training";
-import { simulationCard } from "./simulation.js?v=20261227-poison";
+import { simulationCard } from "./simulation.js?v=20261228-playoffs";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { aspnMark } from "./broadcast.js?v=20261228-training";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";

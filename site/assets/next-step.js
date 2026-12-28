@@ -132,6 +132,14 @@ const assignments = {
     return task("facility","facility",practice.plan ? "Play or simulate game " + (played+1) + " of 2." :
       "Review three coaching proposals and confirm your 60-minute practice schedule.");
   } },
+  week14: { feature: "playoffs", resolve: ({playoffs:p}) => {
+    if (!p || p.stage===4) return null;
+    const missing = p.picks?.filter(id=>!id).length;
+    return task("playoffs","bracket",p.stage<0 ? "Finish the regular season and see who made the playoffs." :
+      !missing ? "Simulate the " + ["opening round","league finals","national semifinals","national championship"][p.stage] + "." :
+      p.stage ? "Replace the eliminated picks in gold before the next round." :
+        "Compare teams and choose all 11 winners. You have " + missing + " left to pick.");
+  } },
   week13: { feature: "trainingRoom", resolve: ({trainingRoom:room}) => {
     if (!room?.next) return null;
     const n = room.results.length + 1;

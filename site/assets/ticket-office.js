@@ -5,7 +5,7 @@ import { sportFamily } from "./catalog.js?v=20261221-week2";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderLogo } from "./branding.js?v=20261221-week2";
 import { statTerm } from "./stat-help.js?v=20261228-training";
-import { simulationCard } from "./simulation.js?v=20261227-poison";
+import { simulationCard } from "./simulation.js?v=20261228-playoffs";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { createVenue } from "./ticket-venue.js?v=20261227-seats";
 

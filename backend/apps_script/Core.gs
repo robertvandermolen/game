@@ -24,7 +24,8 @@ var SportsStorage = (function () {
     week10: ['gamePlan'],
     week11: ['ticketOffice'],
     week12: ['boardThird'],
-    week13: ['trainingRoom']
+    week13: ['trainingRoom'],
+    week14: ['playoffs']
   };
   var WEEK_RULES = WEEK_KEYS.map(function (key) {
     return { key: key, implemented: !!WEEK_FEATURES[key], features: WEEK_FEATURES[key] || [] };
@@ -210,14 +211,14 @@ var SportsStorage = (function () {
   // Both the read scope and the transaction journal must agree on this
   // boundary. Meetings 1 and 2 still read anonymous class usage at start.
   function singleRowWrite(request) {
-    return ['student.league.coach','student.league.fixture','student.league.practice'].indexOf(request.action) >= 0 ||
+    return ['student.league.coach','student.league.fixture','student.league.practice','student.league.playoffs'].indexOf(request.action) >= 0 ||
       (request.action === 'student.league.boardReport' && request.meeting === 'meeting3');
   }
 
   function defaultFeatures() {
     return { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true,
       recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false,
-      currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false, practiceFacility: false, gamePlan: false, ticketOffice: false, boardThird: false, trainingRoom: false };
+      currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false, practiceFacility: false, gamePlan: false, ticketOffice: false, boardThird: false, trainingRoom: false, playoffs: false };
   }
 
   // Old permissions are interpreted without rewriting any league or code. Week 1
@@ -322,6 +323,8 @@ var SportsStorage = (function () {
         else if (!flags.gamePlan && visible.fixtures) visible = LeagueCore.fixtureRules().through9(visible);
         else if (!flags.ticketOffice && visible.fixtures) visible = LeagueCore.fixtureRules().through10(visible);
         else if (!flags.trainingRoom && visible.fixtures) visible = LeagueCore.fixtureRules().through11(visible);
+        if (!flags.playoffs || !flags.trainingRoom || !flags.ticketOffice || !flags.gamePlan || !flags.practiceFacility || !flags.coach)
+          visible = Object.assign({}, visible, {playoffs:undefined});
         league.poll = LeagueCore.projectPoll(visible, league, !flags.gameDay);
         if (flags.gameDay) league.gameDay = LeagueCore.projectGameDay(visible, league);
         // No Week 3 media feed or detailed game logs through a relocked tool.
@@ -329,6 +332,13 @@ var SportsStorage = (function () {
       }
       if (flags.practiceFacility) Object.assign(league, LeagueCore.projectFacility(state.league, league));
       if (flags.gamePlan) league.gamePlan = LeagueCore.projectGamePlan(state.league, league);
+      if (flags.playoffs) {
+        league.playoffs = LeagueCore.projectPlayoffs(state.league, league);
+        if (league.playoffs.preview) {
+          if (!flags.playingTime) delete league.playoffs.preview.plan;
+          if (!flags.startingLineup) delete league.playoffs.preview.starterIds;
+        }
+      }
       if (flags.trainingRoom) league.trainingRoom = LeagueCore.projectTrainingRoom(state.league, league);
       if (flags.ticketOffice) league.ticketOffice = LeagueCore.projectTicketOffice(state.league, league);
       if (flags.coach) league.coach = LeagueCore.projectCoach(state.league, league);
@@ -586,17 +596,22 @@ var SportsStorage = (function () {
     }
 
     function leagueSave(row, request, rows, timing) {
+      var isPlayoffs = request.action === 'student.league.playoffs';
       var isFixture = request.action === 'student.league.fixture', isPractice = request.action === 'student.league.practice';
       var tick = Date.now(), coaching = timing ? {fixture:isFixture} : null;
       var state = normalizeState(row.state, coaching);
       var input = coaching && (isFixture ? coaching.fixtureInput : coaching.input);
+      // An existing tournament needs only a validated archive and its
+      // private season seed. Do not re-project rosters and historical games
+      // for each group of draft edits or a neutral-site round.
+      var bracketOnly = isPlayoffs && !!(state.league && state.league.playoffs);
       var append = input && request.change.stage === 'call';
       var isReport = request.action === 'student.league.boardReport';
       var isAdvance = request.action === 'student.league.pollAdvance';
       var isBallot = request.action === 'student.league.ballot';
       var isDay = request.action === 'student.league.gameDay';
       var isCoach = request.action === 'student.league.coach';
-      var compact = isReport || isAdvance || isBallot || isDay || isCoach || isPractice || isFixture;
+      var compact = isPlayoffs || isReport || isAdvance || isBallot || isDay || isCoach || isPractice || isFixture;
       var current = recordFor(row, !compact, state);
       if (timing) { timing.validate = Date.now() - tick; tick = Date.now(); }
       var canonical = { action: request.action, gameId: row.gameId, expectedVersion: request.expectedVersion };
@@ -606,7 +621,7 @@ var SportsStorage = (function () {
       if (request.decisions !== undefined) { canonical.decisions = request.decisions; canonical.confirmed = request.confirmed; }
       if (request.decision !== undefined) { canonical.decision = request.decision; canonical.confirmed = request.confirmed; }
       if (isReport) { canonical.meeting = request.meeting; canonical.selection = request.selection; canonical.confirmed = request.confirmed; }
-      if (isDay || isCoach || isPractice || isFixture) canonical.change = request.change;
+      if (isPlayoffs || isDay || isCoach || isPractice || isFixture) canonical.change = request.change;
       if (isAdvance) canonical.checkpoint = request.checkpoint;
       if (isBallot) { canonical.order = request.order; canonical.evidenceId = request.evidenceId; canonical.confirmed = request.confirmed; }
       var fingerprint = dependencies.hash(JSON.stringify(canonical));
@@ -625,7 +640,7 @@ var SportsStorage = (function () {
       var training = isFixture && current.progression.completedWeeks.week11 && current.progression.completedWeeks.week12;
       var ticketed = isFixture && current.progression.completedWeeks.week10;
       var reportFeature = request.meeting === 'meeting3' ? 'boardThird' : request.meeting === 'meeting2' ? 'boardFollowUp' : 'boardReports';
-      var required = training ? 'trainingRoom' : ticketed ? 'ticketOffice' : tactical ? 'gamePlan' : isFixture || isPractice ? 'practiceFacility' : isCoach ? 'coach' : isDay ? 'gameDay' : isAdvance || isBallot ? 'coachesPoll' : isReport ? reportFeature : isLineup ? 'startingLineup' : isSeason ? 'currentSeason' : isPlayingTime ? 'playingTime' : 'recruiting';
+      var required = isPlayoffs ? 'playoffs' : training ? 'trainingRoom' : ticketed ? 'ticketOffice' : tactical ? 'gamePlan' : isFixture || isPractice ? 'practiceFacility' : isCoach ? 'coach' : isDay ? 'gameDay' : isAdvance || isBallot ? 'coachesPoll' : isReport ? reportFeature : isLineup ? 'startingLineup' : isSeason ? 'currentSeason' : isPlayingTime ? 'playingTime' : 'recruiting';
       if (request.action !== 'student.league.initialize' && (!current.features[required] || (required === 'recruiting' && recruitingClosed))) {
         fail('FEATURE_LOCKED', 'This activity is currently locked by your instructor.', false);
       }
@@ -657,6 +672,7 @@ var SportsStorage = (function () {
           if (isPlayingTime) { delete action.playerId; action.decision = request.decision; action.confirm = request.confirmed; }
           if (isReport) action = { type: 'boardReport', meetingId: request.meeting, selection: request.selection, confirm: request.confirmed, recordedAt: action.recordedAt };
           if (isPractice || isFixture) action = {type:training ? 'trainingRoom' : ticketed ? 'ticketOffice' : tactical ? 'gamePlan' : isFixture ? 'fixture' : 'practice', change:request.change};
+          if (isPlayoffs) action = { type:'playoffs', change:request.change };
           if (isDay || isCoach) action = { type: isCoach ? 'coach' : 'gameDay', change: request.change };
           if (isAdvance) action = { type: 'pollAdvance', checkpoint: request.checkpoint };
           if (isBallot) action = { type: 'ballot', order: request.order, evidenceId: request.evidenceId, confirm: request.confirmed };
@@ -666,7 +682,7 @@ var SportsStorage = (function () {
             LeagueCore.boardRules().usage(rows, state.league.sportKey, request.meeting) : null;
           // For a continuous call the feature gate and normalized state above
           // already validate the full league. Only the game can change.
-          league = append ? (isFixture ? LeagueCore.fixtureRules() : LeagueCore.coachRules()).append(input, state.league, action.change) :
+          league = bracketOnly ? LeagueCore.playoffRules().apply(null,state.league,request.change) : append ? (isFixture ? LeagueCore.fixtureRules() : LeagueCore.coachRules()).append(input, state.league, action.change) :
             LeagueCore.apply(state.league, state.organization, action, usage);
         } catch (error) {
           if (error && ['VALIDATION', 'ALREADY_SIGNED', 'ROSTER_FULL', 'NO_OPENING', 'INSUFFICIENT_FUNDS', 'NO_VALID_COMPLETION', 'INVALID_LINEUP', 'INSUFFICIENT_COVERAGE'].indexOf(error.leagueCode) !== -1) {
@@ -679,7 +695,7 @@ var SportsStorage = (function () {
       if (isBallot && state.league.poll && JSON.stringify(league.poll) === JSON.stringify(state.league.poll))
         return { record: recordFor(row), replayed: true };
       if (timing) { timing.resolve = Date.now() - tick; tick = Date.now(); }
-      var next = Object.assign({}, state, { league: append ? league : LeagueCore.validate(league, state.organization),
+      var next = Object.assign({}, state, { league: append || isPlayoffs ? league : LeagueCore.validate(league, state.organization),
         updatedAt: timestamp(), version: state.version + 1,
         receipts: state.receipts.concat([{ requestId: request.requestId, fingerprint: fingerprint, version: state.version + 1 }]).slice(-MAX_RECEIPTS) });
       // The Sheets adapter validates segmented images before journaling.
@@ -690,7 +706,14 @@ var SportsStorage = (function () {
         fail('CAPACITY', 'This season needs a storage update. Your saved progress is unchanged. Contact your instructor.', false);
       function bits(flags) { return Object.keys(flags).sort().map(function(k){return +flags[k];}).join(''); }
       var response = { replayed: false };
-      if ((isCoach || isFixture) && modern && request.change.stage === 'call' && request.coachBase === bits(current.weeks)+'/'+bits(current.features)) {
+      if (isPlayoffs && request.change.step !== 'finish' && league.playoffs.stage < 4 &&
+          request.coachBase === bits(current.weeks)+'/'+bits(current.features)) {
+        // A draft or intermediate round touches only the 11-slot bracket.
+        // The regular-season finish and championship also change other views.
+        var bracket = league.playoffs;
+        response.playoffUpdate = {gameId:row.gameId, version:next.version, updatedAt:next.updatedAt,
+          stage:bracket.stage, picks:bracket.picks, results:bracket.results, versions:bracket.versions};
+      } else if ((isCoach || isFixture) && modern && request.change.stage === 'call' && request.coachBase === bits(current.weeks)+'/'+bits(current.features)) {
         var old = isFixture ? state.league.fixtures.active.game : state.league.coach.game;
         var world = append ? null : Object.assign({}, LeagueCore.project(league,state.organization), {season:league.season});
         response.coachUpdate = {gameId:row.gameId, version:next.version, updatedAt:next.updatedAt,
@@ -705,7 +728,7 @@ var SportsStorage = (function () {
           response.trainingUpdate = {gameId:row.gameId,version:next.version,updatedAt:next.updatedAt,
             next:room.next,plan:room.plan,players:room.players};
         } else response.record = recordFor({gameId:row.gameId,state:next});
-      } else response.record = recordFor({ gameId: row.gameId, state: next });
+      } else response.record = recordFor({ gameId: row.gameId, state: next }, true, isPlayoffs ? next : undefined);
       if (timing) { timing.project = Date.now() - tick; tick = Date.now(); }
       if (dependencies.recordStudentActivity) dependencies.recordStudentActivity(row, request, rows, next, timing);
       else repository.writeState(row, next);
@@ -800,6 +823,7 @@ var SportsStorage = (function () {
         'student.league.boardReport': ['accessCode', 'expectedVersion', 'meeting', 'selection', 'confirmed'],
         'student.league.pollAdvance': ['accessCode', 'expectedVersion', 'checkpoint'],
         'student.replay': ['accessCode', 'fixtureId'],
+        'student.league.playoffs': ['accessCode', 'expectedVersion', 'change'],
         'student.league.fixture': ['accessCode', 'expectedVersion', 'change'],
         'student.league.practice': ['accessCode', 'expectedVersion', 'change'],
         'student.league.coach': ['accessCode', 'expectedVersion', 'change'],
@@ -820,7 +844,7 @@ var SportsStorage = (function () {
       // during rollout or in an older tab that hasn't yet reloaded.
       if (request.action === 'student.league.seasonAdvance' && request.confirmed !== true)
         fail('VALIDATION', 'Reload the game, review your starting lineup and choose Simulate First 5 Games.', false);
-      if (['student.league.coach','student.league.fixture'].indexOf(request.action) >= 0 && request.coachBase !== undefined) {
+      if (['student.league.coach','student.league.fixture','student.league.playoffs'].indexOf(request.action) >= 0 && request.coachBase !== undefined) {
         if (typeof request.coachBase !== 'string' || !/^[01]{16}\/[01]{1,100}$/.test(request.coachBase))
           fail('VALIDATION', 'Invalid coaching snapshot.', false);
         fields[request.action].push('coachBase');
@@ -857,8 +881,10 @@ var SportsStorage = (function () {
           !(request.meeting === 'meeting1' || request.meeting === 'meeting2' && request.selection.version === 2 ||
             request.meeting === 'meeting3' && request.selection.version === 2 && plainObject(request.selection.choices) &&
             request.selection.start === undefined))) fail('VALIDATION', 'Supply a supported board meeting, report selections and confirmation flag.', false);
-      if (['student.league.gameDay', 'student.league.coach', 'student.league.fixture', 'student.league.practice'].indexOf(request.action) >= 0 && !plainObject(request.change))
+      if (['student.league.gameDay', 'student.league.coach', 'student.league.fixture', 'student.league.practice', 'student.league.playoffs'].indexOf(request.action) >= 0 && !plainObject(request.change))
         fail('VALIDATION', 'Supply a Game Day action.', false);
+      if (request.action === 'student.league.playoffs' && JSON.stringify(request.change).length>2048)
+        fail('VALIDATION', 'Supply one bracket for the current round.', false);
       // Reject oversized queues before waiting on the class lock. The coach
       // engine checks every entry against the current play under that lock.
       if (['student.league.coach','student.league.fixture'].indexOf(request.action) >= 0 && request.change.step === 'batch' &&

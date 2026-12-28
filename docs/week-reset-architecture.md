@@ -22,7 +22,11 @@ Week 8 clears Board Meeting 2. Week 9 clears the practice archive and its
 two games. Week 10 clears the two Game Plan fixtures and their tactical
 evidence. [Week 11](week11-architecture.md) clears both ticket commitments,
 their financial comparison and the two home fixtures. [Week 12](week12-architecture.md)
-clears the third meeting's evidence, draft and confirmation. Each reset removes
+clears the third meeting's evidence, draft and confirmation. [Week 13](week13-architecture.md)
+clears the Training Room, both games, recordings and report. [Week 14](week14-architecture.md) removes
+the regular-season finish, the four regions, the full bracket, every prediction
+version and the tournament results. The season returns to the second Training
+Room final. Each reset removes
 later rounds and their films while retaining all earlier recordings.
 Resets after Week 3 retain Playing Time. The active plan applies to the next
 unstarted game when the selected starter and reserve still hold those roles. Earlier

@@ -21,6 +21,7 @@ const office = [
     ["recruiting-history", "Recruiting History", "Revisit signings, shortlists and scouting reports.", "history"]
   ]],
   ["Analytics", [
+    ["playoffs", "Bracket Challenge", "Review standings, compare qualifiers and pick the national champion.", "poll"],
     ["coaches-poll", "Coaches Poll", "Compare teams, cast your ballot and see the vote.", "poll"],
     ["game-day", "Elo Rankings", "Track how each result changes team ratings.", "elo", "elo"],
     ["game-day", "Custom Rankings", "Weight the factors in your own ranking system.", "sliders", "custom"],

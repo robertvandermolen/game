@@ -23,7 +23,8 @@ var AdminCore = (function () {
     week10: ['Pick Your Poison', 'Scout two opponents, set a game plan and keep or adjust it at each coaching break.'],
     week11: ['Fill the Seats', 'Set prices and promotions for two home games and compare their ticket sales.'],
     week12: ['The Third Board Meeting', 'Choose evidence, graphs and recommendations from practice, game plans and ticket sales. Confirm the third board report.'],
-    week13: ['Running on Empty', 'Set workloads for three players in the Training Room and finish two official games.']
+    week13: ['Running on Empty', 'Set workloads for three players in the Training Room and finish two official games.'],
+    week14: ['Can We Make the Playoffs?', 'Finish the regular season, predict all 11 winners and simulate four tournament rounds. Everyone takes part, even if their team is eliminated.']
   };
   function weekCatalog() {
     return SportsStorage.weekRules().map(function (rule, index) {
@@ -33,7 +34,8 @@ var AdminCore = (function () {
         implemented: rule.implemented, features: rule.features.slice() };
     });
   }
-  var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed', 'season-started', 'playing-time-saved', 'playing-time-confirmed', 'board-report-saved', 'board-report-confirmed', 'board-followup-saved', 'board-followup-confirmed', 'board-third-saved', 'board-third-confirmed', 'poll-started', 'ballot-saved', 'ballot-confirmed', 'poll-night-off', 'game-day-draft', 'round-played', 'rankings-locked', 'results-reviewed', 'updated-ballot', 'coach-lineup', 'coach-start', 'coach-control', 'coach-call', 'coach-final', 'coach-review', 'practice-session', 'practice-schedule', 'fixture-simulated', 'strategy-confirmed', 'workloads-confirmed'];
+  var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed', 'season-started', 'playing-time-saved', 'playing-time-confirmed', 'board-report-saved', 'board-report-confirmed', 'board-followup-saved', 'board-followup-confirmed', 'board-third-saved', 'board-third-confirmed', 'poll-started', 'ballot-saved', 'ballot-confirmed', 'poll-night-off', 'game-day-draft', 'round-played', 'rankings-locked', 'results-reviewed', 'updated-ballot', 'coach-lineup', 'coach-start', 'coach-control', 'coach-call', 'coach-final', 'coach-review', 'practice-session', 'practice-schedule', 'fixture-simulated', 'strategy-confirmed', 'workloads-confirmed',
+    'regular-season-finished', 'bracket-saved', 'playoff-round-completed'];
   var OPERATIONS = ['disable', 'reactivate', 'archive', 'restore', 'reset', 'regenerate', 'set-code', 'delete'];
   var FIELDS = {
     'admin.dashboard.overview': [],
@@ -141,6 +143,12 @@ var AdminCore = (function () {
       request.confirmed ? 'board-report-confirmed' : 'board-report-saved'];
     else if (action === 'student.league.pollAdvance') types = [request.checkpoint === 'nightOff' ? 'poll-night-off' : 'poll-started'];
     else if (action === 'student.league.practice') types = ['practice-schedule'];
+    else if (action === 'student.league.playoffs') {
+      if (!request.change || ['finish','save','simulate'].indexOf(request.change.step) < 0)
+        error('VALIDATION', 'Choose a bracket action.');
+      types = [request.change.step === 'finish' ? 'regular-season-finished' :
+        request.change.step === 'save' ? 'bracket-saved' : 'playoff-round-completed'];
+    }
     else if (action === 'student.league.fixture' && request.change.step === 'simulate')
       types = request.change.percent === undefined ? ['fixture-simulated'] : ['coach-start'];
     else if (action === 'student.league.fixture' && request.change.step === 'resume')
@@ -179,6 +187,7 @@ var AdminCore = (function () {
     if (typeof request.playerId === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(request.playerId)) details.playerId = request.playerId;
     if (typeof request.selected === 'boolean') details.selected = request.selected;
     if (typeof state.stage === 'string') details.stage = state.stage;
+    if (action === 'student.league.playoffs') details.playoffRounds = state.league.playoffs.stage;
     types.forEach(function (type, index) {
       var eventId = request.requestId + ':' + type + (steps && steps.length > 1 ? ':' + index : '');
       appendAudit(next, { eventId: eventId, requestId: request.requestId, at: at, type: type, gameId: row.gameId, sport: state.sport, actor: action.indexOf('admin.') === 0 ? 'instructor' : 'student', details: clone(details) });
@@ -216,6 +225,10 @@ var AdminCore = (function () {
     }
     function gamesPlayed(league) {
       if (!league || !league.season) return 0;
+      if (league.playoffs) {
+        var team = league.playoffs.field.teams.student;
+        return team.wins + team.losses + (team.draws || 0);
+      }
       var segments = league.poll ? league.poll.segments : [];
       if (league.fixtures) segments = segments.concat(league.fixtures.rounds.map(function (r) { return r.segment; }));
       return [league.season].concat(segments).reduce(function (total, part) {
@@ -231,6 +244,7 @@ var AdminCore = (function () {
       var second = state.league && state.league.boardReports && state.league.boardReports.meeting2;
       var third = state.league && state.league.boardReports && state.league.boardReports.meeting3;
       var poll = state.league && state.league.poll;
+      var playoffs = state.league && state.league.playoffs;
       var configuredFlags = effectiveFeatures(meta, row.gameId, features);
       var progression = SportsStorage.progressionForState(state, configuredFlags);
       return { gameId: row.gameId, accountVersion: account.accountVersion, recordVersion: state.version,
@@ -257,6 +271,9 @@ var AdminCore = (function () {
         trainingRoomComplete: progression.completedWeeks.week13,
         trainingRoomStarted: !!(state.league && state.league.fixtures && state.league.fixtures.training),
         trainingRoomGames: state.league && state.league.fixtures ? Math.max(0, state.league.fixtures.finals.length - 6) : 0,
+        playoffsComplete: progression.completedWeeks.week14 === true,
+        playoffStage: playoffs ? playoffs.stage : null,
+        playoffPicksRemaining: playoffs ? playoffs.picks.filter(function (pick) { return pick === null; }).length : null,
         thirdReportConfirmed: progression.completedWeeks.week12, thirdReportDraft: !!(third && third.draft),
         followUpConfirmed: progression.completedWeeks.week8 === true, followUpDraft: !!(second && second.draft),
         pollConfirmed: progression.completedWeeks.week5 === true, pollStarted: !!poll,
@@ -296,7 +313,11 @@ var AdminCore = (function () {
       var training = record.league && record.league.trainingRoom;
       if (!training && league.fixtures && league.fixtures.training)
         training = LeagueCore.projectTrainingRoom(league, full);
-      return { trainingRoom:training, ticketOffice:tickets, gamePlan:gamePlan, practice:facility.practice, fixtures:facility.fixtures, teamCreated: !!state.organization, recruitingComplete: full.complete, boardReports: reports, poll: poll, gameDay: gameDay,
+      // Send the bracket once. A relocked bracket is visible only in the
+      // instructor projection, never in the access-checked student preview.
+      var playoffs = league.playoffs && !(record.league && record.league.playoffs)
+        ? LeagueCore.projectPlayoffs(league, full) : undefined;
+      return { playoffs:playoffs, trainingRoom:training, ticketOffice:tickets, gamePlan:gamePlan, practice:facility.practice, fixtures:facility.fixtures, teamCreated: !!state.organization, recruitingComplete: full.complete, boardReports: reports, poll: poll, gameDay: gameDay,
         coach: league.coach ? LeagueCore.projectCoach(league, full) : null,
         signedRecruits: full.roster.filter(function (player) { return league.signedIds.indexOf(player.id) !== -1; }),
         recruitingHistory: full.recruitingHistory || null,
@@ -418,6 +439,13 @@ var AdminCore = (function () {
             (league.poll.ballot ? ', the ' + (league.poll.ballot.confirmed ? 'submitted ballot' : 'ballot draft') + ' and its evidence' : '') +
             (count ? ', and ' + count + ' Coaches Poll edition' + (count === 1 ? '' : 's') + ' with voting history' : '') + '.';
         }
+        if (key === 'week14') {
+          var bracket = league.playoffs;
+          if (!bracket) return 'No Week 14 results or picks are saved.';
+          return 'Clear the regular-season finish, final standings, bracket, all picks and ' +
+            bracket.results.length + ' of 11 tournament results' + (bracket.stage === 4 ? ', including the recap' : '') +
+            '. Restore the season through the second Training Room game.';
+        }
         var item = planned.summary.filter(function (entry) { return entry.week === key; })[0];
         return item ? item.description : 'Clear all saved progress and decisions for ' + key.replace('week', 'Week ') + '.';
       }
@@ -526,6 +554,7 @@ var AdminCore = (function () {
           playingTimeConfirmed: all.filter(function (account) { return account.playingTimeConfirmed; }).length,
           thirdReportsConfirmed: all.filter(function (account) { return account.thirdReportConfirmed; }).length,
           trainingRoomCompleted: all.filter(function (account) { return account.trainingRoomComplete; }).length,
+          playoffsCompleted: all.filter(function (account) { return account.playoffsComplete; }).length,
           ticketOfficeCompleted: all.filter(function (account) { return account.ticketOfficeComplete; }).length,
           gamePlanCompleted: all.filter(function (account) { return account.gamePlanComplete; }).length,
           practiceCompleted: all.filter(function (account) { return account.practiceComplete; }).length,

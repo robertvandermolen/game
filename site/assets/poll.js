@@ -1,4 +1,4 @@
-import { openingCard, byeCard } from "./simulation.js?v=20261227-poison";
+import { openingCard, byeCard } from "./simulation.js?v=20261228-playoffs";
 import { evidenceTerm, metricNumber, statTerm } from "./stat-help.js?v=20261228-training";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";

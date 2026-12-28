@@ -85,7 +85,7 @@ test('older null assignments can be completed without changing saved Week 1–5 
     assert.deepEqual(League.project(normalized, org), projected);
     assert.deepEqual(League.projectPoll(normalized, projected), League.projectPoll(before, projected));
     assert.deepEqual(League.completion(normalized), {
-      week1: true, week2: true, week3: true, week4: true, week5: true, week6: false, week7: false, week8: false, week9: false, week10: false, week11: false, week12: false, week13: false
+      week1: true, week2: true, week3: true, week4: true, week5: true, week6: false, week7: false, week8: false, week9: false, week10: false, week11: false, week12: false, week13: false, week14: false
     });
     for (const p of [...projected.roster, ...projected.recruitingHistory.map(entry => entry.player)]) {
       assert.ok(p.portraitId);

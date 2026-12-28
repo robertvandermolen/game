@@ -3,7 +3,7 @@
 import { sportFamily } from "./catalog.js?v=20261221-week2";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { statTerm, gamePlanMetric } from "./stat-help.js?v=20261228-training";
-import { simulationCard } from "./simulation.js?v=20261227-poison";
+import { simulationCard } from "./simulation.js?v=20261228-playoffs";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { workingButton } from "./working.js?v=20261223-progress";
 import { previewTactics } from "./game-plan-art.js?v=20261228-training";
