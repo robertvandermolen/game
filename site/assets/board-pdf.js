@@ -33,19 +33,22 @@ async function crest(team) {
     return ctx.canvas;
   } finally { URL.revokeObjectURL(url); }
 }
-let artwork;
+// A third meeting reuses two opposing crests on every preview change.
+const artwork = new Map();
 export function teamArt(team) {
   const id=[team.logoId,team.primaryColor,team.secondaryColor].join(":");
-  if (artwork?.id!==id) {
+  if (!artwork.has(id)) {
     const image=crest(team);
-    artwork={id,image};
-    image.catch(()=>{ if (artwork?.image===image) artwork=null; });
+    if (artwork.size>=3) artwork.delete(artwork.keys().next().value);
+    artwork.set(id,image);
+    image.catch(()=>{ if (artwork.get(id)===image) artwork.delete(id); });
   }
-  return artwork.image;
+  return artwork.get(id);
 }
 
 async function prepare(report, layout=layoutReport) {
-  const [logo]=await Promise.all([teamArt(report.team || report.evidence.team),import("./vendor/pdf-lib.min.js")]);
+  const [logo,opponents]=await Promise.all([teamArt(report.team || report.evidence.team),
+    Promise.all((report.opponents || []).map(teamArt)), import("./vendor/pdf-lib.min.js")]);
   const lib=globalThis.PDFLib;
   const doc=await lib.PDFDocument.create({updateMetadata:false});
   const fonts=[doc.embedStandardFont(lib.StandardFonts.Helvetica),doc.embedStandardFont(lib.StandardFonts.HelveticaBold)];
@@ -69,7 +72,7 @@ async function prepare(report, layout=layoutReport) {
     }
     return width*size;
   }
-  return {...layout(report,measure),lib,doc,fonts,logo,native};
+  return {...layout(report,measure),lib,doc,fonts,logo,opponents,native};
 }
 
 function drawText(ctx,m) {
@@ -81,7 +84,7 @@ function drawText(ctx,m) {
   ctx.fillText(m.str,0,0);
   ctx.restore();
 }
-function pageCanvas({width,height,pages,logo,title},page,scale) {
+function pageCanvas({width,height,pages,logo,opponents,title},page,scale) {
   const ctx=canvas(width,height,scale);
   ctx.fillStyle="#FFFFFF";
   ctx.fillRect(0,0,width,height);
@@ -91,6 +94,7 @@ function pageCanvas({width,height,pages,logo,title},page,scale) {
     ctx.strokeStyle=m.color;
     switch(m.kind) {
       case "crest":ctx.drawImage(logo,m.x,m.y,m.w,m.h);break;
+      case "opponent":ctx.drawImage(opponents[m.index],m.x,m.y,m.w,m.h);break;
       case "rect":ctx.fillRect(m.x,m.y,m.w,m.h);break;
       case "line":
         ctx.lineWidth=m.width;
@@ -118,9 +122,11 @@ export async function previewReport(container,report,page=1,layoutReportFn) {
 }
 
 export async function reportBytes(report,layoutReportFn) {
-  const {pages,width,height,lib,doc,fonts,logo,native,title}=await prepare(report,layoutReportFn);
+  const {pages,width,height,lib,doc,fonts,logo,opponents,native,title}=await prepare(report,layoutReportFn);
   doc.setTitle(title+" - "+(report.confirmed?"Confirmed":"Draft"));
   const image=await doc.embedPng(logo.toDataURL());
+  const visitors=[];
+  for (const crest of opponents) visitors.push(await doc.embedPng(crest.toDataURL()));
   const rgb=hex=>lib.rgb(...hex.slice(1).match(/../g).map(v=>parseInt(v,16)/255));
   for (const marks of pages) {
     const page=doc.addPage([width,height]);
@@ -128,6 +134,7 @@ export async function reportBytes(report,layoutReportFn) {
       const {x}=m,y=height-m.y,color=m.color&&rgb(m.color);
       switch (m.kind) {
         case "crest":page.drawImage(image,{x,y:y-m.h,width:m.w,height:m.h});break;
+        case "opponent":page.drawImage(visitors[m.index],{x,y:y-m.h,width:m.w,height:m.h});break;
         case "rect":if(m.w&&m.h) page.drawRectangle({x,y:y-m.h,width:m.w,height:m.h,color});break;
         case "line":page.drawLine({start:{x,y},end:{x:m.x2,y:height-m.y2},thickness:m.width,color});break;
         case "dot":page.drawCircle({x,y,size:m.r,color:m.open?lib.rgb(1,1,1):color,borderColor:color,borderWidth:1.4});break;

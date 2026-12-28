@@ -21,7 +21,8 @@ var AdminCore = (function () {
     week8: ['Board Meeting 2', 'Review team development, a ranking forecast and the saved coaching evidence. Prepare and confirm the second report.'],
     week9: ['Did It Actually Work?', 'Confirm a 60-minute practice schedule and play or simulate two official games.'],
     week10: ['Pick Your Poison', 'Scout two opponents, set a game plan and keep or adjust it at each coaching break.'],
-    week11: ['Fill the Seats', 'Set prices and promotions for two home games and compare their ticket sales.']
+    week11: ['Fill the Seats', 'Set prices and promotions for two home games and compare their ticket sales.'],
+    week12: ['The Third Board Meeting', 'Choose evidence, graphs and recommendations from practice, game plans and ticket sales. Confirm the third board report.']
   };
   function weekCatalog() {
     return SportsStorage.weekRules().map(function (rule, index) {
@@ -31,7 +32,7 @@ var AdminCore = (function () {
         implemented: rule.implemented, features: rule.features.slice() };
     });
   }
-  var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed', 'season-started', 'playing-time-saved', 'playing-time-confirmed', 'board-report-saved', 'board-report-confirmed', 'board-followup-saved', 'board-followup-confirmed', 'poll-started', 'ballot-saved', 'ballot-confirmed', 'poll-night-off', 'game-day-draft', 'round-played', 'rankings-locked', 'results-reviewed', 'updated-ballot', 'coach-lineup', 'coach-start', 'coach-control', 'coach-call', 'coach-final', 'coach-review', 'practice-session', 'practice-schedule', 'fixture-simulated', 'strategy-confirmed'];
+  var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed', 'season-started', 'playing-time-saved', 'playing-time-confirmed', 'board-report-saved', 'board-report-confirmed', 'board-followup-saved', 'board-followup-confirmed', 'board-third-saved', 'board-third-confirmed', 'poll-started', 'ballot-saved', 'ballot-confirmed', 'poll-night-off', 'game-day-draft', 'round-played', 'rankings-locked', 'results-reviewed', 'updated-ballot', 'coach-lineup', 'coach-start', 'coach-control', 'coach-call', 'coach-final', 'coach-review', 'practice-session', 'practice-schedule', 'fixture-simulated', 'strategy-confirmed'];
   var OPERATIONS = ['disable', 'reactivate', 'archive', 'restore', 'reset', 'regenerate', 'set-code', 'delete'];
   var FIELDS = {
     'admin.dashboard.overview': [],
@@ -133,7 +134,9 @@ var AdminCore = (function () {
     else if (action === 'student.league.lineup') types = [request.confirmed ? 'lineup-confirmed' : 'lineup-saved'];
     else if (action === 'student.league.seasonAdvance') types = ['season-started'];
     else if (action === 'student.league.playingTime') types = [request.confirmed ? 'playing-time-confirmed' : 'playing-time-saved'];
-    else if (action === 'student.league.boardReport') types = [request.meeting === 'meeting2' ? (request.confirmed ? 'board-followup-confirmed' : 'board-followup-saved') :
+    else if (action === 'student.league.boardReport') types = [
+      request.meeting === 'meeting3' ? (request.confirmed ? 'board-third-confirmed' : 'board-third-saved') :
+      request.meeting === 'meeting2' ? (request.confirmed ? 'board-followup-confirmed' : 'board-followup-saved') :
       request.confirmed ? 'board-report-confirmed' : 'board-report-saved'];
     else if (action === 'student.league.pollAdvance') types = [request.checkpoint === 'nightOff' ? 'poll-night-off' : 'poll-started'];
     else if (action === 'student.league.practice') types = ['practice-schedule'];
@@ -225,6 +228,7 @@ var AdminCore = (function () {
       var report = state.league && state.league.boardReports && state.league.boardReports.meeting1;
       var first = state.league && state.league.boardReports && state.league.boardReports.briefing1;
       var second = state.league && state.league.boardReports && state.league.boardReports.meeting2;
+      var third = state.league && state.league.boardReports && state.league.boardReports.meeting3;
       var poll = state.league && state.league.poll;
       var configuredFlags = effectiveFeatures(meta, row.gameId, features);
       var progression = SportsStorage.progressionForState(state, configuredFlags);
@@ -249,6 +253,7 @@ var AdminCore = (function () {
         ticketOfficeComplete: progression.completedWeeks.week11,
         ticketOfficeStarted: !!(state.league && state.league.fixtures && LeagueCore.fixtureRules().has11(state.league)),
         ticketOfficeGames: state.league && state.league.fixtures ? Math.max(0, state.league.fixtures.finals.length - 4) : 0,
+        thirdReportConfirmed: progression.completedWeeks.week12, thirdReportDraft: !!(third && third.draft),
         followUpConfirmed: progression.completedWeeks.week8 === true, followUpDraft: !!(second && second.draft),
         pollConfirmed: progression.completedWeeks.week5 === true, pollStarted: !!poll,
         pollDraft: !!(poll && !poll.editions.length && poll.ballot && !poll.ballot.confirmed),
@@ -512,6 +517,7 @@ var AdminCore = (function () {
         var all = accountList(rows, meta, features), summary = { total: all.length, active: 0, disabled: 0, archived: 0, neverLoggedIn: 0, unknownLoginHistory: 0, teamsCreated: 0, recruitingComplete: 0,
           lineupsConfirmed: all.filter(function (account) { return account.lineupConfirmed; }).length,
           playingTimeConfirmed: all.filter(function (account) { return account.playingTimeConfirmed; }).length,
+          thirdReportsConfirmed: all.filter(function (account) { return account.thirdReportConfirmed; }).length,
           ticketOfficeCompleted: all.filter(function (account) { return account.ticketOfficeComplete; }).length,
           gamePlanCompleted: all.filter(function (account) { return account.gamePlanComplete; }).length,
           practiceCompleted: all.filter(function (account) { return account.practiceComplete; }).length,

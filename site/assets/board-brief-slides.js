@@ -1,13 +1,13 @@
-// The four panels supply four editable slides, including real chart data
-// and distinct presenter cues. No roster lookup or game request is needed.
+// Meetings 1 and 2 use four exhibits. Meeting 3 adds the selected story,
+// two matchup ledgers and the recommendation. All data comes from the report.
 import PptxGenJS from "./vendor/pptxgen.bundle.js?v=4.0.1";
 import { finishSlides } from "./board-slide-package.js?v=20261226-room1";
-import { teamArt } from "./board-pdf.js?v=20261227-seats";
-import { palette, meetingTitle, subheading, fanQuote, scaleFor, columnWidths } from "./board-brief-layout.js?v=20261226-room1";
+import { teamArt } from "./board-pdf.js?v=20261227-third";
+import { palette, meetingTitle, subheading, fanQuote, scaleFor, columnWidths } from "./board-brief-layout.js?v=20261227-third";
 
 const L=.56, W=13.333333-2*L, MUTED="50637B", WHITE="FFFFFF", FONT="Arial";
 const hex=value=>value.slice(1);
-const fmt={integer:"0",decimal1:"0.0",decimal2:"0.00",decimal3:".000",percent1:"0.0%"};
+const fmt={integer:"0",decimal1:"0.0",decimal2:"0.00",decimal3:".000",percent1:"0.0%",money:"$#,##0"};
 const half=n=>Math.floor(n*2)/2;
 
 function text(ctx, value, name, x, y, w, h, size, style={}) {
@@ -40,6 +40,7 @@ function banner(ctx, index, panel) {
   const {report,art} = ctx;
   if (art.logo) ctx.slide.addImage({data:art.logo,objectName:"Team crest",altText:report.team.name,x:L,y:.12,w:.61,h:.61});
   const title=[report.team.name,report.sportLabel,"Week "+report.week+" Board Report"];
+  if (report.week===12 && index>=0) title.push(["Team update","Practice","Game Plan","Attendance","Revenue"][index]);
   if (!report.confirmed) title.push("Draft");
   text(ctx,title.join("    /    ").toUpperCase(),"Team and meeting",L+.75,.22,W-.75,.45,15,
     {bold:true,color:ctx.accent});
@@ -64,19 +65,29 @@ function banner(ctx, index, panel) {
 function chart(ctx,c,area) {
   const percent=c.format==="percent1", stacked=c.type==="stacked", horizontal=c.type==="bar" || stacked;
   const line=c.type==="line", many=c.series.length>1, scale=scaleFor(c);
-  const unit=percent?100:1, format=fmt[c.format] || "0";
+  const unit=percent?100:1;
+  const format=c.format==="integer" && ctx.report.week===12 ? "#,##0" : fmt[c.format] || "0";
   const data=c.series.map(s=>({name:s.name || c.title,labels:c.categories.map(String),
     values:s.values.map(v=>v==null?null:v/unit)}));
-  const {x,y,w,h}=area, labels=!c.timeline && (!line || !many);
-  const note=ctx.report.week===4?"Through Game 5":"Through the coached final";
+  const price=line && !c.timeline && Number.isInteger(c.marker);
+  // As in the Film Room, use a real one-point series so a resized chart
+  // keeps the marker attached to the original observation.
+  if (price) data.push({name:"Selected price "+c.categories[c.marker],labels:c.categories.map(String),
+    values:data[0].values.map((v,i)=>i===c.marker?v:null)});
+  const {x,y,w,h}=area;
+  // A fluctuating line can cross a neighboring point's label. Its exact
+  // samples stay available in Edit Data, including the selected price.
+  const labels=!c.timeline && (!line || ctx.report.week!==12 && !many);
+  const note=ctx.report.week===12?"Through Week 11":ctx.report.week===4?"Through Game 5":"Through the coached final";
   ctx.charts.push({category:c.title || "Comparison",source:"Source: SM 400, "+meetingTitle(ctx.report)+
     ". "+note+". "+ctx.panel.title+".",rows:c.categories.length,format,percent,
-    timeline:!!c.timeline,markerSeries:c.timeline && c.marker!==null ? data.length-1 : null});
+    timeline:!!c.timeline || price,markerSeries:(c.timeline || price) && c.marker!==null ? data.length-1 : null});
   text(ctx,c.title,"Chart measure",x,y,w,.34,15.5,{color:ctx.accent,bold:true,align:"center"});
   const categoryFont=c.categories.length>=7 ? 12 : w<8 ? 13 : 14;
   const padding=scale.step*(horizontal ? .68 : .53);
   // Keep the major ticks anchored on zero in signed margin plots.
-  const hi=(scale.hi+padding)/unit,lo=(scale.lo<0?scale.lo-scale.step:0)/unit;
+  const hi=(scale.hi+(c.scale?0:padding))/unit;
+  const lo=(c.scale?scale.lo:scale.lo<0?scale.lo-scale.step:0)/unit;
   ctx.slide.addChart(line?"line":"bar",data,{
     x,y:y+.37,w,h:h-.37,objectName:"Editable "+(c.title || "comparison"),
     showTitle:false,showBorder:false,barDir:horizontal?"bar":"col",barGrouping:stacked?"stacked":"clustered",
@@ -94,9 +105,12 @@ function chart(ctx,c,area) {
     dataLabelPosition:stacked?"ctr":line?"t":"outEnd",dataLabelFontBold:true,
     dataLabelFormatCode:stacked?format+";-"+format+";;":format,showValue:labels,
     lineDataSymbol:"circle",lineDataSymbolSize:7,lineSize:2.8,showMarker:line,
-    showLegend:many,legendPos:"b",legendFontFace:FONT,legendColor:ctx.ink,legendFontSize:14,
+    showLegend:many || price,legendPos:"b",legendFontFace:FONT,legendColor:ctx.ink,legendFontSize:14,
     showCatName:false,showPercent:false,showSerName:false,showLeaderLines:false,
-    ...(c.timeline ? {
+    ...(price ? {
+      chartColors:[ctx.accent,"A24C00"],catAxisLabelFrequency:Math.ceil(c.categories.length/12),
+      lineDataSymbol:"none",showMarker:false
+    } : c.timeline ? {
       chartColors:[ctx.accent,...(data[1]?.name==="Draw"?["72869B"]:[]),"A24C00"],
       valAxisMinVal:0,valAxisMaxVal:1,valAxisMajorUnit:.25,valAxisLabelFormatCode:"0%",
       catAxisLabelFrequency:Math.ceil(data[0].values.length / 6),
@@ -140,7 +154,8 @@ function portrait(ctx,player,x,y,w,h) {
 
 function exhibit(ctx,panel,area,index) {
   const {x,y,w,h}=area, list=panel.tables||[], art=ctx.art.fields.get(index);
-  const people=index===2 ? (panel.portraits||[]).filter(p=>ctx.art.portraits.has(p.id)).slice(0,2) : [];
+  const people=index===(ctx.report.week===12?1:2) ?
+    (panel.portraits||[]).filter(p=>ctx.art.portraits.has(p.id)).slice(0,2) : [];
   if (art && list.length) {
     const size=Math.min(4.6,h*864/838);
     ctx.slide.addImage({data:art,objectName:"Recorded formation",altText:"Pre-play overhead for the chosen call",
@@ -200,8 +215,81 @@ function contents(ctx,index) {
   ctx.notes.push({cues,sources:[...new Set(sources)]});
 }
 
+function thirdMeeting(ctx) {
+  const {report,art,accent,ink}=ctx;
+  const {team,panels}=report;
+  function slide(indices) {
+    ctx.slide=ctx.deck.addSlide();
+    ctx.slide.background={color:WHITE};
+    // Links and rehearsal directions stay off the projected slides.
+    const prep=indices.flatMap(i=>panels[i].prep);
+    ctx.notes.push({cues:[...new Set(prep.map(c=>c.task))],sources:[...new Set(prep.map(c=>c.source))]});
+  }
+  function metrics(list,y) {
+    const w=W/list.length;
+    list.forEach(({label,value},i)=>{
+      const x=L+i*w;
+      text(ctx,String(value),"Total",x,y,w-.15,.74,37,{color:accent,bold:true});
+      text(ctx,label,"Measure",x,y+.8,w-.15,.46,17,{color:MUTED,bold:true});
+    });
+  }
+  function selected(index) {
+    const panel=panels[index];
+    ctx.panel=panel;
+    slide([index]);
+    const top=banner(ctx,index,panel);
+    const height=ctx.measure(panel.caption,17,true)>W*69 ? .78 : .5;
+    const bottom=7.22-height;
+    exhibit(ctx,panel,{x:L,y:top,w:W,h:bottom-top-.16},index);
+    paragraph(ctx,panel.caption,"Context",L,bottom,W,height,17,{color:accent,bold:true});
+  }
+  function dates(t,teams,logos,indices,description) {
+    slide(indices);
+    const top=banner(ctx,-1,{title:t.title,subtitle:description});
+    teams.forEach((team,i)=>{
+      const x=L+i*(W/2), data=logos?.[i];
+      if (data) ctx.slide.addImage({data,objectName:"Opponent "+(i+1),altText:team.name,x,y:top,w:.82,h:.82});
+      text(ctx,team.name,"Opponent name",x+1,top+.12,W/2-1.25,.56,20,{bold:true,color:ink});
+    });
+    const end=t.caption ? 6.23 : 5.71;
+    tables(ctx,[{...t,title:""}],{x:L,y:top+1,w:W,h:end-top-1});
+    if (t.caption) paragraph(ctx,t.caption,"Context",L,end,W,.9,17.5,{color:accent,bold:true});
+    else metrics(report.totals,5.73);
+  }
+  slide([0]);
+  if (art.logo) ctx.slide.addImage({data:art.logo,objectName:"Team crest",altText:team.name,x:9.45,y:.9,w:3.3,h:3.3});
+  const label="SM 400    /    WEEK 12    /    "+report.sportLabel.toUpperCase()+(report.confirmed?"":"    /    DRAFT");
+  text(ctx,label,"Course and sport",L,.45,W,.4,16,{bold:true,color:accent});
+  text(ctx,"The Third Board Meeting","Meeting",L,1.19,8.62,.53,24,{bold:true,color:accent});
+  paragraph(ctx,team.name,"Club",L,1.83,8.62,1.42,43,{bold:true});
+  paragraph(ctx,report.story,"Selected development",L,3.39,8.62,1.46,23,{color:MUTED});
+  metrics(report.metrics,5.61);
+  selected(0);
+  selected(1);
+  dates(report.tactics,report.rivals,art.rivals,[2],"Week 10   /   Game Plan");
+  selected(2);
+  dates({...report.sales,title:"Two home dates"},report.opponents,art.opponents,[3,4],
+    "Week 11   /   Net ticket revenue equals gross sales less discounts and promotion costs.");
+  selected(3);
+  selected(4);
+  slide([report.fanPanel]);
+  banner(ctx,-1,{title:report.secondPlan?"Our recommendations":"Our recommendation",subtitle:panels[report.fanPanel].title});
+  text(ctx,"BOARD QUESTION","Question label",L,2.53,W,.32,15,{bold:true,color:accent});
+  paragraph(ctx,fanQuote(report),"Board question",L,2.9,W,1.45,27,{italic:true});
+  if (report.secondPlan) {
+    [report.plan,report.secondPlan].forEach((proposal,i)=>{
+      const x=L+i*(W+.5)/2, width=(W-.5)/2;
+      text(ctx,"PROPOSED ACTION "+(i+1),"Recommendation label "+i,x,4.5,width,.32,15,{bold:true,color:accent});
+      paragraph(ctx,proposal,"Recommendation "+i,x,4.93,width,2.24,19.5,{bold:true});
+    });
+  } else {
+    text(ctx,"PROPOSED ACTION","Recommendation label",L,4.97,W,.32,15,{bold:true,color:accent});
+    paragraph(ctx,report.plan,"Recommendation",L,5.38,W,1.64,25,{bold:true});
+  }
+}
+
 export async function slideBytes(report, art={}) {
-  if (!report.fan || !report.plan || report.panels.some(p=>!p || (!p.tables?.length&&!p.chart))) {
+  if (!report.fan || !report.plan || report.week===12 && !report.story || report.panels.some(p=>!p || (!p.tables?.length&&!p.chart))) {
     throw new Error("Choose evidence for each slide before downloading.");
   }
   const deck=new PptxGenJS();
@@ -225,8 +313,9 @@ export async function slideBytes(report, art={}) {
   }
   const ctx={deck,report,art:{portraits:new Map(),fields:new Map(),...art},notes:[],charts:[],measure,
     accent:hex(colors.accent),ink:hex(colors.title),pale:hex(colors.pale)};
-  report.panels.forEach((_,i)=>contents(ctx,i));
-  return finishSlides(deck,[[],[],[],[]],ctx.charts,ctx.notes);
+  if (report.week===12) thirdMeeting(ctx);
+  else report.panels.forEach((_,i)=>contents(ctx,i));
+  return finishSlides(deck,ctx.notes.map(()=>[]),ctx.charts,ctx.notes);
 }
 
 export async function slideArtwork(report) {
@@ -235,7 +324,7 @@ export async function slideArtwork(report) {
   const logo=crest.toDataURL("image/png"), portraits=new Map(), fields=new Map();
   // Only rostered players selected in an archived exhibit can have a photo.
   // No headshots from later roster data or unsigned comparison players.
-  const people=new Map((panels[2]?.portraits||[]).map(player=>[player.id,player]));
+  const people=new Map((panels[report.week===12?1:2]?.portraits||[]).map(player=>[player.id,player]));
   if (people.size) {
     const {renderPortrait}=await import("./portraits/index.mjs?v=20261225-analytics");
     await Promise.all(Array.from(people.values(),async player=>{
@@ -259,5 +348,7 @@ export async function slideArtwork(report) {
       fields.set(index,canvas.toDataURL("image/png"));
     } finally { field.destroy(); }
   }
-  return {logo,portraits,fields};
+  const crests=teams=>Promise.all(teams.map(async team=>(await teamArt(team)).toDataURL("image/png")));
+  const extra=report.week===12?{opponents:await crests(report.opponents),rivals:await crests(report.rivals)}:{};
+  return {logo,portraits,fields,...extra};
 }

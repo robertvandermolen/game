@@ -132,6 +132,15 @@ const assignments = {
     return task("facility","facility",practice.plan ? "Play or simulate game " + (played+1) + " of 2." :
       "Review three coaching proposals and confirm your 60-minute practice schedule.");
   } },
+  week12: { feature: "boardThird", resolve: ({ boardReports }) => {
+    const brief = boardReports?.meeting3?.brief;
+    if (!brief?.bank || brief.confirmed) return null;
+    const choices = brief.draft?.choices || {};
+    const missing = brief.bank.groups.find(g => !choices[g.key]);
+    return task("board-meeting-3", "brief-edit", (!missing || missing.key === "plan") && !choices.fan ?
+      "Choose a board concern." : missing?.key === "plan" ? "Choose a recommendation for the board." :
+        missing ? "Choose an option for " + missing.label + "." : "Review your graphs and confirm your report.");
+  } },
   week8: { feature: "boardFollowUp", resolve: league => meetingTask(league.boardReports?.meeting2, "board-meeting-2") },
 };
 

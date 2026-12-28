@@ -261,3 +261,42 @@
   .bm .br-export { display:flex; }
 }
 .board-report .bm-introduction { font-size: .96em; color: #daeafa; line-height: 1.5; margin: .6em 0 1em; max-width: none; }
+
+/* Two report exhibits can be compared before choosing either one. */
+.bm-third .bm-tabs { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.bm-third .bm-tabs button { padding-inline:5px; }
+.bm-third .br-grid { grid-template-columns:minmax(0,1.17fr) minmax(0,1fr); }
+.bm-third .bm-editor { container-type:inline-size; }
+.bm-third .bm-editor > h3 + p { color:#c3d7eb; margin-top:-10px; }
+.bm-third .bm-charts, .bm-third .bm-charts details[open] { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.bm-charts details, .bm-charts summary { grid-column:1/-1; }
+.bm-chart-card { display:flex; flex-direction:column; min-width:0; background:#0a2037; border-radius:8px; }
+.bm-charts button[data-bm-option] { flex:1; grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr auto auto; padding:13px 10px 10px; gap:6px; }
+.bm-chart-card strong { color:white; }
+.bm-charts button[aria-pressed=true] strong::before { content:"✓ "; color:#8de4c2; }
+.bm-charts .bm-card-detail { font-size:.91em; }
+.bm-charts svg.bm-mini { width:100%; height:auto; stroke:none; stroke-width:1; overflow:visible; }
+.bm-mini text { fill:#ecf4fc; font:14px Arial,sans-serif; }
+.bm-charts .bm-legend { display:flex; gap:4px 11px; flex-wrap:wrap; justify-content:center; font-size:.87em; }
+.bm-legend i { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:5px; background:#7fd5ff; }
+.bm-legend span:nth-child(2) i { background:#ffd184; }
+.bm-legend span:nth-child(3) i { background:#9cedc6; }
+.bm-unit { padding:9px; text-align:center; font-size:.86em; line-height:1.4; color:#b8dcfd; }
+.bm-third .bm-selected { max-width:100%; min-width:0; grid-template-columns:minmax(0,1fr); }
+.bm-sources { padding:14px 18px; background:#0a2037; border-radius:7px; }
+.bm-sources summary { color:var(--sky); cursor:pointer; font-weight:700; }
+.bm-sources h3 { margin-top:14px; }
+.bm-prep button[data-bm-visit] { font-size:.9em; color:var(--sky); border:none; background:none; text-align:left; padding:6px 18px 6px 0; }
+.bm-prep button[data-bm-top] { justify-self:start; }
+@container (max-width:475px) {
+  .bm-third .bm-charts, .bm-third .bm-charts details[open] { grid-template-columns:minmax(0,1fr); }
+}
+@media (max-width:1050px) {
+  .bm-third .br-grid { grid-template-columns:minmax(0,1fr); }
+  .bm-third .br-preview { position:static; }
+}
+@media (max-width:560px) {
+  .bm-third .bm-tabs { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+.bm-third :is(.bm-extra,.bm-selected) summary { color:var(--sky); font-weight:700; padding-block:9px; cursor:pointer; }
+.bm-extra .bm-options { margin:8px 0 16px; }

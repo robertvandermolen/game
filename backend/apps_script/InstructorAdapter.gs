@@ -401,9 +401,9 @@ function instructorInfrastructure_(dependencies, initialProperties) {
       return candidate.gameId === row.gameId && nextState ? Object.assign({}, candidate, { state: nextState }) : candidate;
     });
     var nextMeta = AdminCore.recordStudentEvent(readMeta(), row, request, dependencies.now(), nextState, updatedRows);
-    var coaching = ['student.league.coach','student.league.fixture','student.league.practice'].indexOf(request.action) >= 0 && nextState;
-    commit({ requestId: request.requestId, rows: coaching ? [Object.assign({},row,{state:nextState})] : updatedRows,
-      coachRow: coaching ? row.rowIndex : undefined, nextMeta: nextMeta, metadataOnly: !nextState }, timing);
+    var single = SportsStorage.singleRowWrite(request) && nextState;
+    commit({ requestId: request.requestId, rows: single ? [Object.assign({},row,{state:nextState})] : updatedRows,
+      coachRow: single ? row.rowIndex : undefined, nextMeta: nextMeta, metadataOnly: !nextState }, timing);
   };
   dependencies.backup = backup;
 }

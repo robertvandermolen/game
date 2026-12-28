@@ -22,6 +22,11 @@ and any focus target in `management.js`, and place it in an existing section
 in `navigation.js`. Both the section links and direct routes use the same
 access checks. The existing nine-sport fixtures cover reopening and relocking.
 
+**Week 12 — The Third Board Meeting** opens [Meeting 3](docs/week12-architecture.md)
+after both home dates and its own unlock. Choose five graphs, a headline,
+a board concern and one or two recommendations. The two-page report and nine editable
+slides use the same historical evidence. No additional games are played.
+
 **Week 11 — Fill the Seats** opens the [Ticket Office](docs/week11-architecture.md)
 after both Week 10 finals and the Week 11 unlock. Set a ticket price and
 promotion for each of two home games. Play or simulate each game, then

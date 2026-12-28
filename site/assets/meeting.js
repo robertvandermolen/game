@@ -1,16 +1,18 @@
-import {} from "./meeting-data.js?v=20261226-room1";
+import {} from "./meeting-data.js?v=20261227-third";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { workingButton } from "./working.js?v=20261223-progress";
 import { helpTerm, reportTerm } from "./stat-help.js?v=20261227-seats";
 
-const load = () => import("./board-brief.js?v=20261227-seats");
+import { graphCard, meetingTerm, prepareThird } from "./meeting-graphs.js?v=20261227-third";
+
+const load = () => import("./board-brief.js?v=20261227-third");
 const data = globalThis.MeetingData;
 const disabled = value => value ? " disabled" : "";
 const button = (text, attrs, off = false, style = "") =>
   `<button type="button" class="${style}" ${attrs}${disabled(off)}>${esc(text)}</button>`;
 const groupTitle = (bank, key) => bank.groups.find(g => g.key === key)?.label || "Fan mail";
-const pageFor = key => ["team", "game", "ranking"].includes(key) ? 1 : 2;
+const pageFor = key => ["team", "game", "ranking", "practice", "tactics", "story"].includes(key) ? 1 : 2;
 const topics = {
   team: "Give the board a team update",
   game: "Which result will the board ask about?",
@@ -26,10 +28,17 @@ const topics = {
   fan: "Which fan question will you take?"
 };
 
+const thirdTopics = {
+  team:"How is your team doing?", practice:"What will you show from practice?",
+  tactics:"Which part of your game plan will you show?", attendance:"Who came to the two home games?",
+  finance:"How did the two dates compare financially?", story:"What leads your report?",
+  fan:"Which board concern will you address?", plan:"What will you propose to the board?"
+};
+
 function table(t, bank) {
   const term = text => text === "Times called" || text === "Opportunities" ?
     helpTerm(text,{name:"Matching calls", description:"Count how often this team chose the play, including staff calls, out of all situations with the same role, target and options. The outcome can vary."}) :
-    reportTerm(text, bank.sportKey, t.title, bank.rates);
+    meetingTerm(bank,text,t.title);
   return `<div class="bm-table${t.headers[1] === "Game detail" ? " bm-facts" : ""}" tabindex="0" role="region" aria-label="${esc(t.title)}"><table>
     <caption>${esc(t.title)}</caption><thead><tr>${t.headers.map(h => `<th scope="col">${term(h)}</th>`).join("")}</tr></thead>
     <tbody>${t.rows.map(row => `<tr>${row.map((v,i) => i ? `<td>${esc(v ?? "—")}</td>` :
@@ -56,7 +65,7 @@ function plotTable(chart) {
     rows: chart.categories.map((cat, i) => [cat, ...chart.series.map(s => {
       const v = s.values[i];
       if (v == null) return s.labels?.[i] || "Unavailable";
-      const raw = chart.format === "percent1" && v > 0 && v < .05 ? "<0.1%" :
+      const raw = chart.format === "money" ? v.toLocaleString("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}) : chart.format === "percent1" && v > 0 && v < .05 ? "<0.1%" :
         chart.format === "percent1" && v >= 99.95 && v < 100 ? ">99.9%" : v.toFixed(dp[chart.format] ?? 1) + (chart.format === "percent1" ? "%" : "");
       return s.labels?.[i] && !s.labels[i].includes(raw) ? raw + " · " + s.labels[i] : s.labels?.[i] || raw;
     })]) };
@@ -79,8 +88,8 @@ function evidence(cue, bank, report, coach) {
     ${cue.tables.map(t => table(t,bank)).join("")}
     ${p.chart && !p.chart.timeline ? table(plotTable(p.chart),bank) : ""}
     ${(p.tables || []).filter(t => !cue.tables.includes(t)).map(t => table(t,bank)).join("")}
-    <p>${esc(p.caption || "")}</p><h3>Be ready for a follow-up</h3>
-    <p>${esc(cue.question)}</p>${back}</section>`;
+    <p>${esc(p.caption || "")}</p>${bank.week === 12 ? "" : `<h3>Be ready for a follow-up</h3>
+    <p>${esc(cue.question)}</p>`}${back}</section>`;
 }
 function preparation(report) {
   const cases = cues(report);
@@ -102,47 +111,66 @@ function choicesFor(bank, ids, result) {
   const groups = bank.groups.map(g => ({...g, options: data.choices(bank,g,ids)}));
   const fans = result.fans.map(f => ({ id:f.id, label:groupTitle(bank, f.id), detail:f.text }));
   fans.sort((a,b) => Number(b.id === bank.featured) - Number(a.id === bank.featured));
-  groups.splice(bank.variant === "film-v1" ? groups.length : groups.length-1, 0, { key:"fan", label:"Fan mail", options:fans });
+  groups.splice(bank.variant === "film-v1" ? groups.length : groups.length-1, 0, { key:"fan", label:bank.week===12?"Board concern":"Fan mail", options:fans });
   return groups;
 }
 
 function summary(bank, groups, ids) {
+  const second = data.additionalPlans(bank,ids).find(o=>o.id===ids.secondPlan);
   return `<dl class="bm-summary">${bank.practice ? `<div><dt>Scheduled practice</dt><dd>${esc(bank.practice)}</dd></div>` : ""}${groups.map(g => {
     const item = g.options.find(o => o.id === ids[g.key]);
     return `<div><dt>${esc(g.label)}</dt><dd>${item ? esc(g.key === "fan" ? item.detail : item.text || item.label) : "No selection yet"}</dd></div>`;
-  }).join("")}</dl>`;
+  }).join("")}${second ? `<div><dt>Second recommendation</dt><dd>${esc(second.text)}</dd></div>` : ""}</dl>`;
 }
 function editor(bank, groups, ids, view, blocked, readOnly) {
   const i = view.step, group = groups[i], key = group.key;
   const chosen = group.options.find(item => item.id === ids[key]);
+  const third = bank.week === 12;
   const options = [...group.options];
+  // Keep both versions of a scale or an athlete comparison side by side.
+  const scales = key==="attendance" ? ["capacity","focused"] : ["wins","wins-focused"];
+  if (third && options.some(o=>o.id===scales[1]))
+    options.sort((a,b)=>Number(!scales.includes(a.id))-Number(!scales.includes(b.id)));
+  const visual = third && !!options[0]?.panel?.chart;
+  const limit = visual ? (options.length===3 ? 3 : 4) : 4;
   const buttonFor = item => {
     const idx = group.options.indexOf(item);
+    if (visual) return graphCard(bank,item,idx,item===chosen,blocked);
     const graph = item.panel?.chart, exhibit = graph ? ({column:"Columns",bar:"Bars",line:"Line",stacked:"Stacked bars"})[graph.type] + " · " + graph.title :
       item.panel?.tables?.map(t => t.title).join(" · ");
     return `<button type="button" data-bm-option="${idx}" aria-pressed="${item === chosen}" data-focus-key="bm-opt-${idx}"${disabled(blocked)}>
       <strong>${esc(item.label)}</strong><span>${esc(item.detail)}</span>
       ${exhibit && key !== "tradeoff" ? `<small>${esc(exhibit)}</small>` : ""}</button>`;
   };
-  const featured = groups.find(g => g.key === bank.featured);
+  const featured = third ? null : groups.find(g => g.key === bank.featured);
   const lead = featured?.options[0];
   const panel = chosen?.panel;
+  const extra = key === "plan" ? data.additionalPlans(bank,ids) : [];
   return `<div class="bm-tabs${bank.variant === "film-v1" ? " bm-film-tabs" : ""}">${groups.map((g,j) =>
     button((ids[g.key] ? "✓ " : "") + g.label, `data-bm-step="${j}" aria-pressed="${i===j}"`, blocked)).join("")}</div>
-    <div class="bm-editor"><h3 tabindex="-1">${topics[key]}</h3>
+    <div class="bm-editor"><h3 tabindex="-1">${third ? thirdTopics[key] : topics[key]}</h3>
+    ${visual ? "<p>Choose a graph for your handout and slides.</p>" : ""}
+    ${third && key === "fan" ? "<p>These fictional board questions come from your selected exhibits. Replacing a graph also clears its question.</p>" : ""}
     ${["film","tradeoff"].includes(key) ? `<div class="bm-practice"><small>Scheduled in Week 7</small><br><strong>${esc(bank.practice)}</strong></div>` : ""}
     ${key === "film" ? `<p>${esc(group.options[0].panel.subtitle)}</p>${bank.timeline ? filmPlot(data.timeline(bank.timeline),bank) : ""}` : ""}
     ${key === "tradeoff" ? "<p>Choose a competing use of the same 30 minutes for the meeting. Your scheduled drill stays in place.</p>" : ""}
-    ${key === "team" ? `<p>${bank.week === 4 ? "First five games" : "Through the coached final"} · Choose the graph that opens your report.</p>` : ""}
+    ${!third && key === "team" ? `<p>${bank.week === 4 ? "First five games" : "Through the coached final"} · Choose the graph that opens your report.</p>` : ""}
     ${key === "signing" ? "<p>Available alternatives fit the original budget and position. Availability alone tells us nothing about your shortlist.</p>" : ""}
-    ${key === "fan" ? "<p>Each fictional comment draws on the evidence you chose. Changing that evidence clears its question.</p>" : ""}
-    ${key === "plan" ? "<p>Your current view goes in the report. Earlier decisions and recorded games stay as played.</p>" : ""}
-    <div class="bm-options">${options.slice(0,4).map(buttonFor).join("")}
-    ${options.length > 4 ? `<details${options.indexOf(chosen) >= 4 ? " open" : ""}><summary>See ${options.length-4} more choices</summary>${options.slice(4).map(buttonFor).join("")}</details>` : ""}
+    ${!third && key === "fan" ? "<p>Each fictional comment draws on the evidence you chose. Changing that evidence clears its question.</p>" : ""}
+    ${!third && key === "plan" ? "<p>Your current view goes in the report. Earlier decisions and recorded games stay as played.</p>" : ""}
+    <div class="bm-options${visual?" bm-charts":""}">${options.slice(0,limit).map(buttonFor).join("")}
+    ${options.length > limit ? `<details${options.indexOf(chosen) >= limit ? " open" : ""}><summary>See ${options.length-limit} more ${visual?"graph":"choice"}${options.length===limit+1?"":"s"}</summary>${options.slice(limit).map(buttonFor).join("")}</details>` : ""}
     ${options.length ? "" : "<p>Choose the earlier evidence first to see the related options.</p>"}</div>
-    ${chosen && key !== "film" ? `<div class="bm-selected"><b>${esc(panel?.title || "In your report")}</b>
+    ${extra.length ? `<details class="bm-extra"${ids.secondPlan ? " open" : ""}>
+      <summary>Add a second recommendation from another area (optional)</summary>
+      <div class="bm-options">${extra.map((o,i)=>`<button type="button" data-bm-extra="${i}" aria-pressed="${ids.secondPlan===o.id}"${disabled(blocked)}>
+        <strong>${esc(o.label)}</strong><span>${esc(o.text)}</span></button>`).join("")}</div>
+      ${ids.secondPlan ? button("Remove second recommendation","data-bm-remove",blocked) : ""}</details>` : ""}
+    ${chosen && key !== "film" && (!third || visual) ? `<div class="bm-selected"><b>${esc(panel?.title || "In your report")}</b>
       ${key === "tradeoff" ? "" : `<p>${esc(chosen.text || chosen.intro || panel?.subtitle || chosen.detail)}</p>`}
-      ${panel?.chart ? table(plotTable(panel.chart),bank) : ""}
+      ${panel?.chart?.marker != null && third ?
+        `<details><summary>View projections at every price</summary>${table(plotTable(panel.chart),bank)}</details>` :
+        panel?.chart ? table(plotTable(panel.chart),bank) : ""}
       ${(panel?.tables || []).map(t => table(t,bank)).join("")}
       ${panel?.caption ? `<p>${esc(panel.caption)}</p>` : ""}</div>` : ""}
     ${key === "team" && lead && !ids[bank.featured] ? `<div class="bm-selected">
@@ -160,18 +188,19 @@ function preview(view) {
     <div class="br-paper" data-bm-preview="${view.page}"></div>
     <p class="br-note">US Letter · Print double-sided, flip on the long edge.</p></aside>`;
 }
-export function renderMeeting(meeting, view = {}, {completedWeeks, blocked=false, readOnly=false, coach}={}) {
+export function renderMeeting(meeting, view = {}, {completedWeeks, blocked=false, readOnly=false, coach, canVisit}={}) {
   const {bank, week, confirmed, draft} = meeting.brief;
+  const third = week === 12;
   const film = week === 8 && (bank ? bank.variant === "film-v1" : coach?.review?.version === "film-v1");
   const legacy = meeting.confirmed || meeting.draft;
   const status = renderWeekStatus(week, {completedWeeks, confirmed:!!(confirmed || meeting.confirmed), draft:!!draft,
     detail: readOnly ? "The saved edition is available for inspection." : "Your confirmed edition stays on file until you explicitly confirm another. You can revise it while this week is open.",
     nextStep:film ? "Choose your evidence and a competing use of practice time. Review and confirm the report to finish the week." :
       "Choose your evidence. Review and confirm the report to finish the week."});
-  const title = `<p class="br-kicker">Week ${week} · Board Meeting ${week === 4 ? 1 : 2}</p>
-    <h2>${week === 4 ? "The first five games" : "Since the first meeting"}</h2>`;
+  const title = `<p class="br-kicker">Week ${week} · Board Meeting ${week / 4}</p>
+    <h2>${third ? "The Third Board Meeting" : week === 4 ? "The first five games" : "Since the first meeting"}</h2>`;
   const previous = legacy ? button("Open original-format report", "data-bm-legacy", blocked) : "";
-  const introduction = `<p class="bm-introduction">${week === 4 ? "Investigate one result and connect your signing, starting lineup and original playing-time decision." :
+  const introduction = third ? `<p class="bm-introduction">Choose five graphs, a headline, a board concern and one or two recommendations. Save a draft to pick up on another visit, or confirm the report when you’re ready.</p>` : `<p class="bm-introduction">${week === 4 ? "Investigate one result and connect your signing, starting lineup and original playing-time decision." :
     film ? "Check a ranking or prediction against the result. Why did your drill deserve 30 minutes of practice?" :
       "Check a ranking or prediction against the result and bring evidence from Week 7."}
     Prepare a two-page handout and four editable slides for a three-minute presentation and one board question.</p>`;
@@ -184,7 +213,7 @@ export function renderMeeting(meeting, view = {}, {completedWeeks, blocked=false
       </section></main>`;
   }
   view.archive ??= !!confirmed && !draft;
-  view.ids ??= {...(draft || confirmed).choices};
+  view.ids ??= {...(draft || confirmed)?.choices};
   const frozen = view.archive && !!confirmed;
   const ids = frozen ? confirmed.choices : view.ids;
   const result = data.resolve(bank, ids), groups = choicesFor(bank,ids,result);
@@ -196,25 +225,25 @@ export function renderMeeting(meeting, view = {}, {completedWeeks, blocked=false
     return `<main class="management-main board-report bm">${evidence(cues(report)[view.cue], bank, report, coach)}</main>`;
   const {name,logoId,primaryColor,secondaryColor} = bank.team;
   const locked = readOnly || blocked;
-  return `<main class="management-main board-report bm">
+  return `<main class="management-main board-report bm${third ? " bm-third" : ""}">
     <header class="br-head"><div>${title}</div>
     <div class="br-downloads"><div class="br-export">
       ${button("Download PDF",'data-bm-export="downloadReport"',blocked)}
       ${button("Print",'data-bm-export="printReport"',blocked)}
       ${button("Download PowerPoint",'data-bm-export="downloadSlides"',blocked || !!missing.length)}</div>
-      <p>${frozen ? "Confirmed" : "Draft"} · ${missing.length ? "Choose all sections to export four slides." : "Two pages and four editable slides"}</p></div></header>
+      <p>${frozen ? "Confirmed" : "Draft"} · ${missing.length ? third ? "Complete all sections to export slides." : "Choose all sections to export four slides." : third ? "Two pages and nine editable slides" : "Two pages and four editable slides"}</p></div></header>
     ${status}${frozen || readOnly ? "" : introduction}<div class="bm-strip"><div><span class="bm-logo" data-logo-id="${esc(logoId)}" data-logo-primary="${esc(primaryColor)}" data-logo-secondary="${esc(secondaryColor)}"></span>
-      <strong>${esc(name)}</strong></div>${bank.metrics.map(m => `<div><b>${esc(m.value)}</b>${reportTerm(m.label,bank.sportKey)}</div>`).join("")}</div>
+      <strong>${esc(name)}</strong></div>${bank.metrics.map(m => `<div><b>${esc(m.value)}</b>${meetingTerm(bank,m.label)}</div>`).join("")}</div>
     <p class="br-error" role="alert"></p>
     <div class="br-grid"><section class="br-controls" data-bm-editor>
-      <div class="br-edition"><span class="br-status ${frozen ? "is-confirmed" : ""}" role="status">${frozen ? "Confirmed" : view.dirty ? "Unsaved changes" : draft ? "Saved draft" : "Revision"}</span>
+      <div class="br-edition"><span tabindex="-1" class="br-status ${frozen ? "is-confirmed" : ""}" role="status">${frozen ? "Confirmed" : view.dirty ? "Unsaved changes" : draft ? "Saved draft" : !confirmed && third ? "New report" : "Revision"}</span>
       ${confirmed && (!readOnly || draft) ? button(frozen ? draft || view.dirty ? "Continue draft" : "Revise report" : "View confirmed report","data-bm-switch",blocked) : ""}
       ${previous}</div>
       ${frozen || readOnly ? summary(bank,groups,ids) : `<div class="bm-progress">${groups.length - missing.length} of ${groups.length} choices made · ${button("Go to preparation ↓","data-bm-prepare")}</div>${editor(bank,groups,ids,view,blocked,readOnly)}`}
     </section>${preview(view)}</div>
-    ${preparation(report)}
+    ${third ? prepareThird(report,cues(report),readOnly ? null : canVisit) : preparation(report)}
     ${frozen || readOnly ? "" : `<section class="br-controls bm-confirm"><p>${missing.length ? "Still to choose · " + missing.map(g => esc(g.label)).join(", ") :
-      "Check both pages and practice your answers before confirming."}</p><div class="br-actions">
+      third ? "Your report is ready for review." : "Check both pages and practice your answers before confirming."}</p><div class="br-actions">
       ${button("Save draft",'data-save-report="draft"',locked)}
       ${button("Review & confirm",'data-save-report="confirm"',locked || !!missing.length,"br-primary")}</div></section>`}
     <dialog class="br-dialog" aria-labelledby="bm-dialog-title"></dialog></main>`;
@@ -229,7 +258,7 @@ async function draw(el, report, page) {
     el.textContent = "Preview unavailable. Check your connection and select a page to retry.";
   }
 }
-export function bindMeeting(root, meeting, view, {render, save, replay, readOnly=false}) {
+export function bindMeeting(root, meeting, view, {render, save, replay, visit, readOnly=false}) {
   const area = root.querySelector(".bm");
   if (!area) return;
   const { bank, confirmed } = meeting.brief;
@@ -253,6 +282,8 @@ export function bindMeeting(root, meeting, view, {render, save, replay, readOnly
   on("[data-bm-switch]", () => { view.archive = !frozen; render(); });
   on("[data-bm-page]", b => { view.page = Number(b.dataset.bmPage); render(); focus(`[data-bm-page="${view.page}"]`); });
   on("[data-bm-prepare]", () => { const el = area.querySelector(".bm-prep"); el.focus({preventScroll:true}); el.scrollIntoView({block:"start"}); });
+  if (!readOnly) on("[data-bm-visit]", b=>visit?.(b.dataset.bmVisit));
+  on("[data-bm-top]", () => focus(".br-edition .br-status"));
   on("[data-bm-cue]", b => { view.cue = Number(b.dataset.bmCue); render(); focus(".bm-evidence"); });
   on("[data-bm-return]", () => { const i = view.cue; delete view.cue; render(); focus(`[data-bm-cue="${i}"]`); });
   on("[data-bm-replay]", () => replay?.(cues(report)[view.cue].replay));
@@ -286,6 +317,16 @@ export function bindMeeting(root, meeting, view, {render, save, replay, readOnly
     }
   });
   if (readOnly || frozen) return;
+  on("[data-bm-extra]", b=>{
+    ids.secondPlan=data.additionalPlans(bank,ids)[Number(b.dataset.bmExtra)].id;
+    view.dirty=true;
+    render(); focus(`[data-bm-extra="${b.dataset.bmExtra}"]`);
+  });
+  on("[data-bm-remove]", ()=>{
+    delete ids.secondPlan;
+    view.dirty=true;
+    render(); focus(".bm-extra summary");
+  });
   on("[data-bm-step]", b => {
     view.step = Number(b.dataset.bmStep);
     view.page = pageFor(groups[view.step].key);
@@ -296,6 +337,8 @@ export function bindMeeting(root, meeting, view, {render, save, replay, readOnly
     if (ids[g.key] !== item.id) {
       if (ids.fan === g.key) delete ids.fan;
       ids[g.key] = item.id;
+      if (g.key==="plan" && ids.secondPlan && !data.additionalPlans(bank,ids).some(o=>o.id===ids.secondPlan))
+        delete ids.secondPlan;
       const plans = bank.groups.find(group => group.key === "plan");
       if (plans && !data.choices(bank,plans,ids).some(p => p.id === ids.plan)) delete ids.plan;
       view.dirty = true;

@@ -3,7 +3,7 @@
 const ink = "#172535", muted = "#4A5867", rule = "#B8C4CF", grid = "#D4DDE5";
 const L = 36, R = 576, W = R - L;
 const finite = Number.isFinite;
-export const meetingTitle = report => "Board Meeting " + (report.week === 4 ? 1 : 2);
+export const meetingTitle = report => "Board Meeting " + report.week / 4;
 export const fanQuote = report => report.fan ? "“" + report.fan.replace(/^[“"]|[”"]$/g, "") + "”" : "";
 export const subheading = panel => [panel.intro, panel.subtitle].filter(Boolean).join(" ");
 
@@ -23,6 +23,13 @@ export function palette(team) {
 // Pick a common zero-based scale, including negative observations. Stacks
 // share a baseline and count a category's total just once.
 export function scaleFor(chart) {
+  // Only a line may use a nonzero lower bound. Keep the exact range the
+  // student saw, including its endpoints, in both downloadable formats.
+  if (chart.scale && (chart.type==="line" || chart.scale.lo<=0 && chart.scale.hi>=0)) {
+    const {lo,hi,step} = chart.scale;
+    const count = Math.round((hi-lo)/step);
+    return {lo,hi,step,ticks:Array.from({length:count+1},(_,i)=>Number((lo+i*step).toFixed(8)))};
+  }
   const stacked = chart.type === "stacked";
   const values = stacked ? chart.categories.map((_, i) =>
     chart.series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0)) :
@@ -40,15 +47,18 @@ export function scaleFor(chart) {
   return { lo:value(min), hi:value(max), step:increment, ticks:Array.from({length:max-min+1},(_,i)=>value(i+min)) };
 }
 
-function number(chart, n) {
+export function chartNumber(chart, n) {
   if (!finite(n)) return "–";
   const { format } = chart;
+  if (format === "money") return n.toLocaleString("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0});
+  if (format === "integer" && Math.abs(n)>=1000) return n.toLocaleString("en-US");
   if (format === "percent1" && n>0 && n<.05) return "<0.1%";
   if (format === "percent1" && n>=99.95 && n<100) return ">99.9%";
   const digits = ({ decimal3:3, decimal2:2, decimal1:1, percent1:1 })[format] ?? 0;
   const str = n.toFixed(digits);
   return (format === "decimal3" ? str.replace(/^(-?)0\./, "$1.") : str) + (format === "percent1" ? "%" : "");
 }
+const number=chartNumber;
 
 function page(report, measure) {
   const marks = [], {accent,pale,series} = palette(report.team);
@@ -90,8 +100,10 @@ function page(report, measure) {
 function masthead(p, report, n) {
   const {team, sportLabel, week} = report;
   const film = report.variant === "film-v1";
-  const title = week === 4 ? ["First five games","Personnel decisions"] : ["Since Meeting 1",film?"Film Room":"Coaching review"];
-  const topic = week === 4 ? ["Team performance","Roster report"] : ["Team development",film?"Practice plan":"Game decisions"];
+  const title = week === 12 ? ["Since Meeting 2","Ticket Office"] :
+    week === 4 ? ["First five games","Personnel decisions"] : ["Since Meeting 1",film?"Film Room":"Coaching review"];
+  const topic = week === 12 ? ["The Third Board Meeting","Home dates and outlook"] :
+    week === 4 ? ["Team performance","Roster report"] : ["Team development",film?"Practice plan":"Game decisions"];
   p.text("SM 400     /     WEEK " + week + " BOARD REPORT", L,36,10,243,true,p.accent);
   p.text((sportLabel + "     /     " + topic[n-1]).toUpperCase(),R,36,10,290,true,muted,"right");
   p.line(L,47,R,47,1.7,p.accent);
@@ -121,7 +133,11 @@ function chartLegend(p, chart, y, left, width) {
   let x=left+width-space;
   sizes.forEach((size,i)=>{
     const w=space*size/total;
-    p.rect(x,y+2,11,8,p.colors[i]);
+    if (chart.type==="line" && !chart.timeline) {
+      const color=i?muted:p.accent;
+      p.line(x,y+6,x+11,y+6,1.5,color);
+      p.marks.push({kind:"dot",x:x+5.5,y:y+6,r:3,open:!!i,color});
+    } else p.rect(x,y+2,11,8,p.colors[i]);
     p.text(chart.series[i].name,x+16,y+10,10.2,w-20,false,muted);
     x+=w;
   });
@@ -130,19 +146,31 @@ function columns(p, c, area, scale) {
   const {x,y,w,h}=area, n=c.categories.length, count=c.series.length;
   const labels=c.categories.map(label=>String(label).split("\n"));
   const multi=labels.some(parts=>parts.length>1);
+  const line=c.type==="line", dense=line && (n>8 || c.statKey==="ticketAttendance");
+  const marked=line && Number.isInteger(c.marker);
   const offset=Math.max(...scale.ticks.map(t=>p.measure(number(c,t),9.5,false)))+10;
-  const left=x+offset, top=y+15, bottom=y+h-(multi?32:19)-(scale.lo<0?13:0);
-  const gap=(w-offset)/n, bar=Math.min(62,gap*.71/count);
+  const edge=marked?10:0;
+  const left=x+offset+edge, top=y+(dense?6:15), bottom=y+h-(multi?32:19)-(scale.lo<0?13:0);
+  const gap=(w-offset-2*edge)/n, bar=Math.min(62,gap*.71/count);
   const point=v=>bottom-(bottom-top)*(v-scale.lo)/(scale.hi-scale.lo);
   const baseline=point(0);
-  scale.ticks.forEach(t=>{
+  const tickGap=(bottom-top)/(scale.ticks.length-1);
+  scale.ticks.forEach((t,i)=>{
+    if (tickGap<10 && i!==0 && i!==scale.ticks.length-1 &&
+        (i%2 || i===scale.ticks.length-2)) return;
     const yy=point(t);
     p.line(left,yy,x+w,yy,t===0 ? .8 : .6,t===0?muted:grid);
     p.text(number(c,t),left-7,yy+3.3,9.5,offset-7,false,muted,"right");
   });
   labels.forEach(([first,second],i)=>{
     const mid=left+gap*(i+.5), base=y+h-(multi?17:4);
-    p.text(first,mid,base,10.3,gap-3,true,ink,"center");
+    if (marked) {
+      // Every price remains a point at its true spacing. Reserve room for
+      // the selected price even when it falls close to another tick.
+      const stride=Math.ceil(38/gap);
+      if (i!==c.marker && (i%stride || Math.abs(i-c.marker)<stride)) return;
+    }
+    p.text(first,mid,base,10.3,marked?34:gap-3,true,marked && i===c.marker?p.accent:ink,"center");
     if(second) p.text(second,mid,base+13,9.8,gap-3,false,muted,"center");
   });
   c.series.forEach((s,j)=>{
@@ -152,16 +180,21 @@ function columns(p, c, area, scale) {
       const negative=value<0, color=p.colors[j];
       if (isLine && finite(value)) {
         if(i && finite(s.values[i-1])) p.line(mid-gap,point(s.values[i-1]),mid,yy,2.1,j?muted:p.accent);
-        p.marks.push({kind:"dot",x:mid,y:yy,r:3.3,open:!!j,color:j?muted:p.accent});
+        if (!marked) p.marks.push({kind:"dot",x:mid,y:yy,r:3.3,open:!!j,color:j?muted:p.accent});
       } else if (finite(value) && value!==0) {
         p.rect(center-bar*.48,Math.min(yy,baseline),bar*.96,Math.abs(yy-baseline),negative&&count===1?muted:color);
       }
       // For two lines the marks and exact axis provide the comparison. Do
       // not place labels from two nearly identical values on top of each other.
-      if (!isLine || count===1) p.text(s.labels?.[i] || number(c,value),center,
+      if (!isLine || count===1 && !dense && !marked) p.text(s.labels?.[i] || number(c,value),center,
         yy+(isLine ? (negative?14:-7) : (negative?11:-4)),10.6,count>1?bar-1:gap-4,true,j||negative?muted:p.accent,"center");
     });
   });
+  if (marked) {
+    const xx=left+gap*(c.marker+.5), yy=point(c.series[0].values[c.marker]);
+    p.line(xx,yy,xx,bottom,1.3,muted);
+    p.marks.push({kind:"dot",x:xx,y:yy,r:4.8,open:true,color:p.accent});
+  }
 }
 function bars(p, c, area, scale) {
   const {x,y,w,h}=area, stacked=c.type==="stacked", rows=c.categories.length, count=c.series.length;
@@ -289,10 +322,89 @@ function panel(p, data, index, top, end, opening=false) {
   else if(list.length) tables(p,list,area);
 }
 
+// Five selected exhibits share a duplex sheet. The financial ledger is
+// fixed so the audience can always see price, costs and both actual nets.
+function thirdMeeting(report,a,b) {
+  function exhibit(p,index,top,end) {
+    const data=report.panels[index];
+    const sections=["Team update","Week 9 practice","Week 10 Game Plan","Week 11 attendance","Week 11 revenue"];
+    p.line(L,top,R,top);
+    p.text("0"+(index+1),L,top+21,18.5,23,true,p.accent,"left",.72);
+    p.text(data?.title || sections[index],L+28,top+21,17,W-160,true,ink,"left",.9);
+    if (!data) {
+      p.text("Choose a graph for this section.",L+28,top+43,11,W-28,false,muted);
+      return;
+    }
+    p.text(sections[index].toUpperCase(),R,top+20,9.6,128,true,muted,"right");
+    const summary=p.prose(data.subtitle,10.7,2);
+    const note=p.prose(data.caption,10,2,muted);
+    summary.draw(top+26);
+    note.draw(end-note.height-6);
+    const y=top+30+summary.height;
+    const c=data.chart,h=end-y-note.height-9;
+    if (c.type==="bar" && c.series.length===2) {
+      // A revised schedule needs eight bars. Small multiples keep the
+      // minute labels legible while giving both games the same scale.
+      const scale=scaleFor(c), w=(W-20)/2;
+      c.series.forEach((s,i)=>{
+        const x=L+i*(w+20);
+        p.text(c.title+" · "+s.name,x,y+10,11.2,w,true,p.accent);
+        bars(p,{...c,series:[s]},{x,y:y+20,w,h:h-20},scale);
+      });
+    } else plot(p,c,{x:L,y,w:W,h});
+  }
+  report.metrics.forEach(({label,value},i)=>{
+    const x=L+i*W/4;
+    a.text(value,x,122,24,W/4-6,true,a.accent,"left",.8);
+    a.text(label,x,138,10.5,W/4-6,true,muted);
+  });
+  const headline=a.prose(report.story || "Select the development to highlight.",12.6,2,a.accent,true);
+  headline.draw(146);
+  const start=154+headline.height;
+  const height=(752-start)/3;
+  for(let i=0;i<3;i++) exhibit(a,i,start+i*height,start+(i+1)*height);
+
+  const ledger=report.sales;
+  b.text("TWO HOME DATES",L,113,10.2,125,true,b.accent);
+  b.text(report.totals.map(m=>m.label+"  "+m.value).join("      /      "),R,113,11.5,W-126,true,b.accent,"right");
+  const widths=columnWidths(ledger,W-25,b.measure);
+  const rowH=24;
+  [ledger.headers,...ledger.rows].forEach((row,i)=>{
+    const y=122+rowH*i;
+    if (!i) b.rect(L,y,W,rowH,b.pale);
+    else b.marks.push({kind:"opponent",index:i-1,x:L+2,y:y+2,w:20,h:20});
+    let x=L+25;
+    row.forEach((value,j)=>{
+      b.text(value,x+(j?widths[j]/2:0),y+16,10.9,widths[j]-6,!i||!j,i?ink:b.accent,j?"center":"left");
+      x+=widths[j];
+    });
+    b.line(L,y+rowH,R,y+rowH,.6);
+  });
+  const question=b.prose(fanQuote(report) || "Choose a board question.",14,2,b.accent,true);
+  const plan=b.prose(report.plan || "Choose a recommendation.",11.8,3);
+  const extra=b.prose(report.secondPlan,11.8,3);
+  const planTop=752-plan.height-32-extra.height-(report.secondPlan?5:0);
+  const fanTop=planTop-question.height-30;
+  const split=(200+fanTop)/2;
+  exhibit(b,3,200,split);
+  exhibit(b,4,split,fanTop);
+  b.line(L,fanTop,R,fanTop);
+  b.text("BOARD QUESTION",L,fanTop+15,10,W,true,b.accent);
+  question.draw(fanTop+19);
+  b.line(L,planTop,R,planTop,.9,b.accent);
+  b.text(report.secondPlan?"OUR RECOMMENDATIONS":"OUR RECOMMENDATION",L,planTop+16,10,W,true,b.accent);
+  plan.draw(planTop+21);
+  extra.draw(planTop+26+plan.height);
+}
+
 export function layoutBrief(report, measure) {
   const a=page(report,measure), b=page(report,measure), panels=report.panels;
   masthead(a,report,1);
   masthead(b,report,2);
+  if (report.week===12) {
+    thirdMeeting(report,a,b);
+    return {pages:[a.marks,b.marks],title:meetingTitle(report),width:612,height:792};
+  }
   report.metrics.forEach(({label,value},i)=>{
     const x=L+i*W/4;
     a.text(value,x,134,32,W/4-6,true,a.accent,"left",.74);

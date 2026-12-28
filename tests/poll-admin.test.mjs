@@ -121,7 +121,10 @@ test('legacy class settings, per-league overrides and read-only inspection respe
   assert.ok(controls.weekCatalog[10].implemented);
   assert.equal(controls.weeks.week11,false);
   assert.equal(controls.features.ticketOffice,false);
-  assert.ok(controls.weekCatalog.slice(11).every(entry => !entry.implemented));
+  assert.ok(controls.weekCatalog[11].implemented);
+  assert.equal(controls.weeks.week12,false);
+  assert.equal(controls.features.boardThird,false);
+  assert.ok(controls.weekCatalog.slice(12).every(entry => !entry.implemented));
   for (const action of ['admin.accounts.detail', 'admin.accounts.resetWeekPreview', 'admin.accounts.resetWeek']) {
     assert.equal(f.send(action, { sessionToken: accessCode, gameId }).error.code, 'AUTH');
   }
@@ -193,7 +196,7 @@ for (const sport of sports) test(sport + ' · inspect relocked ballot, actual ev
   const [target] = accountTargets([detail.account]);
   const { plan } = f.teacher('accounts.resetWeekPreview', { week: 'week5', target });
   assert.equal(plan.canReset, true);
-  assert.deepEqual(plan.affectedWeeks.map(entry => entry.key), ['week5', 'week6', 'week7', 'week8', 'week9', 'week10', 'week11']);
+  assert.deepEqual(plan.affectedWeeks.map(entry => entry.key), ['week5', 'week6', 'week7', 'week8', 'week9', 'week10', 'week11', 'week12']);
   assert.match(plan.affectedWeeks[0].summary, /submitted ballot.*2 Coaches Poll editions/);
   assert.deepEqual(f.db, before, 'inspection, dashboard and reset preview never write');
   for (let week = 1; week < 5; week++) {
@@ -216,7 +219,7 @@ for (const sport of sports) test(sport + ' · inspect relocked ballot, actual ev
   assert.deepEqual(f.db.rows[1], before.rows[1]);
   assert.deepEqual(f.db.features, before.features);
   assert.deepEqual(f.db.meta.accounts[gameId].weekOverrides, before.meta.accounts[gameId].weekOverrides);
-  assert.deepEqual(f.db.meta.audit.at(-1).details.affectedWeeks, ['week5', 'week6', 'week7', 'week8', 'week9', 'week10', 'week11']);
+  assert.deepEqual(f.db.meta.audit.at(-1).details.affectedWeeks, ['week5', 'week6', 'week7', 'week8', 'week9', 'week10', 'week11', 'week12']);
   const reset = f.detail();
   assert.equal(reset.progress.poll, null);
   assert.equal(reset.account.pollConfirmed, false);
@@ -420,7 +423,7 @@ for (const [index, sport] of sports.entries()) test(sport + ' · Game Day across
   const target = f.target();
   const { plan } = f.teacher('accounts.resetWeekPreview', { week: 'week6', target });
   assert.equal(plan.canReset, true);
-  assert.deepEqual(plan.affectedWeeks.map(w => w.key), ['week6', 'week7', 'week8', 'week9', 'week10', 'week11']);
+  assert.deepEqual(plan.affectedWeeks.map(w => w.key), ['week6', 'week7', 'week8', 'week9', 'week10', 'week11', 'week12']);
   assert.deepEqual(f.db, before);
   for (const key of ['expectedVersion', 'expectedRecordVersion']) {
     assert.equal(f.send('admin.accounts.resetWeek', { sessionToken, week: 'week6', confirmation: 'RESET WEEK 6',
@@ -498,6 +501,7 @@ async function portal(renderCoach) {
   const { renderPoll, renderPollEvidence } = await import('../site/assets/poll.js');
   const { renderGameDay } = await import('../site/assets/game-day.js');
   const { renderTicketOffice } = await import('../site/assets/ticket-office.js');
+  const { renderMeeting } = await import('../site/assets/meeting.js');
   const { currentLeague, renderSeasonHome, renderSeasonResults } = await import('../site/assets/season.js');
   const { renderPressRow } = await import('../site/assets/press-row.js');
   const { createAdminSession } = await import('../site/assets/admin-api.js');
@@ -505,7 +509,7 @@ async function portal(renderCoach) {
   const context = vm.createContext({
     document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, SPORT_IDS: sports,
     featuresForProgress, renderPoll, renderPollEvidence, renderGameDay, renderCoach, RankingCore: Ranking, currentLeague, renderSeasonHome, renderSeasonResults, renderPressRow,
-    renderTicketOffice, esc: escapeText, money: String, localDate
+    renderTicketOffice, renderMeeting, esc: escapeText, money: String, localDate
   });
   vm.runInContext(js.slice(0, js.lastIndexOf('\nif (!isAdminLocation(location.href))')) + `
     session={authenticated:true,hasPending:false};
@@ -575,7 +579,8 @@ test('instructor markup and View as Student isolate saved poll history, media an
   assert.match(ui.settings(), /data-global-week="week9"/);
   assert.match(ui.settings(), /data-global-week="week10"/);
   assert.match(ui.settings(), /data-global-week="week11"/);
-  assert.doesNotMatch(ui.settings(), /data-global-week="week12"/);
+  assert.match(ui.settings(), /data-global-week="week12"/);
+  assert.doesNotMatch(ui.settings(), /data-global-week="week13"/);
   const f = service('womens-soccer');
   f.override('week5', true);
   const ready = await ui.read(f.detail());
@@ -867,7 +872,7 @@ for (const [idx, sport] of sports.entries()) test(sport + ' · Week 7 transport,
   const target = f.target();
   const { plan } = f.teacher('accounts.resetWeekPreview', { week: 'week7', target });
   assert.equal(plan.canReset, true);
-  assert.deepEqual(plan.affectedWeeks.map(w => w.key), ['week7', 'week8', 'week9', 'week10', 'week11']);
+  assert.deepEqual(plan.affectedWeeks.map(w => w.key), ['week7', 'week8', 'week9', 'week10', 'week11', 'week12']);
   assert.deepEqual(f.db, before);
   f.teacher('accounts.resetWeek', { target, week: 'week7', confirmation: 'RESET WEEK 7' });
   assert.deepEqual(f.db.events.slice(-2), ['backup', 'commit']);
@@ -980,7 +985,7 @@ for (const week of [4,8]) test('Week ' + week + ' · meeting access, idempotency
   assert.deepEqual(inspection.progress.boardReports[meeting].brief.bank,bank);
   const target = f.target();
   const {plan} = f.teacher('accounts.resetWeekPreview',{week:key,target});
-  assert.equal(plan.affectedWeeks.at(-1).key,'week11');
+  assert.equal(plan.affectedWeeks.at(-1).key,'week12');
   assert.deepEqual(f.db,snapshot);
   if (week === 8) {
     for (const earlier of ['week4','week5','week6','week7']) {
@@ -1031,4 +1036,56 @@ test('Coaching append responses match a full reload, recover under contention an
     assert.deepEqual(record,validateRecord(f.send('student.get',{accessCode}).data.record));
   }
   assert.equal(record.league.coach.stage,'finish');
+});
+
+test('Week 12 shows the instructor both editions after relock and keeps student preview read-only', {
+  skip:!['PracticeModel','StrategyModel','TicketModel'].every(name=>existsSync(
+    new URL('../.local/deployment/'+name+'.gs',import.meta.url)))
+},async()=>{
+  const {ready}=require('./fixtures/third.cjs');
+  const {pick}=require('./fixtures/meetings.cjs');
+  const ui=await portal(),sport='womens-volleyball';
+  const f=service(sport,false,ready(sport));
+  const page='board-meeting-3';
+  const review=async()=>{
+    const before=copy(f.db);
+    const item=await ui.read(f.detail());
+    const inspect=ui.show(item,page), preview=ui.show(item,page,true);
+    for(const html of [inspect,preview]) {
+      assert.doesNotMatch(html,/data-save-report|data-bm-start|data-bm-option|data-reset-week|data-account-operation|data-rename-team/);
+    }
+    assert.equal(item.account.loginCount,0);
+    assert.deepEqual(f.db,before);
+    return {item,inspect,preview};
+  };
+  f.override('week12',true);
+  const initial=await review();
+  assert.match(initial.inspect,/No Week 12 draft/);
+  assert.match(ui.show(initial.item,'overview',true),/data-week-assignment="week12"/);
+  const {bank}=initial.item.record.league.boardReports.meeting3.brief;
+  const save=(choices,confirmed=false)=>f.write('boardReport',{meeting:'meeting3',selection:{version:2,choices},confirmed});
+  const choices=pick(bank), revision=pick(bank,1);
+  save({team:choices.team});
+  const draft=await review();
+  assert.equal(draft.item.account.thirdReportDraft,true);
+  assert.match(draft.inspect,/Saved draft/);
+  save(choices,true);
+  const saved=await review();
+  assert.doesNotMatch(ui.show(saved.item,'overview',true),/data-week-assignment="week12"/);
+  for(const html of [saved.inspect,saved.preview]) {
+    assert.match(html,/Week 12 complete/);
+    assert.match(html,/data-bm-export="downloadReport"/);
+    assert.match(html,/data-bm-export="downloadSlides"/);
+  }
+  save(revision);
+  f.override('week12',false);
+  const locked=await review();
+  assert.match(locked.inspect,/Week 12 complete/);
+  assert.match(locked.inspect,/data-bm-switch/);
+  assert.match(locked.preview,/currently locked/);
+  assert.doesNotMatch(locked.preview,/data-detail-tab="board-meeting-3"|data-bm-export/);
+  assert.equal(locked.item.record.league.boardReports.meeting3,undefined);
+  const brief=locked.item.progress.boardReports.meeting3.brief;
+  assert.deepEqual(brief.confirmed.choices,choices);
+  assert.deepEqual(brief.draft.choices,revision);
 });

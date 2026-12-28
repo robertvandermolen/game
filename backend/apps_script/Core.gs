@@ -22,7 +22,8 @@ var SportsStorage = (function () {
     week8: ['boardFollowUp'],
     week9: ['practiceFacility'],
     week10: ['gamePlan'],
-    week11: ['ticketOffice']
+    week11: ['ticketOffice'],
+    week12: ['boardThird']
   };
   var WEEK_RULES = WEEK_KEYS.map(function (key) {
     return { key: key, implemented: !!WEEK_FEATURES[key], features: WEEK_FEATURES[key] || [] };
@@ -205,10 +206,17 @@ var SportsStorage = (function () {
     };
   }
 
+  // Both the read scope and the transaction journal must agree on this
+  // boundary. Meetings 1 and 2 still read anonymous class usage at start.
+  function singleRowWrite(request) {
+    return ['student.league.coach','student.league.fixture','student.league.practice'].indexOf(request.action) >= 0 ||
+      (request.action === 'student.league.boardReport' && request.meeting === 'meeting3');
+  }
+
   function defaultFeatures() {
     return { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true,
       recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false,
-      currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false, practiceFacility: false, gamePlan: false, ticketOffice: false };
+      currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false, practiceFacility: false, gamePlan: false, ticketOffice: false, boardThird: false };
   }
 
   // Old permissions are interpreted without rewriting any league or code. Week 1
@@ -304,7 +312,7 @@ var SportsStorage = (function () {
       }
       // Project only bounded historical evidence, independently of earlier
       // weeks' interactive screens. Never attach stored reports directly.
-      if (flags.boardReports || flags.boardFollowUp)
+      if (flags.boardReports || flags.boardFollowUp || flags.boardThird)
         league.boardReports = LeagueCore.boardRules().project(state.league, league, league.season, flags);
       if ((flags.coachesPoll || flags.gameDay) && state.league.poll) {
         // Each relock restores the last visible checkpoint on a copy.
@@ -612,7 +620,8 @@ var SportsStorage = (function () {
       // The record, never the submitted fixture number, selects the access gate.
       var tactical = isFixture && current.progression.completedWeeks.week9;
       var ticketed = isFixture && current.progression.completedWeeks.week10;
-      var required = ticketed ? 'ticketOffice' : tactical ? 'gamePlan' : isFixture || isPractice ? 'practiceFacility' : isCoach ? 'coach' : isDay ? 'gameDay' : isAdvance || isBallot ? 'coachesPoll' : isReport ? (request.meeting === 'meeting2' ? 'boardFollowUp' : 'boardReports') : isLineup ? 'startingLineup' : isSeason ? 'currentSeason' : isPlayingTime ? 'playingTime' : 'recruiting';
+      var reportFeature = request.meeting === 'meeting3' ? 'boardThird' : request.meeting === 'meeting2' ? 'boardFollowUp' : 'boardReports';
+      var required = ticketed ? 'ticketOffice' : tactical ? 'gamePlan' : isFixture || isPractice ? 'practiceFacility' : isCoach ? 'coach' : isDay ? 'gameDay' : isAdvance || isBallot ? 'coachesPoll' : isReport ? reportFeature : isLineup ? 'startingLineup' : isSeason ? 'currentSeason' : isPlayingTime ? 'playingTime' : 'recruiting';
       if (request.action !== 'student.league.initialize' && (!current.features[required] || (required === 'recruiting' && recruitingClosed))) {
         fail('FEATURE_LOCKED', 'This activity is currently locked by your instructor.', false);
       }
@@ -831,7 +840,9 @@ var SportsStorage = (function () {
       if (request.action === 'student.league.playingTime' && (!plainObject(request.decision) || typeof request.confirmed !== 'boolean')) fail('VALIDATION', 'Supply a playing-time decision and a confirmation flag.', false);
       if (request.action === 'student.league.playingTime') requireFields(request.decision, ['starterId', 'reserveId', 'statisticId', 'adjustment']);
       if (request.action === 'student.league.boardReport' && (!plainObject(request.selection) || typeof request.confirmed !== 'boolean' ||
-          !(request.meeting === 'meeting1' || request.meeting === 'meeting2' && request.selection.version === 2))) fail('VALIDATION', 'Supply a supported board meeting, report selections and confirmation flag.', false);
+          !(request.meeting === 'meeting1' || request.meeting === 'meeting2' && request.selection.version === 2 ||
+            request.meeting === 'meeting3' && request.selection.version === 2 && plainObject(request.selection.choices) &&
+            request.selection.start === undefined))) fail('VALIDATION', 'Supply a supported board meeting, report selections and confirmation flag.', false);
       if (['student.league.gameDay', 'student.league.coach', 'student.league.fixture', 'student.league.practice'].indexOf(request.action) >= 0 && !plainObject(request.change))
         fail('VALIDATION', 'Supply a Game Day action.', false);
       // Reject oversized queues before waiting on the class lock. The coach
@@ -860,7 +871,8 @@ var SportsStorage = (function () {
         // must share the same lock as the subsequent version read and write.
         requireConfigured();
         if (dependencies.recover) dependencies.recover();
-        var scoped = !!dependencies.recordStudentActivity && ['student.league.coach','student.league.fixture','student.league.practice','student.replay','student.get','student.login','student.logout'].indexOf(request.action) >= 0 && typeof request.accessCode === 'string';
+        var scoped = !!dependencies.recordStudentActivity && typeof request.accessCode === 'string' &&
+          (singleRowWrite(request) || ['student.replay','student.get','student.login','student.logout'].indexOf(request.action) >= 0);
         var rows = repository.readAll(scoped ? dependencies.hash(request.accessCode) : undefined);
         if (rows.length > MAX_GAMES) throw new Error('Stored games exceed the schema limit.');
         if (rows.some(function (row) { return constantEqual(row.codeHash, dependencies.adminTokenHash); })) {
@@ -949,6 +961,7 @@ var SportsStorage = (function () {
   return {
     createService: createService,
     normalizeFeatures: normalizeFeatures,
+    singleRowWrite: singleRowWrite,
     weeksForFeatures: weeksForFeatures,
     resolveWeekAccess: resolveWeekAccess,
     weekRules: function () { return WEEK_RULES.map(function (rule) { return { key: rule.key, implemented: rule.implemented, features: rule.features.slice() }; }); },

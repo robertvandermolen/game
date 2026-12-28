@@ -5,8 +5,8 @@ import { workingButton } from "./working.js?v=20261223-progress";
 import { targetFrequency } from "./season.js?v=20261227-seats";
 import { meeting1, reportSelection, selectedEvidence, validTarget } from "./board-data.js?v=20261223-board";
 
-const loadPDF = () => import("./board-pdf.js?v=20261227-seats");
-const loadSlides = () => import("./board-slides.js?v=20261227-seats");
+const loadPDF = () => import("./board-pdf.js?v=20261227-third");
+const loadSlides = () => import("./board-slides.js?v=20261227-third");
 const paths = {
   report: "M5 3h10l4 4v14H5z M14 3v5h5 M9 17v-3m3 3V9m3 8v-5",
   download: "M12 3v12m-5-5 5 5 5-5 M4 15v5h16v-5",

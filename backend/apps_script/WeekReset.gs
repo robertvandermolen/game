@@ -110,6 +110,16 @@ var WeekResetCore = (function () {
       description: 'Clear pricing, promotions, both home games and their recordings, financial results and comparison. Restore the Week 10 standings, polls and rankings. Preserve both Game Plan results.',
       hasProgress: function (league) { return !!league.fixtures && leagueRules().fixtureRules().has11(league); },
       clear: function (league) { if (league.fixtures) leagueRules().fixtureRules().clear11(league); }
+    },
+    week12: {
+      label: 'Week 12 · The Third Board Meeting',
+      description: 'Clear the third report, draft, graph choices and frozen evidence. Keep all games, earlier reports, practice, game plans and ticket sales.',
+      hasProgress: function (league) { return !!(league.boardReports && league.boardReports.meeting3); },
+      clear: function (league) {
+        if (!league.boardReports) return;
+        delete league.boardReports.meeting3;
+        if (!Object.keys(league.boardReports).length) delete league.boardReports;
+      }
     }
   };
   function normalizedRules(rules) {

@@ -21,7 +21,8 @@ Week 7 clears the coached game and review and restores the Week 6 checkpoint.
 Week 8 clears Board Meeting 2. Week 9 clears the practice archive and its
 two games. Week 10 clears the two Game Plan fixtures and their tactical
 evidence. [Week 11](week11-architecture.md) clears both ticket commitments,
-their financial comparison and the two home fixtures. Each reset removes
+their financial comparison and the two home fixtures. [Week 12](week12-architecture.md)
+clears the third meeting's evidence, draft and confirmation. Each reset removes
 later rounds and their films while retaining all earlier recordings.
 Resets after Week 3 retain Playing Time. The active plan applies to the next
 unstarted game when the selected starter and reserve still hold those roles. Earlier

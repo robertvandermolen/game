@@ -379,7 +379,18 @@ var BoardCore = (function () {
   // Drafts and confirmations retain independent IDs into the same immutable
   // bank, including the exact prep sources, artwork and option order.
   function data() { return typeof MeetingData !== 'undefined' ? MeetingData : require('../../site/assets/meeting-data.js'); }
-  function storageKey(id) { return id === 'meeting2' ? id : 'briefing1'; }
+  function storageKey(id) { return id === 'meeting1' ? 'briefing1' : id; }
+  function meetingWeek(key) { return key === 'meeting3' ? 12 : key === 'meeting2' ? 8 : 4; }
+  // Unlike the class-balanced starts in weeks 4 and 8, the third meeting
+  // uses only this league's recorded facts and deterministic ordering. A
+  // projection is disposable until a revision-checked first save freezes it.
+  function thirdBank(state, league) {
+    var third = typeof BoardThird !== 'undefined' ? BoardThird : require('./BoardThird.gs');
+    var bank = third.build(state, league);
+    if (!bank) fail('Finish the earlier assignments first.');
+    data().validate(bank, 12, state.sportKey);
+    return bank;
+  }
   function usage(rows, sport, id) {
     var counts = Object.create(null);
     rows.forEach(function (row) {
@@ -458,13 +469,16 @@ var BoardCore = (function () {
   }
   function saveBrief(state, league, action, counts) {
     var next = copy(state.boardReports || {}), key = storageKey(action.meetingId);
-    var week = key === 'meeting2' ? 8 : 4, saved = next[key], input = action.selection;
+    var week = meetingWeek(key), saved = next[key], input = action.selection;
     if (input.start === true) {
       fields(input, ['version','start']);
-      if (action.confirm || saved) fail('This meeting has already started. Reload your saved report.');
+      if (week === 12 || action.confirm || saved) fail('This meeting has already started. Reload your saved report.');
       saved = { version: 2, bank: begin(state, league, week, counts), startedAt: action.recordedAt, confirmed: null };
     } else {
       fields(input, ['version','choices']);
+      if (week === 12 && !saved) {
+        saved = { version: 2, bank: copy(thirdBank(state, league)), startedAt: action.recordedAt, confirmed: null };
+      }
       if (!saved || !object(input.choices)) fail('Start this report before saving your selections.');
       data().resolve(saved.bank, input.choices, action.confirm);
     }
@@ -482,9 +496,9 @@ var BoardCore = (function () {
   }
   function validate(reports, sport) {
     if (reports == null) return;
-    fields(reports, ['meeting1', 'briefing1', 'meeting2']);
+    fields(reports, ['meeting1', 'briefing1', 'meeting2', 'meeting3']);
     Object.keys(reports).forEach(function (id) {
-      if (id !== 'meeting1') return checkBrief(reports[id], id === 'meeting2' ? 8 : 4, sport);
+      if (id !== 'meeting1') return checkBrief(reports[id], meetingWeek(id), sport);
       var stored = reports[id], definition = DEFINITIONS[id];
       fields(stored, ['version', 'draft', 'confirmed']);
       if (stored.version !== definition.version || !stored.draft && !stored.confirmed) fail();
@@ -523,12 +537,17 @@ var BoardCore = (function () {
     });
     if (flags ? flags.boardFollowUp : state.boardReports && state.boardReports.meeting2)
       result.meeting2 = { brief: briefView(state, 'meeting2', 8) };
+    if (flags ? flags.boardThird : state.boardReports && state.boardReports.meeting3) {
+      var brief = briefView(state, 'meeting3', 12);
+      if (!brief.bank) brief.bank = thirdBank(state, league);
+      result.meeting3 = { brief: brief };
+    }
     return result;
   }
   function save(state, league, action, counts) {
     fields(action, ['type', 'meetingId', 'selection', 'confirm', 'recordedAt']);
     var id = action.meetingId;
-    if (action.type !== undefined && action.type !== 'boardReport' || (id !== 'meeting1' && id !== 'meeting2') ||
+    if (action.type !== undefined && action.type !== 'boardReport' || ['meeting1','meeting2','meeting3'].indexOf(id) < 0 ||
         typeof action.confirm !== 'boolean' || !validDate(action.recordedAt)) fail('Choose an available board meeting.');
     if (object(action.selection) && action.selection.version === 2) return saveBrief(state, league, action, counts);
     if (id !== 'meeting1' || state.boardReports && state.boardReports.briefing1)

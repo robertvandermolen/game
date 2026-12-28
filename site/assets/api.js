@@ -1,5 +1,5 @@
 import {} from "./ticket-math.js?v=20261227-seats";
-import {} from "./meeting-data.js?v=20261226-room1";
+import {} from "./meeting-data.js?v=20261227-third";
 import {} from "./rankings.js?v=20261225-experts";
 import { meeting1, reportSelection, selectedEvidence } from "./board-data.js?v=20261223-board";
 import { SPORT_IDS } from "./catalog.js?v=20261221-week2";
@@ -38,7 +38,7 @@ export function validateApiUrl(value) {
 }
 
 export const DEFAULT_BRANDING = Object.freeze({ homeCity: "", nickname: "", primaryColor: "#0D2C6C", secondaryColor: "#61AEE1", logoId: "mustangs" });
-export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false, practiceFacility: false, gamePlan: false, ticketOffice: false });
+export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false, practiceFacility: false, gamePlan: false, ticketOffice: false, boardThird: false });
 const logoIds = ["foxes", "comets", "summit", "tempest", "wings", "breakers", "royals", "pilots", "mustangs", "anchors", "guardians", "inferno"];
 
 export function validateBranding(value, final = false) {
@@ -424,7 +424,7 @@ function boardReportsProjection(value, sportKey) {
   const meeting = object(value).meeting1;
   function readBrief(raw, week) {
     const { version, bank, draft, confirmed } = object(raw);
-    if (version !== 2 || raw.week !== week || !!bank !== !!(draft || confirmed)) projectionError();
+    if (version !== 2 || raw.week !== week || (week === 12 ? !bank : !!bank !== !!(draft || confirmed))) projectionError();
     if (bank) {
       try {
         globalThis.MeetingData.validate(bank, week, sportKey);
@@ -458,7 +458,8 @@ function boardReportsProjection(value, sportKey) {
     draft: revision(meeting.draft, false), confirmed: revision(meeting.confirmed, true),
     ...(meeting.brief ? { brief: readBrief(meeting.brief, 4) } : {}) };
   if (value.meeting2) reports.meeting2 = { brief: readBrief(value.meeting2.brief, 8) };
-  if (!reports.meeting1 && !reports.meeting2) projectionError();
+  if (value.meeting3) reports.meeting3 = { brief: readBrief(value.meeting3.brief, 12) };
+  if (!reports.meeting1 && !reports.meeting2 && !reports.meeting3) projectionError();
   return reports;
 }
 
@@ -890,7 +891,7 @@ export function validateRecord(record) {
   const features = { ...DEFAULT_FEATURES };
   if (record.features != null) {
     for (const key of Object.keys(features)) {
-      if (["recruiting", "recruitingHistory", "statisticalRates", "playerComparisons", "startingLineup", "currentSeason", "performanceAnalysis", "playingTime", "boardReports", "coachesPoll", "gameDay", "coach", "boardFollowUp", "practiceFacility", "gamePlan", "ticketOffice"].includes(key) && record.features[key] === undefined) continue;
+      if (["recruiting", "recruitingHistory", "statisticalRates", "playerComparisons", "startingLineup", "currentSeason", "performanceAnalysis", "playingTime", "boardReports", "coachesPoll", "gameDay", "coach", "boardFollowUp", "practiceFacility", "gamePlan", "ticketOffice", "boardThird"].includes(key) && record.features[key] === undefined) continue;
       if (typeof record.features[key] !== "boolean" || (key === "traditionalScouting" && record.features[key] !== true)) {
         throw new ApiError("TRANSPORT", "The server returned invalid feature settings.", { uncertain: true });
       }
@@ -915,6 +916,10 @@ export function validateRecord(record) {
     progression.unlockedWeeks.week10 && Array.from({length:9}, (_,i) => progression.completedWeeks["week"+(i+1)]).every(Boolean);
   const ticketAccess = features.ticketOffice && league?.complete && progression?.availableWeeks.week11 &&
     progression.unlockedWeeks.week11 && Array.from({length:10}, (_,i) => progression.completedWeeks["week"+(i+1)]).every(Boolean);
+  const thirdAccess = features.boardThird && league?.complete && progression?.availableWeeks.week12 &&
+    progression.unlockedWeeks.week12 && Array.from({length:11}, (_,i) => progression.completedWeeks["week"+(i+1)]).every(Boolean);
+  if (!!league?.boardReports?.meeting3 !== !!thirdAccess || thirdAccess &&
+      !!league.boardReports.meeting3.brief.confirmed !== progression.completedWeeks.week12) projectionError();
   if (!!league?.ticketOffice !== !!ticketAccess || league?.ticketOffice &&
       !!league.ticketOffice.summary !== progression.completedWeeks.week11 ||
       league?.gamePlan?.results.some(r=>r.ticket) || league?.fixtures?.results.some(r=>r.ticket)) projectionError();
@@ -1251,11 +1256,13 @@ export function createSession(api) {
       return exclusive(async () => {
         if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
         if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
-        const second = meeting === "meeting2";
+        const feature = meeting === "meeting3" ? "boardThird" : meeting === "meeting2" ? "boardFollowUp" :
+          meeting === meeting1.id ? "boardReports" : null;
         const invalid = () => new ApiError("VALIDATION", "Check your evidence selections before saving the report.");
-        if (meeting !== meeting1.id && !second || second && edits?.version !== 2 || typeof confirmed !== "boolean") throw invalid();
+        if (!feature || meeting !== meeting1.id && edits?.version !== 2 || typeof confirmed !== "boolean" ||
+            meeting === "meeting3" && edits.start !== undefined) throw invalid();
         const report = record.league?.boardReports?.[meeting];
-        if (!record.features[second ? "boardFollowUp" : "boardReports"] || !report) throw new ApiError("FEATURE_LOCKED", "This activity is currently locked.");
+        if (!record.features[feature] || !report) throw new ApiError("FEATURE_LOCKED", "This activity is currently locked.");
         let selection;
         if (edits?.version === 2) {
           if (edits.start === true && !confirmed && report.brief && !report.brief.bank) selection = { version: 2, start: true };

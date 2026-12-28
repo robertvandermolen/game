@@ -4,7 +4,7 @@ import { metricLegend } from "./stat-help.js?v=20261227-seats";
 import PptxGenJS from "./vendor/pptxgen.bundle.js?v=4.0.1";
 import { finishSlides } from "./board-slide-package.js?v=20261226-room1";
 import { meeting1, selectedEvidence } from "./board-data.js?v=20261223-board";
-import { teamArt } from "./board-pdf.js?v=20261227-seats";
+import { teamArt } from "./board-pdf.js?v=20261227-third";
 import { renderPortrait } from "./portraits/index.mjs?v=20261225-analytics";
 import { targetFrequency } from "./season.js?v=20261227-seats";
 

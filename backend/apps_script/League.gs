@@ -1043,6 +1043,10 @@ var LeagueCore = (function () {
       if (Object.keys(action).some(function (key) { return ['type', 'meetingId', 'selection', 'confirm', 'recordedAt'].indexOf(key) === -1; })) fail('VALIDATION', 'Choose a supported report action.');
       if (action.meetingId === 'meeting2' && (!facts.week4 || !facts.week5 || !facts.week6 || !facts.week7))
         fail('VALIDATION', 'Finish the first seven weeks and save your Coaching Review first.');
+      if (action.meetingId === 'meeting3') {
+        for (var week = 4; week <= 11; week++) if (!facts['week' + week])
+          fail('VALIDATION', 'Finish Weeks 1–11 before preparing the third board report.');
+      }
       var reportNext = copy(state);
       reportNext.boardReports = boardRules().save(state, project(state, organization), action, reportUsage);
       return validate(reportNext, organization);
@@ -1128,7 +1132,8 @@ var LeagueCore = (function () {
       week8: !!(state.boardReports && state.boardReports.meeting2 && state.boardReports.meeting2.confirmed),
       week9: !!state.fixtures && practiceRules().ready(state.practice) && fixtureRules().complete(state),
       week10: !!state.fixtures && fixtureRules().complete10(state),
-      week11: !!state.fixtures && fixtureRules().complete11(state) };
+      week11: !!state.fixtures && fixtureRules().complete11(state),
+      week12: !!(state.boardReports && state.boardReports.meeting3 && state.boardReports.meeting3.confirmed) };
   }
 
   function practiceRules() { return typeof PracticeCore !== 'undefined' ? PracticeCore : require('./Practice.gs'); }

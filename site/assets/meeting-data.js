@@ -3,14 +3,19 @@
 var MeetingData = (function () {
   'use strict';
   var keys = { 4: ['team', 'game', 'signing', 'lineup', 'usage', 'plan'],
-    8: ['team', 'ranking', 'defend', 'reconsider', 'plan'] };
+    8: ['team', 'ranking', 'defend', 'reconsider', 'plan'],
+    12: ['team', 'practice', 'tactics', 'attendance', 'finance', 'story', 'plan'] };
   function sectionKeys(bank) {
+    if (bank.week === 12) {
+      if (bank.variant !== 'third-v1') fail();
+      return keys[12];
+    }
     if (bank.variant === undefined) return keys[bank.week];
     if (bank.week !== 8 || bank.variant !== 'film-v1') fail();
     return ['team', 'ranking', 'film', 'tradeoff'];
   }
   function fail() {
-    var e = new Error('Choose available evidence for this meeting and check the fan question and plan.');
+    var e = new Error('Choose available evidence for this meeting and check your question and plan.');
     e.leagueCode = e.code = 'VALIDATION';
     throw e;
   }
@@ -19,9 +24,17 @@ var MeetingData = (function () {
     var parent = bank.week === 4 ? 'usage' : 'reconsider';
     return group.options.filter(function (item) { return !item.dependsOn || item.dependsOn === ids[parent]; });
   }
+  function additionalPlans(bank, ids) {
+    if (bank.week !== 12 || !ids.plan) return [];
+    var options = bank.groups.find(function (g) { return g.key === 'plan'; }).options;
+    var first = options.find(function (o) { return o.id === ids.plan; });
+    function area(o) { return o.angle === 'promotion' ? 'price' : o.angle; }
+    return first ? options.filter(function (o) { return area(o) !== area(first); }) : [];
+  }
   function resolve(bank, ids, complete) {
     if (!object(bank) || bank.version !== 2 || !keys[bank.week] || !object(ids) ||
-        Object.keys(ids).some(function (key) { return key !== 'fan' && sectionKeys(bank).indexOf(key) < 0; })) fail();
+        Object.keys(ids).some(function (key) { return key !== 'fan' && !(bank.week === 12 && key === 'secondPlan') &&
+          sectionKeys(bank).indexOf(key) < 0; })) fail();
     var selected = {}, panels = [], fans = [], pending = [];
     bank.groups.forEach(function (group) {
       var key = group.key, id = ids[key];
@@ -29,13 +42,17 @@ var MeetingData = (function () {
       if (!item && id !== undefined) fail();
       if (!item) pending.push(key);
       selected[key] = item;
-      if (key === 'plan' || key === 'signing') return;
+      if (key === 'plan' || key === 'signing' || key === 'story') return;
       if (item && item.fan) fans.push({ id: key, text: item.fan, panel: panels.length });
       panels.push(item && item.panel || null);
     });
     var fan = fans.find(function (f) { return f.id === ids.fan; });
     if (!fan && ids.fan !== undefined) fail();
     if (!fan) pending.push('fan');
+    if (ids.secondPlan !== undefined) {
+      selected.secondPlan = additionalPlans(bank, ids).find(function (o) { return o.id === ids.secondPlan; });
+      if (!selected.secondPlan) fail();
+    }
     if (complete && pending.length) fail();
     return { selected: selected, panels: panels, fans: fans, fan: fan, pending: pending };
   }
@@ -73,11 +90,17 @@ var MeetingData = (function () {
       });
       return p;
     });
-    return { version: 2, week: bank.week, sportKey: bank.sportKey, sportLabel: bank.sportLabel,
+    var report = { version: 2, week: bank.week, sportKey: bank.sportKey, sportLabel: bank.sportLabel,
       team: bank.team, metrics: bank.metrics, panels: panels, confirmed: !!confirmed,
       variant: bank.variant, plan: bank.variant === 'film-v1' ? bank.practice : selected.plan ? selected.plan.text : '',
       fan: result.fan ? result.fan.text : '',
       fanPanel: result.fan ? result.fan.panel : null };
+    if (bank.week === 12) {
+      report.story = selected.story ? selected.story.text : '';
+      if (selected.secondPlan) report.secondPlan = selected.secondPlan.text;
+      ['sales','totals','opponents','rivals','tactics'].forEach(function (key) { report[key] = bank[key]; });
+    }
+    return report;
   }
   function validTable(t) {
     return object(t) && Array.isArray(t.headers) && t.headers.length > 0 &&
@@ -87,6 +110,12 @@ var MeetingData = (function () {
     if (!object(bank) || bank.week !== week || bank.sportKey !== sport || bank.version !== 2 || !object(bank.team) ||
         !Array.isArray(bank.groups) || bank.groups.length !== sectionKeys(bank).length ||
         !Array.isArray(bank.metrics) || bank.metrics.length !== 4) fail();
+    if (week === 12) {
+      if (!validTable(bank.sales) || !validTable(bank.tactics) || !Array.isArray(bank.totals) ||
+          ![bank.opponents,bank.rivals].every(function (teams) {
+            return Array.isArray(teams) && teams.length === 2 && teams.every(object);
+          })) fail();
+    }
     if (bank.variant === 'film-v1') {
       var graph = bank.timeline;
       function validSeries(values) {
@@ -107,16 +136,28 @@ var MeetingData = (function () {
         if (!item || typeof item.id !== 'string' || !item.id || item.id.length > 160 || seen[item.id] ||
             !item.label || !item.angle || !item.detail) fail();
         seen[item.id] = true;
-        if (g.key === 'plan') { if (!item.text) fail(); return; }
+        if (g.key === 'plan' || g.key === 'story') { if (!item.text) fail(); return; }
         var p = g.key === 'signing' ? item : item.panel;
         if (!p || !(p.title || item.intro) || !Array.isArray(p.prep) || !p.prep.length ||
             p.tables && !p.tables.every(validTable)) fail();
         if (item.fan) fan = true;
         p.prep.forEach(function (cue) {
-          if (!cue.task || !cue.question || !cue.source || !cue.title ||
+          if (!cue.task || (week !== 12 && !cue.question) || !cue.source || !cue.title ||
               (cue.tables || []).some(function (t) { return !validTable(typeof t === 'string' ? bank.sources[t] : t); })) fail();
         });
         var c = p.chart;
+        if (week === 12) {
+          if (!c || !item.fan || !c.title || ['column','line','bar'].indexOf(c.type) < 0 ||
+              !Array.isArray(c.categories) || !Array.isArray(c.series)) fail();
+          if (c.marker != null && (!Number.isInteger(c.marker) || c.marker < 0 || c.marker >= c.categories.length)) fail();
+          var scale = c.scale;
+          if (scale && (![scale.lo,scale.hi,scale.step].every(Number.isFinite) || scale.lo >= scale.hi ||
+              scale.step <= 0 || (scale.hi - scale.lo)/scale.step > 20 ||
+              (c.type !== 'line' && (scale.lo > 0 || scale.hi < 0)) ||
+              c.series.some(function (s) {
+                return s.values.some(function (v) { return v !== null && (v < scale.lo || v > scale.hi); });
+              }))) fail();
+        }
         if (c && (!c.categories.length || !c.series.length || c.series.some(function (s) {
           return s.values.length !== c.categories.length || s.values.some(function (v) { return v !== null && !Number.isFinite(v); });
         }))) fail();
@@ -124,7 +165,7 @@ var MeetingData = (function () {
     });
     if (!fan) fail();
   }
-  return { resolve: resolve, choices: choices, compose: compose, validate: validate, timeline:timeline };
+  return { resolve: resolve, choices: choices, compose: compose, validate: validate, timeline:timeline, additionalPlans:additionalPlans };
 }());
 if (typeof globalThis !== 'undefined') globalThis.MeetingData = MeetingData;
 if (typeof module !== 'undefined' && module.exports) module.exports = MeetingData;

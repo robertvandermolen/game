@@ -1,11 +1,11 @@
 import { renderFacility, bindFacility, facilitySaved } from "./facility.js?v=20261227-seats";
 import { renderTicketOffice, bindTicketOffice } from "./ticket-office.js?v=20261227-seats";
 import { renderGamePlan, bindGamePlan } from "./game-plan.js?v=20261227-seats";
-import { renderMeeting, bindMeeting } from "./meeting.js?v=20261227-seats";
+import { renderMeeting, bindMeeting } from "./meeting.js?v=20261227-third";
 import { createCoachSync } from "./coach-sync.js?v=20261227-seats";
 import { bindCoach, renderCoach } from "./coach.js?v=20261227-seats";
-import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261227-seats";
-import { nextStep } from "./next-step.js?v=20261227-seats";
+import { renderNavigation, renderFrontOffice, sectionAllowed } from "./navigation.js?v=20261227-third";
+import { nextStep } from "./next-step.js?v=20261227-third";
 import { renderGameDay, bindGameDay, renderMatchupStart } from "./game-day.js?v=20261227-seats";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { athleticText, escapeText as esc } from "./athletic-type.js?v=20261221-week2";
@@ -20,7 +20,7 @@ import { currentLeague, renderOpeningFive, bindOpeningReveal, renderSeasonHome, 
 import { bindSportsCentral } from "./broadcast.js?v=20261227-seats";
 import { renderPressRow, bindPressRow } from "./press-row.js?v=20261227-seats";
 
-import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261227-seats";
+import { renderBoardReport, bindBoardReport } from "./board-report.js?v=20261227-third";
 import { workingButton, workingNotice } from "./working.js?v=20261223-progress";
 
 // New mutations get a visible default. Long forms also mark the active button.
@@ -62,9 +62,9 @@ const LOCK_COPY = "Unlocks later in the semester";
 const ARROW = '<svg viewBox="0 0 24 20" aria-hidden="true"><path d="M2 10h19m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 const LOCK = '<svg viewBox="0 0 20 24" aria-hidden="true"><path d="M5 10V6a5 5 0 0 1 10 0v4M4 10h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M10 14v4" stroke="currentColor" stroke-width="2.4"/></svg>';
 const DISCLAIMER = "Names, interviews, statistics and scouting reports are fictional. Photographs courtesy of SMWC Athletics.";
-const knownPages = new Set(["home", "front-office", "schedule", "opening-five", "roster", "recruiting", "team-stats", "recruiting-history", "lineup", "season-analysis", "playing-time", "results", "press-row", "board-report", "board-meeting-2", "coaches-poll", "game-day", "coach", "facility", "fixture", "game-plan", "fixture-plan", "ticket-office", "fixture-tickets"]);
+const knownPages = new Set(["home", "front-office", "schedule", "opening-five", "roster", "recruiting", "team-stats", "recruiting-history", "lineup", "season-analysis", "playing-time", "results", "press-row", "board-report", "board-meeting-2", "board-meeting-3", "coaches-poll", "game-day", "coach", "facility", "fixture", "game-plan", "fixture-plan", "ticket-office", "fixture-tickets"]);
 const tabs = new Set(["overview", "statistics", "scouting", "game-log", "advanced"]);
-export const FEATURE_ROUTES = Object.freeze({ "team-stats": "teamStats", "game-log": "gameLog", advanced: "advancedAnalytics", "recruiting-history": "recruitingHistory", lineup: "startingLineup", "season-analysis": "performanceAnalysis", "playing-time": "playingTime", schedule: "currentSeason", "opening-five": "currentSeason", results: "currentSeason", "press-row": "currentSeason", "board-report": "boardReports", "board-meeting-2": "boardFollowUp", "coaches-poll": "coachesPoll", "game-day": "gameDay", coach: "coach", facility:"practiceFacility", fixture:"practiceFacility", "game-plan":"gamePlan", "fixture-plan":"gamePlan", "ticket-office":"ticketOffice", "fixture-tickets":"ticketOffice" });
+export const FEATURE_ROUTES = Object.freeze({ "team-stats": "teamStats", "game-log": "gameLog", advanced: "advancedAnalytics", "recruiting-history": "recruitingHistory", lineup: "startingLineup", "season-analysis": "performanceAnalysis", "playing-time": "playingTime", schedule: "currentSeason", "opening-five": "currentSeason", results: "currentSeason", "press-row": "currentSeason", "board-report": "boardReports", "board-meeting-2": "boardFollowUp", "board-meeting-3": "boardThird", "coaches-poll": "coachesPoll", "game-day": "gameDay", coach: "coach", facility:"practiceFacility", fixture:"practiceFacility", "game-plan":"gamePlan", "fixture-plan":"gamePlan", "ticket-office":"ticketOffice", "fixture-tickets":"ticketOffice" });
 
 export function parseManagementRoute(hash) {
   const raw = String(hash || "").replace(/^#\/?/, "");
@@ -135,6 +135,9 @@ export function featuresForProgress(league, features = {}, progression = null) {
   if (!league?.ticketOffice || !league.complete || progression?.availableWeeks?.week11 !== true ||
       progression.unlockedWeeks?.week11 !== true || !Array.from({length:10},(_,i)=>progression.completedWeeks?.["week"+(i+1)]).every(v=>v===true))
     available.ticketOffice = false;
+  if (!league?.boardReports?.meeting3?.brief?.bank || !league.complete || progression?.availableWeeks?.week12 !== true ||
+      progression.unlockedWeeks?.week12 !== true || !Array.from({length:11},(_,i)=>progression.completedWeeks?.["week"+(i+1)]).every(v=>v===true))
+    available.boardThird = false;
   return available;
 }
 
@@ -285,10 +288,11 @@ export function createManagement({ root, session, onLogout }) {
   let lineupDraft = null;
   const expandedRates = new Set();
   let seasonDraft = null;
-  let reportView = {}, secondView = {}, returnFromReplay = false;
-  const meetingKey = () => route.page === "board-meeting-2" ? "meeting2" : route.page === "board-report" ? "meeting1" : null;
-  const meetingView = () => meetingKey() === "meeting2" ? secondView : reportView;
-  const unsavedReports = () => reportView.dirty || secondView.dirty || reportView.old?.dirty;
+  let reportView = {}, secondView = {}, thirdView = {}, returnFromReplay = false, returnToThird = false;
+  const meetingKey = (page = route.page) => page === "board-meeting-3" ? "meeting3" :
+    page === "board-meeting-2" ? "meeting2" : page === "board-report" ? "meeting1" : null;
+  const meetingView = (id = meetingKey()) => id === "meeting3" ? thirdView : id === "meeting2" ? secondView : reportView;
+  const unsavedReports = () => reportView.dirty || secondView.dirty || thirdView.dirty || reportView.old?.dirty;
   let dayView = {};
   let coachView = {}, coachCleanup = null;
   let facilityView = {}, fixtureView = {}, gamePlanView = {}, ticketView = {}, recording = null;
@@ -501,7 +505,7 @@ export function createManagement({ root, session, onLogout }) {
       <p>Week ${laterWeek} is open, but Week ${week} is unfinished. ${catchUp}</p></section>` : "";
     if (task && allowed(task.page)) {
       const title = { 1: "Build your roster", 2: "Choose your starters", 3: league().season ? "Week 3 · Boom or Bust?" : "Start your season",
-        4: "Prepare Your Board Report", 5: "Coaches Poll", 6: "How much is an upset worth?", 7: "Do You Play It Safe?", 8: "Board Meeting 2", 9: "Did It Actually Work?", 10: "Pick Your Poison", 11: "Fill the Seats" }[week];
+        4: "Prepare Your Board Report", 5: "Coaches Poll", 6: "How much is an upset worth?", 7: "Do You Play It Safe?", 8: "Board Meeting 2", 9: "Did It Actually Work?", 10: "Pick Your Poison", 11: "Fill the Seats", 12: "The Third Board Meeting" }[week];
       if (week === 6 && task.focus === "prepare") {
         return notice + `<div class="home-bye coaches-poll" data-assignment-week="6">${renderMatchupStart({
           poll: league().poll, readOnly: typeof session.saveGameDay !== "function", blocked: blocked()
@@ -509,7 +513,7 @@ export function createManagement({ root, session, onLogout }) {
       }
       const start = task.focus === "brief-start" && typeof session.saveBoardReport === "function";
       const label = week === 3 && league().season ? "Adjust Playing Time" :
-        week === 4 || week === 8 ? (start ? "Start" : "Continue") + " Week " + week + " Report" : "Continue Week " + week;
+        week === 4 || week === 8 || week === 12 ? (start ? "Start" : "Continue") + " Week " + week + " Report" : "Continue Week " + week;
       return notice + `<section class="management-panel next-step" data-assignment-week="${week}">
         <div><h2>${title || "Next assignment"}</h2>
         <button type="button" class="management-primary" data-continue data-route="${task.page}" aria-describedby="next-action"${start ? " data-bm-start" : ""}${blocked() ? " disabled" : ""}>${label}${ARROW}</button>
@@ -530,7 +534,7 @@ export function createManagement({ root, session, onLogout }) {
   function home() {
     const state = league();
     // Reprints are ordinary links. A completed week never owns an assignment card.
-    const reprints = [[4,"board-report"], [8,"board-meeting-2"]].filter(([week,page]) =>
+    const reprints = [[4,"board-report"], [8,"board-meeting-2"], [12,"board-meeting-3"]].filter(([week,page]) =>
       record().progression?.completedWeeks?.["week" + week] && allowed(page));
     const links = reprints.length ? `<nav class="home-reports" aria-label="Confirmed reports">${reprints.map(([week,page]) =>
       `<button type="button" class="text-button" data-route="${page}">✓ View Board Report · Week ${week}</button>`).join("")}</nav>` : "";
@@ -1008,6 +1012,8 @@ export function createManagement({ root, session, onLogout }) {
   }
 
   function returnBar() {
+    if (returnToThird && allowed("board-meeting-3")) return '<div class="sim-return">' +
+      '<button type="button" data-return-third>← Return to report</button><span>Board Meeting 3</span></div>';
     if (!simulationReturn || route.page !== simulationReturn.review || !allowed(simulationReturn.page)) return "";
     const title = { "playing-time": "season opener", "coaches-poll": "games 6 and 7",
       "game-day": "Game Day", coach: "pregame", fixture: "pregame", facility: "Practice Facility", "game-plan":"Game Plan", "ticket-office":"Ticket Office" }[simulationReturn.page];
@@ -1131,7 +1137,8 @@ export function createManagement({ root, session, onLogout }) {
     else if (meetingKey()) {
       const current = state.boardReports[meetingKey()], view = meetingView();
       const options = {completedWeeks, blocked:blocked(), readOnly:typeof session.saveBoardReport !== "function",
-        coach:features().coach ? state.coach : null};
+        coach:features().coach ? state.coach : null,
+        canVisit:target => !!meetingDestination(target)};
       if (current.brief && !view.legacy) content = renderMeeting(current,view,options);
       else if (view.legacy) content = '<div class="management-main bm-old"><button type="button" class="management-secondary" data-new-report>← Return to the new report</button></div>' +
         renderBoardReport(current, view.old ||= {}, {...options, readOnly:options.readOnly || !!current.brief?.bank});
@@ -1164,6 +1171,11 @@ export function createManagement({ root, session, onLogout }) {
         if (!disposed && revision === generation && root.contains(target)) target.innerHTML = svg;
       }).catch(() => { if (!disposed && revision === generation) target.textContent = ""; });
     }
+    if (route.page === "board-meeting-3" && thirdView.sourcesOpen) {
+      const directory = root.querySelector(".bm-sources");
+      if (directory) directory.open = true;
+      delete thirdView.sourcesOpen;
+    }
     if (top) window.scrollTo(0, 0);
     if (top && route.page === "game-day" && (route.section === "lineup" || resumeTask?.selector === ".gd-lineup")) {
       const lineup = root.querySelector(".gd-lineup");
@@ -1172,7 +1184,14 @@ export function createManagement({ root, session, onLogout }) {
     }
     if (top && route.page === "game-day" && !route.section && resumeTask?.selector !== ".gd-lineup") {
       root.querySelector(".game-day")?.scrollIntoView?.({ block: "start" });
-    } else if (top && resumeTask?.page === route.page) focusSection(resumeTask.selector);
+    } else if (top && resumeTask?.page === route.page) {
+      if (resumeTask.expand) {
+        const section = root.querySelectorAll(resumeTask.expand)[resumeTask.index ?? 0];
+        const details = section?.matches("details") ? section : section?.querySelector("details");
+        if (details) details.open = true;
+      }
+      focusSection(resumeTask.selector, resumeTask.index);
+    }
     if ((top && !resumeTask || focusToRestore === "coach") && ["coach","fixture","fixture-plan","fixture-tickets"].includes(route.page))
       (root.querySelector(".c7-stage, .c7-film") || root.querySelector(".c7"))?.scrollIntoView?.({ block: "start", behavior: "instant" });
     if (top) resumeTask = null;
@@ -1209,15 +1228,17 @@ export function createManagement({ root, session, onLogout }) {
     }
   }
 
-  function focusSection(selector) {
+  function focusSection(selector, index) {
     if (!selector) return;
-    const target = root.querySelector(selector);
+    const target = index == null ? root.querySelector(selector) : root.querySelectorAll(selector)[index];
     if (!target) return;
     if (target.tabIndex < 0) target.tabIndex = -1;
     target.focus({ preventScroll: true });
     // A film review can be taller than the viewport. Keep the week status
     // and final score visible when returning from Continue Week 7.
-    target.scrollIntoView?.({ block: target.dataset?.filmRoom !== undefined ? "start" : "center" });
+    // Long source tables should open at their headings, below Return to report.
+    if (returnToThird) target.style.scrollMarginTop = "6em";
+    target.scrollIntoView?.({ block: returnToThird || target.dataset?.filmRoom !== undefined || selector === ".bm-prep" ? "start" : "center" });
   }
 
   function startReport(page) {
@@ -1229,12 +1250,74 @@ export function createManagement({ root, session, onLogout }) {
   }
 
   function openReport(page) {
-    const second = page === "board-meeting-2";
-    const report = league().boardReports?.[second ? "meeting2" : "meeting1"];
-    const view = second ? secondView : reportView;
+    const id = meetingKey(page);
+    const report = league().boardReports?.[id];
+    const view = meetingView(id);
     if (!report?.brief) return;
     view.legacy = !report.brief.bank && !!(report.confirmed || report.draft);
     if (report.brief.confirmed) { view.archive = true; view.cue = null; }
+  }
+
+  // A frozen report can outlive access to its original screens. Keep the
+  // report extracts, but link only to currently available source data.
+  function meetingDestination(target) {
+    const {league: state, features: flags, progression} = record();
+    const access = featuresForProgress(state, flags, progression);
+    if (!access.boardThird || typeof target !== "string") return null;
+    const [source,arg] = target.split("/");
+    const index = arg == null ? undefined : Number(arg);
+    const show = (page, options = {}) => routeAllowed({page, ...options}, access, state, progression)
+      ? {page, ...options} : null;
+    // Week 11 ends at round 20. Relocks can trim the live poll to an
+    // earlier checkpoint even though the report retains its saved figures.
+    const currentPoll = state.poll?.throughRound >= 20;
+    const fullSeason = currentPoll && state.season && state.poll.games;
+    switch (source) {
+      case "results": return fullSeason && show("results");
+      case "standings": return fullSeason && show("home", {selector:".season-standings"});
+      case "player-totals": return fullSeason && show("home", {selector:".season-history",expand:".season-history"});
+      case "rankings": return currentPoll && show("game-day", {section:"elo"});
+      case "coaches-poll": return currentPoll && show("coaches-poll");
+      case "roster": return show("roster");
+      case "player": return state.roster.some(player => player.id === arg) &&
+        show("roster", {playerId:arg,tab:access.gameLog ? "game-log" : "statistics"});
+      case "season-analysis": return state.season && show("season-analysis");
+      case "facility": return state.fixtures?.summary && show("facility", {selector:".pf-quote"});
+      case "practice-proposal": {
+        const proposal = state.practice?.proposals[index];
+        return proposal && show("facility", {proposalId:proposal.id,selector:".pf-body"});
+      }
+      case "practice-report": {
+        const metrics = state.fixtures?.summary?.metrics;
+        return metrics && (arg == null || metrics[index]) &&
+          show("facility", {selector:".pf-report",metric:index ?? 0,expand:".pf-panel"});
+      }
+      case "game-plan": return state.gamePlan?.summary && show("game-plan", {selector:".gp-results"});
+      case "scouting": return state.gamePlan?.results[index] &&
+        show("game-plan", {selector:".gp-review",expand:".gp-review",index});
+      case "ticket-office": return show("ticket-office");
+      case "ticket-history": return show("ticket-office", {selector:".to-history",expand:".to-history"});
+      case "ticket": return state.ticketOffice?.results[index] &&
+        show("ticket-office", {selector:".to-receipt",receipt:index});
+      case "ticket-comparison": return state.ticketOffice?.summary && show("ticket-office", {selector:".to-report"});
+      default: return null;
+    }
+  }
+  function visitEvidence(target) {
+    if (meetingKey() !== "meeting3" || blocked()) return;
+    const destination = meetingDestination(target);
+    if (!destination) return;
+    const {page, proposalId, metric, receipt, playerId, tab, section} = destination;
+    if (page === "results") selectedGame = null;
+    if (page === "coaches-poll") pollView = {tab:"official"};
+    if (page === "facility") Object.assign(facilityView, proposalId ?
+      {page:"evidence",back:"summary",proposalId,filter:{}} : {page:"summary",metric:metric ?? 0});
+    if (page === "ticket-office") Object.assign(ticketView, {prepare:false,result:receipt,
+      revealed:league().ticketOffice.results[receipt ?? 1].gameId});
+    thirdView.sourcesOpen = !!root.querySelector(".bm-sources")?.open;
+    returnToThird = true;
+    resumeTask = destination;
+    navigate(page, playerId, tab, section);
   }
 
   // Only explicitly labelled Start/Simulate controls can write from Team Home. Re-evaluate the
@@ -1246,6 +1329,11 @@ export function createManagement({ root, session, onLogout }) {
     if (!task || !routeAllowed(task, access, saved.league, saved.progression)) return render();
     const { page, focus } = task;
     if (focus === "original-draft") openReport(page);
+    if (page === "board-meeting-3") {
+      delete thirdView.cue;
+      delete thirdView.step;
+      delete thirdView.page;
+    }
     // Continue returns to the current decision even after visiting evidence.
     // Keep any minutes edited in this tab.
     if (page === "facility") facilityView.page = saved.league.practice.plan ? "games" : "plan";
@@ -1291,7 +1379,7 @@ export function createManagement({ root, session, onLogout }) {
       const save = (selection, confirmed) => void mutate(() => session.saveBoardReport(id, selection, confirmed),
         { type:"boardReport", id, confirmed, step:selection.start ? "start" : "save" });
       if (current.brief && !view.legacy) bindMeeting(root,current,view,{
-        render:repaint, save, readOnly:typeof session.saveBoardReport !== "function",
+        render:repaint, save, visit:visitEvidence, readOnly:typeof session.saveBoardReport !== "function",
         replay: source => {
           if (!features().coach || league().coach?.gameId !== source.gameId || !league().coach.review) return;
           const {review, game} = league().coach;
@@ -1314,6 +1402,11 @@ export function createManagement({ root, session, onLogout }) {
         bindBoardReport(root,current,view.legacy ? view.old : view,repaint,view.legacy && current.brief?.bank ? () => {} : save,league().roster);
       }
     }
+    root.querySelector("[data-return-third]")?.addEventListener("click", () => {
+      if (!returnToThird || !allowed("board-meeting-3")) return;
+      resumeTask = {page:"board-meeting-3", selector:thirdView.cue == null ? ".bm-prep" : ".bm-evidence"};
+      navigate("board-meeting-3");
+    });
     root.querySelector("[data-bm-back]")?.addEventListener("click", () => {
       returnFromReplay = false;
       coachView = {};
@@ -1422,7 +1515,7 @@ export function createManagement({ root, session, onLogout }) {
     root.querySelectorAll("[data-route]").forEach(button => button.addEventListener("click", () => {
       if (button.dataset.bmStart !== undefined) return startReport(button.dataset.route);
       if (button.dataset.continue !== undefined) return resume();
-      if (["board-report", "board-meeting-2"].includes(button.dataset.route)) openReport(button.dataset.route);
+      if (meetingKey(button.dataset.route)) openReport(button.dataset.route);
       if (button.dataset.byePoll !== undefined) Object.assign(pollView, { tab: "official", edition: Number(button.dataset.byePoll) });
       if (button.dataset.reviewBeforeSim !== undefined) {
         if (busy || !allowed(button.dataset.route)) return;
@@ -1696,13 +1789,14 @@ export function createManagement({ root, session, onLogout }) {
         intent.confirmed ? "" : "Ballot draft saved.";
     }
     if (intent?.type === "boardReport") {
-      const old = intent.id === "meeting2" ? secondView : reportView;
+      const old = meetingView(intent.id);
       const next = intent.confirmed ? {} : { section:old.section, page:old.page, step:old.step };
       if (old.legacy && intent.step !== "start" && !league()?.boardReports?.[intent.id]?.brief?.bank) {
         next.legacy = true;
         if (!intent.confirmed) next.old = { section:old.old?.section, page:old.old?.page };
       }
-      if (intent.id === "meeting2") secondView = next;
+      if (intent.id === "meeting3") thirdView = next;
+      else if (intent.id === "meeting2") secondView = next;
       else reportView = next;
       if (intent.confirmed && meetingKey() === intent.id) focusToRestore = "week-status";
       message = intent.confirmed || intent.step === "start" ? "" : "Board Report draft saved.";
@@ -1761,7 +1855,7 @@ export function createManagement({ root, session, onLogout }) {
     try {
       await session.refresh();
       if (disposed) return;
-      conflict = false; error = false; message = ""; lastIntent = null; signingSummary = null; lineupDraft = null; seasonDraft = null; reportView = {}; secondView = {}; returnFromReplay = false; simulationReturn = null; pollView = {}; dayView = {}; coachView = {}; facilityView = {}; gamePlanView = {}; ticketView = {}; fixtureView = {}; recording = null;
+      conflict = false; error = false; message = ""; lastIntent = null; signingSummary = null; lineupDraft = null; seasonDraft = null; reportView = {}; secondView = {}; thirdView = {}; returnToThird = false; returnFromReplay = false; simulationReturn = null; pollView = {}; dayView = {}; coachView = {}; facilityView = {}; gamePlanView = {}; ticketView = {}; fixtureView = {}; recording = null;
       if (!record().organization) { busy = false; dispose(); onLogout(); return; }
     } catch (failure) { if (!disposed) failed(failure); }
     finally { busy = false; if (!disposed) { render(); } }
@@ -1839,6 +1933,7 @@ export function createManagement({ root, session, onLogout }) {
       delete coachView.filmAutoplay;
       returnFromReplay = false;
     }
+    if (returnToThird && (meetingKey() || route.page === "front-office" || !allowed("board-meeting-3"))) returnToThird = false;
     if (route.page === simulationReturn?.page || route.page === "home") simulationReturn = null;
     signingSummary = null;
     if (route.page !== "coaches-poll") pollView.reveal = false;

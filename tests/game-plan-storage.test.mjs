@@ -89,14 +89,17 @@ function reject(result,code) {
   assert.equal(result.error.code,code);
 }
 
-test('Weeks 10 and 11 default closed and 12–16 stay unimplemented',()=>{
+test('Weeks 10–12 default closed and 13–16 stay unimplemented',()=>{
   const defaults=Storage.normalizeFeatures(null);
   assert.equal(defaults.weeks.week10,false);
   assert.equal(defaults.features.gamePlan,false);
   assert.equal(defaults.weeks.week11,false);
   assert.equal(defaults.features.ticketOffice,false);
   assert.equal(Storage.weekRules()[10].implemented,true);
-  for(const rule of Storage.weekRules().slice(11))assert.equal(rule.implemented,false);
+  assert.equal(defaults.weeks.week12,false);
+  assert.equal(defaults.features.boardThird,false);
+  assert.equal(Storage.weekRules()[11].implemented,true);
+  for(const rule of Storage.weekRules().slice(12))assert.equal(rule.implemented,false);
 });
 test('Student saves, relocks, read-only inspection, film authorization and recovery at each stop', {skip:!restricted},()=>{
   const f=prepared('mens-basketball');
@@ -107,7 +110,7 @@ test('Student saves, relocks, read-only inspection, film authorization and recov
   assert.equal(initial.league.gamePlan,undefined);
   assert.equal(initial.league.poll.completedGames,12);
   reject(save(opening),'FEATURE_LOCKED');
-  reject(teacher('controls.set',{week:'week12',enabled:true,expectedFeatureVersion:4}),'VALIDATION');
+  reject(teacher('controls.set',{week:'week13',enabled:true,expectedFeatureVersion:4}),'VALIDATION');
   const override=enabled=>success(teacher('controls.set',{targets:[target()],week:'week10',enabled}));
   override(true);
   const one=read();
@@ -323,7 +326,7 @@ test('Ticket Office rejects an early unlock and recovers interrupted commits and
   assert.deepEqual(after.results[0].ticket.actual,actual);
   const done=retry(sale(after,'simulate','giveaway'));
   assert.equal(done.progression.completedWeeks.week11,true);
-  assert.equal(done.progression.currentWeek,null);
+  assert.equal(done.progression.currentWeek,'week12');
   assert.equal(done.league.poll.completedGames,16);
   corrupt(done,[o=>o.summary=null,o=>o.results[0].ticket.actual.net++,
     o=>o.results[0].ticket.result.homeScore++,o=>o.results[1].ticket.projected.cost++,
@@ -435,4 +438,103 @@ for (const [i,sport] of sports.entries()) test(sport+' · Week 11 public transpo
   assert.equal(validateRecord(read()).league.ticketOffice.summary,true);
   db.features.weeks.week11=false;
   assert.equal(validateRecord(read()).league.ticketOffice,undefined);
+});
+
+// The first save freezes the same public evidence seen before the draft.
+// Round trips include old roster versions and relocked source assignments.
+for (const [i,sport] of sports.entries()) test(sport+' · Week 12 transport, relocks and immutable checkpoints',
+  {skip:!ticketModels},async()=>{
+  const {ready}=require('./fixtures/third.cjs');
+  const {pick}=require('./fixtures/meetings.cjs');
+  const f=ready(sport,{generatorVersion:1+i%4});
+  const {db,send,read,detail,teacher,target}=service(f);
+  const before=clone(db.rows[0].state.league);
+  const request={accessCode,expectedVersion:20,meeting:'meeting3',selection:{version:2,choices:{}},confirmed:false};
+  const save=payload=>send('student.league.boardReport',{...request,...payload});
+  reject(save({}),'FEATURE_LOCKED');
+  const override=enabled=>success(teacher('controls.set',{targets:[target()],week:'week12',enabled}));
+  override(true);
+  const state=validateRecord(read());
+  assert.equal(state.progression.currentWeek,'week12');
+  assert.equal(state.features.boardThird,true);
+  assert.equal(state.league.ticketOffice,undefined);
+  assert.equal(state.league.gamePlan,undefined);
+  assert.equal(state.league.boardReports.meeting3.brief.draft,null);
+  const bank=state.league.boardReports.meeting3.brief.bank;
+  const choices=pick(bank,i);
+  assert.equal(bank.sportKey,sport);
+  assert.ok(JSON.stringify(bank).length<=150000);
+  assert.deepEqual(db.rows[0].state.league,before);
+  reject(save({selection:{version:2,start:true}}),'VALIDATION');
+  reject(save({confirmed:true}),'VALIDATION');
+  reject(save({selection:{version:2,choices:{...choices,team:'missing'}}}),'VALIDATION');
+  assert.deepEqual(db.rows[0].state.league,before);
+  let dropped=false;
+  const session=createSession({
+    makeRequest:(action,payload)=>({action,...payload,requestId:randomUUID()}),
+    send({action,requestId,...fields}) {
+      const data=success(send(action,fields,requestId));
+      if(action==='student.league.boardReport'&&!dropped){
+        dropped=true;
+        throw new Error('Lost response after commit');
+      }
+      return data;
+    }
+  });
+  await session.login(accessCode);
+  await assert.rejects(session.saveBoardReport('meeting3',{version:2,start:true}),{code:'VALIDATION'});
+  const partial={team:choices.team,practice:choices.practice};
+  const draft=session.saveBoardReport('meeting3',{version:2,choices:partial});
+  await Promise.all([assert.rejects(draft,/Lost response/),
+    assert.rejects(session.saveBoardReport('meeting3',{version:2,choices}),{code:'BUSY'})]);
+  const recovered=await session.retry();
+  assert.deepEqual(recovered.league.boardReports.meeting3.brief.bank,bank);
+  assert.deepEqual(recovered.league.boardReports.meeting3.brief.draft.choices,partial);
+  assert.equal(recovered.version,21);
+  assert.equal(recovered.progression.completedWeeks.week12,false);
+  reject(save({}),'CONFLICT');
+  session.logout();
+  const restored=await session.login(accessCode);
+  assert.deepEqual(restored.league.boardReports.meeting3,recovered.league.boardReports.meeting3);
+  const done=await session.saveBoardReport('meeting3',{version:2,choices},true);
+  assert.equal(done.progression.currentWeek,null);
+  assert.equal(done.progression.completedWeeks.week12,true);
+  const saved=done.league.boardReports.meeting3.brief;
+  assert.deepEqual(saved.confirmed.choices,choices);
+  assert.equal(saved.draft,null);
+  assert.deepEqual(saved.bank,bank);
+  assert.deepEqual((await session.refresh()).league.boardReports,done.league.boardReports);
+  const revised=await session.saveBoardReport('meeting3',{version:2,choices:partial});
+  const brief=revised.league.boardReports.meeting3.brief;
+  assert.deepEqual(brief.confirmed,saved.confirmed);
+  assert.deepEqual(brief.draft.choices,partial);
+  assert.equal(revised.progression.completedWeeks.week12,true);
+  assert.deepEqual(db.rows[0].state.league.fixtures,before.fixtures);
+  const tampered=clone(revised);
+  tampered.features.boardThird=false;
+  assert.throws(()=>validateRecord(tampered),{code:'TRANSPORT'});
+  override(false);
+  const snapshot=clone(db.rows),writes=db.commits;
+  const hidden=await session.refresh();
+  assert.equal(hidden.league.boardReports.meeting3,undefined);
+  assert.equal(hidden.progression.completedWeeks.week12,true);
+  reject(save({expectedVersion:hidden.version}),'FEATURE_LOCKED');
+  const inspector=detail();
+  assert.equal(inspector.account.thirdReportConfirmed,true);
+  assert.equal(inspector.account.thirdReportDraft,true);
+  assert.equal(inspector.account.loginCount,2);
+  assert.deepEqual(inspector.progress.boardReports.meeting3.brief,brief);
+  assert.equal(inspector.record.league.boardReports.meeting3,undefined);
+  assert.equal(inspector.activity.filter(a=>a.type==='board-third-saved').length,2);
+  assert.equal(inspector.activity.filter(a=>a.type==='board-third-confirmed').length,1);
+  assert.equal(inspector.account.seasonGamesPlayed,16);
+  assert.deepEqual(db.rows,snapshot);
+  assert.equal(db.commits,writes);
+  assert.deepEqual(Reset.resetFrom(snapshot[0].state.league,f.org,'week12').league,before);
+  for(const week of ['week1','week4','week8','week9','week10','week11']) {
+    const {league,plan}=Reset.resetFrom(snapshot[0].state.league,f.org,week);
+    assert.ok(plan.laterProgressWeeks.includes('week12'));
+    assert.equal(league.boardReports?.meeting3,undefined);
+    assert.deepEqual(league,Reset.resetFrom(before,f.org,week).league);
+  }
 });
