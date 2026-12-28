@@ -383,17 +383,30 @@ register('baseball',function(G,variant){
  const teams=[true,false].map(ours=>{
   const players=G.lineup(ours),reserves=G.bench(ours);
   const use=ours&&plan;
-  const available=reserves.filter(p=>!(use&&use.direction==='less'&&p.id===use.reserveId));
+  const rotation=ours?(G.rotation||[]):[];
+  const available=reserves.filter(p=>!(use&&use.direction==='less'&&p.id===use.reserveId)&&
+   !rotation.some(r=>r.index!==0&&r.sub===p));
   const preferred=use&&use.direction==='more'&&available.find(p=>p.id===use.reserveId);
   const dh=soft?null:preferred&&preferred.position!=='P'?preferred:available.find(p=>p.position!=='P');
-  const relief=preferred&&preferred.position==='P'?preferred:available.find(p=>p.position==='P');
-  const backup=soft&&preferred&&preferred.position!=='P'?preferred:null;
+  const relief=rotation.find(r=>r.index===0)?.sub||
+   (preferred&&preferred.position==='P'?preferred:available.find(p=>p.position==='P'));
+  const backup=soft&&preferred&&preferred.position!=='P'&&
+   !players.some(p=>p.id===use.starterId&&p.workload===3)?preferred:null;
   if(dh)players.push(dh);
   const moundPlan=use&&use.starterId===players[0].id;
-  return {players,dh,relief,backup,relieveAt:Math.ceil(regulation*.61)+(moundPlan?(use.direction==='more'?-1:use.direction==='less'?1:0):0)};
+  const level=players[0].workload;
+  const relieveAt=level===1?(soft?2:3):level===3?regulation-1:
+   Math.ceil(regulation*.61)+(moundPlan?(use.direction==='more'?-1:use.direction==='less'?1:0):0);
+  // Batting order belongs to slots. A replacement inherits exactly the
+  // same turn, even in extras. The DH cannot also serve as a reserve.
+  const sequence=[1,2,3,4,5,6,7,8,dh?9:0];
+  const first=i=>i!==0&&players[i].workload===3;
+  sequence.sort((a,b)=>Number(first(b))-Number(first(a)));
+  return {players,dh,relief,backup,relieveAt,sequence,rotation,
+   limit:level===1?(soft?29:40):level===3?(soft?94:110):null,count:0};
  });
  const batting=()=>teams[bat?0:1],defense=()=>teams[bat?1:0],bottom=()=>bat===home;
- const order=()=>batting().players.slice(1,9).concat(batting().dh||batting().players[0]);
+ const order=()=>batting().sequence.map(i=>batting().players[i]);
  const byNumber=n=>order().find(p=>p.number===n);
  const field=i=>defense().players[i],pitcher=()=>field(0);
  const slot=[0,0],lines=[[],[]],hits=[0,0],errors=[0,0];
@@ -401,7 +414,7 @@ register('baseball',function(G,variant){
  Object.assign(detail,{regulationInnings:regulation,designatedHitter:!soft,lineScore:{home:lines[+!home],away:lines[+home]}});
  let inning=1,us=0,them=0,bat=!home,outs=0,B=0,S=0,r=[0,0,0];
  let batter,nums,aim=null,consecutive=0,prev=-1,loc=-1;
- let missed=0,unearned=new Set();
+ let missed=0,unearned=new Set(),inherited=new Map();
  function startHalf(){
   const fielders=defense(),previous=fielders.players.slice();
   const replacements=[];
@@ -410,13 +423,16 @@ register('baseball',function(G,variant){
    fielders.players[index]=sub;
    replacements.push('#'+sub.number+' replaces #'+old.number+' at '+sub.position+'.')
   }
-  if(inning===fielders.relieveAt+1&&fielders.relief)replace(0,fielders.relief);
+  if(inning===fielders.relieveAt+1&&fielders.relief&&fielders.relief!==previous[0])replace(0,fielders.relief);
+  if(inning===(soft?4:5))for(const {index,sub} of fielders.rotation){
+   if(index!==0)replace(index,sub);
+  }
   if(inning===5&&fielders.backup){
    const i=previous.findIndex(p=>p.id===plan.starterId);
    if(i>0&&previous[i].position===fielders.backup.position)replace(i,fielders.backup)
   }
   fielders.players.forEach(p=>G.stat(p,{}));
-  missed=0;unearned.clear();
+  missed=0;unearned.clear();inherited.clear();
   detail.innings=inning;
   lines[bat?0:1][inning-1]=0;
   nums=fielders.players.map(p=>p.number);
@@ -449,7 +465,7 @@ register('baseball',function(G,variant){
   lines[hitterSide()][inning-1]++;
   G.stat(byNumber(id),{runs:1});
   if(rbi)G.stat(byNumber(batter),{rbi:1});
-  G.stat(pitcher(),unearnedRun?{unearnedRuns:1}:{earnedRuns:1})
+  G.stat(inherited.get(id)||pitcher(),unearnedRun?{unearnedRuns:1}:{earnedRuns:1})
  }
  function bases(){let a=names.slice(0,3).filter((v,i)=>r[i]);return !a.length?'Bases empty':a.length===3?'Bases loaded':(a.length===1?'Runner on ':'Runners on ')+a.join(' and ')}
  function box(c,txt,x,y,color='#fff',size=16){
@@ -805,6 +821,7 @@ register('baseball',function(G,variant){
  }
  function advance(i){
   G.stat(pitcher(),{pitches:1});
+  defense().count++;
   const kind=bat?pick(battingPitches):i;
   const xy=bat?pick(battingTargets):target(i);
   let [x,y]=xy;
@@ -936,6 +953,18 @@ register('baseball',function(G,variant){
    }
    batter=order()[slot[+bat]%9].number;
    unearned.delete(batter);
+   inherited.delete(batter);
+   const club=defense();
+   if(club.limit&&club.count>=club.limit&&club.relief&&pitcher()!==club.relief){
+    // Finish the plate appearance. Charge runners already aboard to
+    // their original pitcher, even after the next call or a reload.
+    const outgoing=pitcher();
+    r.filter(Boolean).forEach(id=>inherited.set(id,outgoing));
+    club.players[0]=club.relief;
+    nums[0]=club.relief.number;
+    G.stat(club.relief,{});
+    return turn(result+' #'+club.relief.number+' replaces #'+outgoing.number+' on the mound.')
+   }
    const last=beat?.kind==='catch'?result:beat?.line;
    turn(beat?last+' '+outText()+'.':result)
   }

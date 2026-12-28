@@ -91,6 +91,7 @@ var CoachCore = (function () {
         position: p.position, positionLabel: p.positionLabel };
       if (includeStats) {
         if (p.form) row.form = p.form.slice();
+        if (p.workload !== undefined) row.workload = p.workload;
         row.stats = {};
         Object.keys(p.stats).forEach(function(k) {
           if (typeof p.stats[k]==='number') row.stats[k]=p.stats[k];

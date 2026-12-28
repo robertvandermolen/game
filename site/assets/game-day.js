@@ -1,10 +1,10 @@
 import { renderLogo } from "./branding.js?v=20261221-week2";
 import { simulationCard, byeCard } from "./simulation.js?v=20261227-poison";
-import { statTerm } from "./stat-help.js?v=20261227-seats";
+import { statTerm } from "./stat-help.js?v=20261228-training";
 import "./rankings.js?v=20261225-experts";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { aspnMark } from "./broadcast.js?v=20261227-seats";
+import { aspnMark } from "./broadcast.js?v=20261228-training";
 
 // Only edits and navigation live here. Submitted predictions come back from
 // the server. The live exercise uses the same pure rules on a pregame snapshot.

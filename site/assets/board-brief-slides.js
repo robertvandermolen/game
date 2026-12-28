@@ -2,7 +2,7 @@
 // two matchup ledgers and the recommendation. All data comes from the report.
 import PptxGenJS from "./vendor/pptxgen.bundle.js?v=4.0.1";
 import { finishSlides } from "./board-slide-package.js?v=20261226-room1";
-import { teamArt } from "./board-pdf.js?v=20261227-third";
+import { teamArt } from "./board-pdf.js?v=20261228-training";
 import { palette, meetingTitle, subheading, fanQuote, scaleFor, columnWidths } from "./board-brief-layout.js?v=20261227-third";
 
 const L=.56, W=13.333333-2*L, MUTED="50637B", WHITE="FFFFFF", FONT="Arial";

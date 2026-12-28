@@ -113,13 +113,19 @@ var WeekResetCore = (function () {
     },
     week12: {
       label: 'Week 12 · The Third Board Meeting',
-      description: 'Clear the third report, draft, graph choices and frozen evidence. Keep all games, earlier reports, practice, game plans and ticket sales.',
+      description: 'Clear the third report, draft, graph choices and frozen evidence. Keep games through Week 11, earlier reports, practice, game plans and ticket sales.',
       hasProgress: function (league) { return !!(league.boardReports && league.boardReports.meeting3); },
       clear: function (league) {
         if (!league.boardReports) return;
         delete league.boardReports.meeting3;
         if (!Object.keys(league.boardReports).length) delete league.boardReports;
       }
+    },
+    week13: {
+      label: 'Week 13 · Running on Empty',
+      description: 'Clear Training Room evidence, plans, both games, recordings and report. Restore the standings after Week 11 and keep the third board report.',
+      hasProgress: function (league) { return !!(league.fixtures && league.fixtures.training); },
+      clear: function (league) { if (league.fixtures) leagueRules().fixtureRules().clear13(league); }
     }
   };
   function normalizedRules(rules) {

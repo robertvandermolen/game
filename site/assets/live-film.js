@@ -29,7 +29,26 @@ var LiveFilm = (function () {
       row.forEach(p=>sides.set(p,i));
       return input.starters[i].map(id=>row.find(p=>p.id===id));
     });
-    const bench=input.players.map((row,i)=>row.filter(p=>!starters[i].includes(p)));
+    // Rested players remain in the official roster with no appearance.
+    // They cannot enter as a reserve, relief pitcher, DH or foul substitute.
+    const bench=input.players.map((row,i)=>row.filter(p=>p.workload!==0&&!starters[i].includes(p)));
+    const rotation=[];
+    const plan=input.usageAdjustment;
+    // A scheduled reserve can still have a different teammate in that
+    // position. Allocate eligible substitutes once so no player fills
+    // two slots in the same formation.
+    if(starters[0].some(p=>p.workload===1||p.workload===3)){
+      const available=bench[0].slice();
+      starters[0].forEach((p,index)=>{
+        if(p.workload!==1)return;
+        const group=available.filter(r=>r.position===p.position);
+        const sub=group.find(r=>plan?.starterId===p.id&&plan.reserveId===r.id)||
+          group.find(r=>plan?.reserveId!==r.id)||group[0];
+        if(!sub)throw Error('Missing rotation reserve');
+        available.splice(available.indexOf(sub),1);
+        rotation.push({index,p,sub});
+      });
+    }
     const s={mode:'opening',scene:null,board:[],details:{},changes:new Map(),text:'',cue:null,shots:[]};
     let source;
     const rand=()=>source();
@@ -43,7 +62,7 @@ var LiveFilm = (function () {
       tactics:input.strategy ? (typeof Tactics!=='undefined'?Tactics:require('./tactics.js')).open(input) : null,
       home:input.home===0,plan:input.usageAdjustment || null,freeCoaching:input.minimumCalls===0,
       name:ours=>club(input,+!ours),color:ours=>kit[+!ours],
-      lineup:ours=>starters[+!ours],bench:ours=>bench[+!ours],
+      lineup:ours=>starters[+!ours],bench:ours=>bench[+!ours],rotation,
       stat(player,counts) {
         if(!sides.has(player))throw Error('Missing participant');
         if(!s.changes.has(player))s.changes.set(player,{});

@@ -27,11 +27,11 @@ test('instructor weekly controls include locked-by-default Week 3 with future we
   const f = fixture(featuresForProgress), html = f.context.weekControls();
   assert.match(html, /Week 3 · Boom or Bust\?/);
   assert.match(html, /data-global-week="week3"/);
-  assert.match(html, /Weeks 13–16 remain locked/);
+  assert.match(html, /Weeks 14–16 remain locked/);
   assert.match(html, /data-global-week="week4"/);
   assert.match(html, /Week 4 · The Board Meeting/);
   assert.match(html, /aria-label="Unlock Week 4/);
-  assert.match(html, /data-global-week="week5"/); assert.match(html, /data-global-week="week6"/); assert.match(html, /data-global-week="week7"/); assert.match(html, /data-global-week="week8"/); assert.match(html, /data-global-week="week9"/); assert.match(html, /data-global-week="week10"/); assert.match(html, /data-global-week="week11"/); assert.match(html, /data-global-week="week12"/); assert.doesNotMatch(html, /data-global-week="week13"/);
+  assert.match(html, /data-global-week="week5"/); assert.match(html, /data-global-week="week6"/); assert.match(html, /data-global-week="week7"/); assert.match(html, /data-global-week="week8"/); assert.match(html, /data-global-week="week9"/); assert.match(html, /data-global-week="week10"/); assert.match(html, /data-global-week="week11"/); assert.match(html, /data-global-week="week12"/); assert.match(html, /data-global-week="week13"/); assert.doesNotMatch(html, /data-global-week="week14"/);
   assert.deepEqual(f.calls, []);
 });
 

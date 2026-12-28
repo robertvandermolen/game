@@ -2,6 +2,17 @@ import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 
 // Student-facing stat definitions. Calculations still come from the backend.
 const COMMON = Object.freeze({
+  workload: ["Workload", "The amount of activity in one game or match-length assessment, in the units on the horizontal axis. The slider sets a target role. Game conditions can change actual usage."],
+  trainingSample: ["Observations", "The number of usable workload and performance pairs in the fit. Each has equal weight. Missed games and rates without enough opportunities are excluded."],
+  regression: ["Regression line", "The straight line that minimizes the sum of squared residuals. Its slope and intercept describe the fitted relationship in these observations. A pattern alone cannot establish what caused a change."],
+  slope: ["Slope", "Change in predicted performance for one more unit of workload. Divide the sum of products of both variables’ deviations from their averages by the sum of squared workload deviations. For percentages, the change is in percentage points."],
+  intercept: ["Intercept", "Average performance minus slope × average workload. It gives the line’s height at zero workload, which can be outside the sample or physically meaningless."],
+  predicted: ["Predicted performance", "Slope × workload + intercept. The value on the fitted line uses the same units as performance. Predictions inside the observed workload range are interpolations. Estimates beyond it are extrapolations."],
+  residual: ["Residual", "Actual performance minus predicted performance. Positive means above the line, negative means below. Use the performance measure’s direction to interpret the sign. Percentage differences are in percentage points."],
+  correlation: ["Pearson’s correlation coefficient (r)", "Sum the products of deviations from each average. Divide by the square root of the product of the two sums of squared deviations. Values near −1 or +1 indicate a strong linear relationship. A value near zero can miss a curve."],
+  determination: ["Coefficient of determination (R²)", "The fraction of variation in performance explained by the fitted line. Subtract the sum of squared residuals divided by the sum of squared deviations from average performance from 1. With one predictor and an intercept, this equals r squared."],
+  recovery: ["Recovery", "The staff’s estimate of how much the athlete can recover after this workload. It reflects the size of the role and recent activity. Individual responses vary."],
+  availability: ["Availability", "The player’s participation status. A limit caps the role for that game. Forward estimates describe what may happen after the game."],
   ticketPrice: ["Ticket price", "The posted price in dollars for one admission before discounts. It applies to this home game only."],
   ticketCapacity: ["Capacity", "Seats available for paid admission. This is the most tickets the venue can sell for a home game."],
   ticketAttendance: ["Paid attendance", "Tickets sold, including all four seats in a family pack. A sellout fills every available seat. A two-game total counts admissions across both dates."],

@@ -22,7 +22,8 @@ var AdminCore = (function () {
     week9: ['Did It Actually Work?', 'Confirm a 60-minute practice schedule and play or simulate two official games.'],
     week10: ['Pick Your Poison', 'Scout two opponents, set a game plan and keep or adjust it at each coaching break.'],
     week11: ['Fill the Seats', 'Set prices and promotions for two home games and compare their ticket sales.'],
-    week12: ['The Third Board Meeting', 'Choose evidence, graphs and recommendations from practice, game plans and ticket sales. Confirm the third board report.']
+    week12: ['The Third Board Meeting', 'Choose evidence, graphs and recommendations from practice, game plans and ticket sales. Confirm the third board report.'],
+    week13: ['Running on Empty', 'Set workloads for three players in the Training Room and finish two official games.']
   };
   function weekCatalog() {
     return SportsStorage.weekRules().map(function (rule, index) {
@@ -32,7 +33,7 @@ var AdminCore = (function () {
         implemented: rule.implemented, features: rule.features.slice() };
     });
   }
-  var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed', 'season-started', 'playing-time-saved', 'playing-time-confirmed', 'board-report-saved', 'board-report-confirmed', 'board-followup-saved', 'board-followup-confirmed', 'board-third-saved', 'board-third-confirmed', 'poll-started', 'ballot-saved', 'ballot-confirmed', 'poll-night-off', 'game-day-draft', 'round-played', 'rankings-locked', 'results-reviewed', 'updated-ballot', 'coach-lineup', 'coach-start', 'coach-control', 'coach-call', 'coach-final', 'coach-review', 'practice-session', 'practice-schedule', 'fixture-simulated', 'strategy-confirmed'];
+  var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed', 'season-started', 'playing-time-saved', 'playing-time-confirmed', 'board-report-saved', 'board-report-confirmed', 'board-followup-saved', 'board-followup-confirmed', 'board-third-saved', 'board-third-confirmed', 'poll-started', 'ballot-saved', 'ballot-confirmed', 'poll-night-off', 'game-day-draft', 'round-played', 'rankings-locked', 'results-reviewed', 'updated-ballot', 'coach-lineup', 'coach-start', 'coach-control', 'coach-call', 'coach-final', 'coach-review', 'practice-session', 'practice-schedule', 'fixture-simulated', 'strategy-confirmed', 'workloads-confirmed'];
   var OPERATIONS = ['disable', 'reactivate', 'archive', 'restore', 'reset', 'regenerate', 'set-code', 'delete'];
   var FIELDS = {
     'admin.dashboard.overview': [],
@@ -149,7 +150,7 @@ var AdminCore = (function () {
       // order, using the confirmation time and no client-supplied timestamps.
       var steps = request.change.step === 'batch' ? request.change.entries.map(function (e) { return e.action.step; }) : [request.change.step];
       types = steps.map(function (step) {
-        return { draft: 'coach-lineup', start: 'coach-start', choose: 'coach-call', continue: 'coach-control', delegate: 'coach-control', simulate: 'coach-control',
+        return { plan: 'workloads-confirmed', draft: 'coach-lineup', start: 'coach-start', choose: 'coach-call', continue: 'coach-control', delegate: 'coach-control', simulate: 'coach-control',
           finish: 'coach-final', review: 'coach-review' }[step];
       });
     }
@@ -252,7 +253,10 @@ var AdminCore = (function () {
         gamePlanGames: state.league && state.league.fixtures ? Math.min(2, Math.max(0, state.league.fixtures.finals.length - 2)) : 0,
         ticketOfficeComplete: progression.completedWeeks.week11,
         ticketOfficeStarted: !!(state.league && state.league.fixtures && LeagueCore.fixtureRules().has11(state.league)),
-        ticketOfficeGames: state.league && state.league.fixtures ? Math.max(0, state.league.fixtures.finals.length - 4) : 0,
+        ticketOfficeGames: state.league && state.league.fixtures ? Math.min(2, Math.max(0, state.league.fixtures.finals.length - 4)) : 0,
+        trainingRoomComplete: progression.completedWeeks.week13,
+        trainingRoomStarted: !!(state.league && state.league.fixtures && state.league.fixtures.training),
+        trainingRoomGames: state.league && state.league.fixtures ? Math.max(0, state.league.fixtures.finals.length - 6) : 0,
         thirdReportConfirmed: progression.completedWeeks.week12, thirdReportDraft: !!(third && third.draft),
         followUpConfirmed: progression.completedWeeks.week8 === true, followUpDraft: !!(second && second.draft),
         pollConfirmed: progression.completedWeeks.week5 === true, pollStarted: !!poll,
@@ -289,7 +293,10 @@ var AdminCore = (function () {
       var tickets = record.league && record.league.ticketOffice;
       if (!tickets && league.fixtures && LeagueCore.fixtureRules().has11(league))
         tickets = LeagueCore.projectTicketOffice(league, full);
-      return { ticketOffice:tickets, gamePlan:gamePlan, practice:facility.practice, fixtures:facility.fixtures, teamCreated: !!state.organization, recruitingComplete: full.complete, boardReports: reports, poll: poll, gameDay: gameDay,
+      var training = record.league && record.league.trainingRoom;
+      if (!training && league.fixtures && league.fixtures.training)
+        training = LeagueCore.projectTrainingRoom(league, full);
+      return { trainingRoom:training, ticketOffice:tickets, gamePlan:gamePlan, practice:facility.practice, fixtures:facility.fixtures, teamCreated: !!state.organization, recruitingComplete: full.complete, boardReports: reports, poll: poll, gameDay: gameDay,
         coach: league.coach ? LeagueCore.projectCoach(league, full) : null,
         signedRecruits: full.roster.filter(function (player) { return league.signedIds.indexOf(player.id) !== -1; }),
         recruitingHistory: full.recruitingHistory || null,
@@ -518,6 +525,7 @@ var AdminCore = (function () {
           lineupsConfirmed: all.filter(function (account) { return account.lineupConfirmed; }).length,
           playingTimeConfirmed: all.filter(function (account) { return account.playingTimeConfirmed; }).length,
           thirdReportsConfirmed: all.filter(function (account) { return account.thirdReportConfirmed; }).length,
+          trainingRoomCompleted: all.filter(function (account) { return account.trainingRoomComplete; }).length,
           ticketOfficeCompleted: all.filter(function (account) { return account.ticketOfficeComplete; }).length,
           gamePlanCompleted: all.filter(function (account) { return account.gamePlanComplete; }).length,
           practiceCompleted: all.filter(function (account) { return account.practiceComplete; }).length,

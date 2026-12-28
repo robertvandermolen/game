@@ -132,6 +132,14 @@ const assignments = {
     return task("facility","facility",practice.plan ? "Play or simulate game " + (played+1) + " of 2." :
       "Review three coaching proposals and confirm your 60-minute practice schedule.");
   } },
+  week13: { feature: "trainingRoom", resolve: ({trainingRoom:room}) => {
+    if (!room?.next) return null;
+    const n = room.results.length + 1;
+    if (room.next.game) return task("fixture-training","coach","Resume game " + n + " of 2 and post the final.");
+    return task("training-room","training",room.plan ? "Play or simulate game " + n + " of 2." :
+      n === 1 ? "Review three players and set their workloads in the Training Room." :
+        "Compare Game 1 with your projections and set workloads for Game 2.");
+  } },
   week12: { feature: "boardThird", resolve: ({ boardReports }) => {
     const brief = boardReports?.meeting3?.brief;
     if (!brief?.bank || brief.confirmed) return null;

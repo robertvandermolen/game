@@ -1,3 +1,4 @@
+import {} from "./training-math.js?v=20261228-training";
 import {} from "./ticket-math.js?v=20261227-seats";
 import {} from "./meeting-data.js?v=20261227-third";
 import {} from "./rankings.js?v=20261225-experts";
@@ -38,7 +39,7 @@ export function validateApiUrl(value) {
 }
 
 export const DEFAULT_BRANDING = Object.freeze({ homeCity: "", nickname: "", primaryColor: "#0D2C6C", secondaryColor: "#61AEE1", logoId: "mustangs" });
-export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false, practiceFacility: false, gamePlan: false, ticketOffice: false, boardThird: false });
+export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false, practiceFacility: false, gamePlan: false, ticketOffice: false, boardThird: false, trainingRoom: false });
 const logoIds = ["foxes", "comets", "summit", "tempest", "wings", "breakers", "royals", "pilots", "mustangs", "anchors", "guardians", "inferno"];
 
 export function validateBranding(value, final = false) {
@@ -670,6 +671,51 @@ function practiceProjection(raw, roster) {
   return {version:2,proposals,plan,originalPlan};
 }
 
+function trainingProjection(raw, league) {
+  const room = object(raw);
+  const level = n => [0,1,2,3].includes(n) ? n : projectionError();
+  const close = (a,b) => a === b || Number.isFinite(a) && Number.isFinite(b) && Math.abs(a-b) < 1e-8;
+  const results = list(room.results,2,row=>{
+    const {game,gameId,mode,minutes} = object(row);
+    if (!validPracticeMinutes(minutes) || gameId !== object(game).id || ![game.homeId,game.awayId].includes("student") ||
+        !["play","simulate"].includes(mode) || row.ticket || row.strategy || row.orders) projectionError();
+    return structuredClone(row);
+  });
+  const next = room.next ? validateCoach(room.next,league.sportKey,league.roster,true) : null;
+  const plan = room.plan === null ? null : list(room.plan,3,level);
+  if (!!room.summary !== (results.length === 2) || !!next !== (results.length < 2) ||
+      (plan && (plan.length !== 3 || !next)) || next?.strategy || (next?.game && !plan)) projectionError();
+  if (next) next.mode = next.game ? "play" : null;
+  const players = list(room.players,3,p=>{
+    const {id,name,position,metric,points,fit,games,options,availability,observation} = object(p);
+    if (!league.roster.some(r=>r.id === id && r.name === name && r.position === position) ||
+        !Number.isFinite(object(metric).min) || !Number.isFinite(metric.max) || metric.max <= metric.min ||
+        number(metric.precision,true)>5 || typeof metric.lower !== "boolean") projectionError();
+    for (const k of ["xLabel","xUnit","yLabel","yUnit","definition"]) text(metric[k]);
+    list(points,24,t=>{
+      if (!number(t.x) || !Number.isFinite(t.y) || t.y < metric.min || t.y > metric.max ||
+          !["game","assessment"].includes(t.source) || typeof t.recent !== "boolean") projectionError();
+      text(t.label); text(t.detail);
+    });
+    const expected = globalThis.TrainingMath.fit(points);
+    if (points.length < 3 || !Object.keys(expected).every(k=>close(expected[k],object(fit)[k]))) projectionError();
+    list(options,4,o=>["range","recovery","availability","impact"].forEach(k=>text(o[k])));
+    list(games,2,(g,i)=>{
+      level(g.level); level(g.effective);
+      if (g.x !== null) number(g.x);
+      const estimate = g.y === null ? null : globalThis.TrainingMath.predict(expected,g.x,metric);
+      if (g.label !== "Game "+(i+1) || (!g.effective && (g.x !== 0 || g.y !== null)) ||
+          g.y !== null && (!Number.isFinite(g.y) || g.y < metric.min || g.y > metric.max || !g.x) ||
+          !close(g.predicted,estimate) || !close(g.residual,estimate === null ? null : g.y-estimate)) projectionError();
+      text(g.detail); text(g.recovery); text(g.availability);
+    });
+    if (options.length !== 4 || games.length !== results.length) projectionError();
+    return structuredClone({id,name,position,metric,points,fit,games,options,availability:text(availability),observation:text(observation)});
+  });
+  if (new Set(players.map(p=>p.id)).size !== 3) projectionError();
+  return {results,next,players,plan,summary:room.summary};
+}
+
 function ticketProjection(raw, league) {
   const office = object(raw), math = globalThis.TicketMath;
   const integer = n => number(n, true);
@@ -788,6 +834,7 @@ export function validateLeague(value) {
     result.fixtures = { results, summary:structuredClone(fixtures.summary),
       next:fixtures.next ? validateCoach(fixtures.next,result.sportKey,result.roster,true) : null };
   }
+  if (value.trainingRoom !== undefined) result.trainingRoom = trainingProjection(value.trainingRoom,result);
   if (value.ticketOffice !== undefined) result.ticketOffice = ticketProjection(value.ticketOffice,result);
   if (value.gamePlan !== undefined) {
     const plan = object(value.gamePlan);
@@ -891,7 +938,7 @@ export function validateRecord(record) {
   const features = { ...DEFAULT_FEATURES };
   if (record.features != null) {
     for (const key of Object.keys(features)) {
-      if (["recruiting", "recruitingHistory", "statisticalRates", "playerComparisons", "startingLineup", "currentSeason", "performanceAnalysis", "playingTime", "boardReports", "coachesPoll", "gameDay", "coach", "boardFollowUp", "practiceFacility", "gamePlan", "ticketOffice", "boardThird"].includes(key) && record.features[key] === undefined) continue;
+      if (["recruiting", "recruitingHistory", "statisticalRates", "playerComparisons", "startingLineup", "currentSeason", "performanceAnalysis", "playingTime", "boardReports", "coachesPoll", "gameDay", "coach", "boardFollowUp", "practiceFacility", "gamePlan", "ticketOffice", "boardThird", "trainingRoom"].includes(key) && record.features[key] === undefined) continue;
       if (typeof record.features[key] !== "boolean" || (key === "traditionalScouting" && record.features[key] !== true)) {
         throw new ApiError("TRANSPORT", "The server returned invalid feature settings.", { uncertain: true });
       }
@@ -916,6 +963,10 @@ export function validateRecord(record) {
     progression.unlockedWeeks.week10 && Array.from({length:9}, (_,i) => progression.completedWeeks["week"+(i+1)]).every(Boolean);
   const ticketAccess = features.ticketOffice && league?.complete && progression?.availableWeeks.week11 &&
     progression.unlockedWeeks.week11 && Array.from({length:10}, (_,i) => progression.completedWeeks["week"+(i+1)]).every(Boolean);
+  const trainingAccess = features.trainingRoom && league?.complete && progression?.availableWeeks.week13 &&
+    progression.unlockedWeeks.week13 && Array.from({length:12}, (_,i) => progression.completedWeeks["week"+(i+1)]).every(Boolean);
+  if (!!league?.trainingRoom !== !!trainingAccess || league?.trainingRoom &&
+      !!league.trainingRoom.summary !== progression.completedWeeks.week13) projectionError();
   const thirdAccess = features.boardThird && league?.complete && progression?.availableWeeks.week12 &&
     progression.unlockedWeeks.week12 && Array.from({length:11}, (_,i) => progression.completedWeeks["week"+(i+1)]).every(Boolean);
   if (!!league?.boardReports?.meeting3 !== !!thirdAccess || thirdAccess &&
@@ -1048,7 +1099,7 @@ function checkCoachBatch(change, game) {
 // Only its last event has the nonce. Never acknowledge a partial group, a
 // different game, or a batch that happened to add the same number of rows.
 function fixtureKey(league) {
-  return league?.ticketOffice ? "ticketOffice" : league?.gamePlan ? "gamePlan" : "fixtures";
+  return league?.trainingRoom ? "trainingRoom" : league?.ticketOffice ? "ticketOffice" : league?.gamePlan ? "gamePlan" : "fixtures";
 }
 function confirmCoachBatch(previous, confirmed, change, replayed, fixture) {
   const newer = replayed && confirmed.version > previous.version + 1;
@@ -1111,8 +1162,20 @@ export function createSession(api) {
         delta.game.calls.length !== count || (old.syncId && old.syncId !== delta.game.syncId)) projectionError();
     const game = { ...delta.game, events: old.events.concat(delta.game.events), calls: old.calls.concat(delta.game.calls) };
     const coach = validateCoach({ ...previous, stage:delta.stage, game }, previous.sportKey, record.league.roster, fixture);
-    if (fixture && key === "ticketOffice") coach.mode = "play";
+    if (fixture && ["ticketOffice","trainingRoom"].includes(key)) coach.mode = "play";
     return { ...record, updatedAt:update.updatedAt, version:update.version, league:{ ...record.league, ...(fixture ? {[key]:{...record.league[key],next:coach}} : {coach}) } };
+  }
+
+  function trainingUpdate(update) {
+    const room = record.league?.trainingRoom;
+    if (pending.action !== "student.league.fixture" || !pending.coachBase || !room?.next ||
+        pending.change.stage !== "pregame" || !["plan","start"].includes(pending.change.step) ||
+        update.gameId !== record.gameId || update.version !== record.version+1 ||
+        !Number.isFinite(Date.parse(update.updatedAt)) || update.next?.gameId !== room.next.gameId ||
+        !!update.next.game !== (pending.change.step === "start") ||
+        JSON.stringify(update.plan) !== JSON.stringify(pending.change.levels || room.plan)) projectionError();
+    const trainingRoom = trainingProjection({...room,players:update.players,plan:update.plan,next:update.next},record.league);
+    return {...record,version:update.version,updatedAt:update.updatedAt,league:{...record.league,trainingRoom}};
   }
 
   async function confirmSave() {
@@ -1128,7 +1191,7 @@ export function createSession(api) {
           await new Promise(resolve => setTimeout(resolve, (attempt+1)*400 + Math.random()*500));
         }
       }
-      const confirmed = data.coachUpdate ? appendCoach(data.coachUpdate) : validateRecord(data.record);
+      const confirmed = data.trainingUpdate ? trainingUpdate(data.trainingUpdate) : data.coachUpdate ? appendCoach(data.coachUpdate) : validateRecord(data.record);
       if (confirmed.gameId !== record.gameId) {
         throw new ApiError("TRANSPORT", "The returned record does not match this session.", { uncertain: true });
       }
@@ -1280,7 +1343,8 @@ export function createSession(api) {
     },
     replayFixture(fixtureId) {
       return exclusive(async () => {
-        const owner = record?.league?.ticketOffice?.results.some(r=>r.gameId === fixtureId) ? "ticketOffice" :
+        const owner = record?.league?.trainingRoom?.results.some(r=>r.gameId === fixtureId) ? "trainingRoom" :
+          record?.league?.ticketOffice?.results.some(r=>r.gameId === fixtureId) ? "ticketOffice" :
           record?.league?.gamePlan?.results.some(r => r.gameId === fixtureId) ? "gamePlan" : "practiceFacility";
         if (!accessCode || !record?.features[owner]) throw new ApiError("FEATURE_LOCKED","This recording is locked.");
         const data = await api.send(api.makeRequest("student.replay", {accessCode,fixtureId}));
@@ -1307,12 +1371,13 @@ export function createSession(api) {
         if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
         if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
         const key = fixture ? fixtureKey(record.league) : "coach";
-        const week = {ticketOffice:"week11",gamePlan:"week10",fixtures:"week9",coach:"week7"}[key];
+        const week = {trainingRoom:"week13",ticketOffice:"week11",gamePlan:"week10",fixtures:"week9",coach:"week7"}[key];
         const coach = fixture ? record.league?.[key]?.next : record.league?.coach;
         if (!record.features[key === "fixtures" ? "practiceFacility" : key] ||
             !record.progression?.availableWeeks[week] || !coach || change?.stage !== coach.stage) throw new ApiError("FEATURE_LOCKED", "This coaching step is closed.");
         if (change.step === "batch") checkCoachBatch(change, coach.game);
-        const compact = change.stage === "call" && coach.game.version >= 2;
+        const compact = change.stage === "call" && coach.game.version >= 2 ||
+          key === "trainingRoom" && change.stage === "pregame" && ["plan","start"].includes(change.step);
         const bits = flags => Object.keys(flags).sort().map(key => +flags[key]).join("");
         const base = compact ? {coachBase: bits(record.weeks) + "/" + bits(record.features)} : {};
         pending = api.makeRequest(fixture ? "student.league.fixture" : "student.league.coach", { accessCode, ...base, change: structuredClone(change), expectedVersion: record.version });
@@ -1463,6 +1528,7 @@ export function validateCoach(raw, sportKey, roster, fixture = false) {
   const players = pair(v.players, xs => list(xs, 50, p => ({
     id: id(object(p).id), name: text(p.name, 150), number: text(p.number, 5),
     position: text(p.position, 15), positionLabel: text(p.positionLabel, 80), ...(live ? {stats:seasonStatistics(p.stats)} : {}),
+    ...(fixture && p.workload !== undefined ? {workload:[0,1,2,3].includes(p.workload) ? p.workload : projectionError()} : {}),
     ...(fixture && p.form ? {form:list(p.form, 16, n => Number.isFinite(n) && Math.abs(n) <= 1 ? n : projectionError())} : {})
   })));
   const starters = pair(v.starters, ids);

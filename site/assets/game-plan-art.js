@@ -1,6 +1,6 @@
 // Short chalkboard illustrations. These use the broadcast's uniforms,
 // player markers and equipment. There are no play draws or simulated results.
-import "./live-film.js?v=20261227-poison";
+import "./live-film.js?v=20261228-training";
 import { liveArt } from "./live-art.js";
 import { sportFamily } from "./catalog.js?v=20261221-week2";
 

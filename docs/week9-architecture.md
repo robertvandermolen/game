@@ -47,8 +47,9 @@ Only the server extends the cumulative allowance when a future assignment
 authorizes more fixtures. Keep the first two finals and their historical
 comparison frozen. Never use an allowance supplied by the client.
 The [Week 10 Game Plan](week10-architecture.md) adds two fixtures. The
-[Week 11 Ticket Office](week11-architecture.md) adds two home dates. Weeks
-12–16 have no allocation.
+[Week 11 Ticket Office](week11-architecture.md) adds two home dates.
+Week 12 has no fixture. The [Week 13 Training Room](week13-architecture.md)
+adds two fixtures after the third report. Weeks 14–16 have no allocation.
 
 ## Storage and recovery
 

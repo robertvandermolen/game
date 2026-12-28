@@ -23,7 +23,8 @@ var SportsStorage = (function () {
     week9: ['practiceFacility'],
     week10: ['gamePlan'],
     week11: ['ticketOffice'],
-    week12: ['boardThird']
+    week12: ['boardThird'],
+    week13: ['trainingRoom']
   };
   var WEEK_RULES = WEEK_KEYS.map(function (key) {
     return { key: key, implemented: !!WEEK_FEATURES[key], features: WEEK_FEATURES[key] || [] };
@@ -216,7 +217,7 @@ var SportsStorage = (function () {
   function defaultFeatures() {
     return { traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true,
       recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false,
-      currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false, practiceFacility: false, gamePlan: false, ticketOffice: false, boardThird: false };
+      currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false, practiceFacility: false, gamePlan: false, ticketOffice: false, boardThird: false, trainingRoom: false };
   }
 
   // Old permissions are interpreted without rewriting any league or code. Week 1
@@ -320,6 +321,7 @@ var SportsStorage = (function () {
         if (!flags.practiceFacility || !flags.coach) visible = Object.assign({},visible,{fixtures:undefined});
         else if (!flags.gamePlan && visible.fixtures) visible = LeagueCore.fixtureRules().through9(visible);
         else if (!flags.ticketOffice && visible.fixtures) visible = LeagueCore.fixtureRules().through10(visible);
+        else if (!flags.trainingRoom && visible.fixtures) visible = LeagueCore.fixtureRules().through11(visible);
         league.poll = LeagueCore.projectPoll(visible, league, !flags.gameDay);
         if (flags.gameDay) league.gameDay = LeagueCore.projectGameDay(visible, league);
         // No Week 3 media feed or detailed game logs through a relocked tool.
@@ -327,6 +329,7 @@ var SportsStorage = (function () {
       }
       if (flags.practiceFacility) Object.assign(league, LeagueCore.projectFacility(state.league, league));
       if (flags.gamePlan) league.gamePlan = LeagueCore.projectGamePlan(state.league, league);
+      if (flags.trainingRoom) league.trainingRoom = LeagueCore.projectTrainingRoom(state.league, league);
       if (flags.ticketOffice) league.ticketOffice = LeagueCore.projectTicketOffice(state.league, league);
       if (flags.coach) league.coach = LeagueCore.projectCoach(state.league, league);
       // Only the next available action gets a preview. Deriving its fixture
@@ -619,9 +622,10 @@ var SportsStorage = (function () {
       var recruitingClosed = current.league && current.league.complete === true && current.features.startingLineup === true;
       // The record, never the submitted fixture number, selects the access gate.
       var tactical = isFixture && current.progression.completedWeeks.week9;
+      var training = isFixture && current.progression.completedWeeks.week11 && current.progression.completedWeeks.week12;
       var ticketed = isFixture && current.progression.completedWeeks.week10;
       var reportFeature = request.meeting === 'meeting3' ? 'boardThird' : request.meeting === 'meeting2' ? 'boardFollowUp' : 'boardReports';
-      var required = ticketed ? 'ticketOffice' : tactical ? 'gamePlan' : isFixture || isPractice ? 'practiceFacility' : isCoach ? 'coach' : isDay ? 'gameDay' : isAdvance || isBallot ? 'coachesPoll' : isReport ? reportFeature : isLineup ? 'startingLineup' : isSeason ? 'currentSeason' : isPlayingTime ? 'playingTime' : 'recruiting';
+      var required = training ? 'trainingRoom' : ticketed ? 'ticketOffice' : tactical ? 'gamePlan' : isFixture || isPractice ? 'practiceFacility' : isCoach ? 'coach' : isDay ? 'gameDay' : isAdvance || isBallot ? 'coachesPoll' : isReport ? reportFeature : isLineup ? 'startingLineup' : isSeason ? 'currentSeason' : isPlayingTime ? 'playingTime' : 'recruiting';
       if (request.action !== 'student.league.initialize' && (!current.features[required] || (required === 'recruiting' && recruitingClosed))) {
         fail('FEATURE_LOCKED', 'This activity is currently locked by your instructor.', false);
       }
@@ -652,7 +656,7 @@ var SportsStorage = (function () {
           if (isSeason) delete action.playerId;
           if (isPlayingTime) { delete action.playerId; action.decision = request.decision; action.confirm = request.confirmed; }
           if (isReport) action = { type: 'boardReport', meetingId: request.meeting, selection: request.selection, confirm: request.confirmed, recordedAt: action.recordedAt };
-          if (isPractice || isFixture) action = {type:ticketed ? 'ticketOffice' : tactical ? 'gamePlan' : isFixture ? 'fixture' : 'practice', change:request.change};
+          if (isPractice || isFixture) action = {type:training ? 'trainingRoom' : ticketed ? 'ticketOffice' : tactical ? 'gamePlan' : isFixture ? 'fixture' : 'practice', change:request.change};
           if (isDay || isCoach) action = { type: isCoach ? 'coach' : 'gameDay', change: request.change };
           if (isAdvance) action = { type: 'pollAdvance', checkpoint: request.checkpoint };
           if (isBallot) action = { type: 'ballot', order: request.order, evidenceId: request.evidenceId, confirm: request.confirmed };
@@ -691,6 +695,16 @@ var SportsStorage = (function () {
         var world = append ? null : Object.assign({}, LeagueCore.project(league,state.organization), {season:league.season});
         response.coachUpdate = {gameId:row.gameId, version:next.version, updatedAt:next.updatedAt,
           delta:(isFixture ? LeagueCore.fixtureRules() : LeagueCore.coachRules()).delta(world,league,old.tape.length,old.calls.length)};
+      } else if (training && request.change.stage === 'pregame' && ['plan','start'].indexOf(request.change.step) >= 0 &&
+          request.coachBase === bits(current.weeks)+'/'+bits(current.features)) {
+        // A plan changes only the Training Room. Kickoff can also post a
+        // league bye, in which case refresh standings and media as usual.
+        if (league.fixtures.rounds.length === state.league.fixtures.rounds.length) {
+          var team = LeagueCore.project(league,state.organization);
+          var room = LeagueCore.projectTrainingRoom(league,team);
+          response.trainingUpdate = {gameId:row.gameId,version:next.version,updatedAt:next.updatedAt,
+            next:room.next,plan:room.plan,players:room.players};
+        } else response.record = recordFor({gameId:row.gameId,state:next});
       } else response.record = recordFor({ gameId: row.gameId, state: next });
       if (timing) { timing.project = Date.now() - tick; tick = Date.now(); }
       if (dependencies.recordStudentActivity) dependencies.recordStudentActivity(row, request, rows, next, timing);
@@ -884,7 +898,7 @@ var SportsStorage = (function () {
             var saved = normalizeState(ownRow.state), id = request.fixtureId;
             var access = recordFor(ownRow, false, saved).features;
             var feature = LeagueCore.recordingFeature(saved.league,id);
-            if (feature && !access[feature] || !access.ticketOffice && !access.gamePlan && !access.practiceFacility)
+            if (feature && !access[feature] || !access.trainingRoom && !access.ticketOffice && !access.gamePlan && !access.practiceFacility)
               fail('FEATURE_LOCKED', 'This recording is locked.', false);
             var fixtures = saved.league && saved.league.fixtures;
             if (typeof id !== 'string' || id.length > 100 || !fixtures || !Object.prototype.hasOwnProperty.call(fixtures.recordings,id))

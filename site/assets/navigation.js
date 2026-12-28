@@ -13,7 +13,7 @@ export function sectionAllowed(section, day) {
 
 const myTeam = [
   ["roster", "Roster"], ["lineup", "Starting Lineup"], ["season-analysis", "Performances"],
-  ["playing-time", "Playing Time"], ["facility", "Practice Facility"], ["team-stats", "Team Stats"]
+  ["playing-time", "Playing Time"], ["facility", "Practice Facility"], ["training-room", "Training Room"], ["team-stats", "Team Stats"]
 ];
 const office = [
   ["Scouting", [
@@ -72,7 +72,7 @@ export function renderNavigation(route, allowed, league, busy) {
   const planning = !!league?.gamePlan && allowed("game-plan");
   const coaching = !!league?.coach && allowed("coach");
   const games = allowed("schedule") && !!league?.season;
-  const inTeam = route.page === "fixture" || myTeam.some(([page]) => route.page === page);
+  const inTeam = route.page === "fixture-training" || route.page === "fixture" || myTeam.some(([page]) => route.page === page);
   const inGames = ["schedule", "opening-five", "results", "game-day", "coach", "game-plan", "fixture-plan"].includes(route.page);
   const tools = inTeam ? (league?.season ? myTeam : myTeam.filter(([page]) => page !== "season-analysis")
     .map(item => item[0] === "playing-time" ? ["playing-time", "Start Season"] : item)) : inGames ? [
@@ -84,7 +84,7 @@ export function renderNavigation(route, allowed, league, busy) {
   ] : [];
   const links = tools.filter(([key, , section]) =>
     !(route.page === "opening-five" && ["game-day", "coach"].includes(key)) && allowed(key, section) && (inTeam || key === "game-day" || key === "coach" || key === "game-plan" || games))
-    .map(([page, title, section]) => link(page, title, (route.page === page || route.page === "fixture-plan" && page === "game-plan") &&
+    .map(([page, title, section]) => link(page, title, (route.page === page || route.page === "fixture-training" && page === "training-room" || route.page === "fixture-plan" && page === "game-plan") &&
       (route.section === section || route.section === "custom" && !section && day.stage === "lab"), null, section));
   const inOffice = !inTeam && !inGames && route.page !== "home";
   if (inOffice && route.page !== "front-office" || inGames && ["elo", "custom", "comparison"].includes(route.section)) {

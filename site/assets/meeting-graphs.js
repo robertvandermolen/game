@@ -2,7 +2,7 @@
 // All observations come from the same frozen bank as the downloadable charts.
 import { chartNumber, scaleFor } from "./board-brief-layout.js?v=20261227-third";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { reportTerm, statTerm, officialPracticeTerm } from "./stat-help.js?v=20261227-seats";
+import { reportTerm, statTerm, officialPracticeTerm } from "./stat-help.js?v=20261228-training";
 
 const inks = ["#7fd5ff","#ffd184","#9cedc6"];
 const ticks = (chart, value) => chartNumber(chart,value).replace(/\.0%$/, "%");

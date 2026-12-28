@@ -1,10 +1,10 @@
 // Read-only playback of engine-3 film at a coaching break or after posting.
 // This module has no decision resolver, save transport or random source.
-import "./live-film.js?v=20261227-poison";
+import "./live-film.js?v=20261228-training";
 import "./tactics.js?v=20261227-poison";
-import "./live-diamond.js?v=20261227-poison";
-import "./live-field.js?v=20261227-poison";
-import "./live-court.js?v=20261227-poison";
+import "./live-diamond.js?v=20261228-training";
+import "./live-field.js?v=20261228-training";
+import "./live-court.js?v=20261228-training";
 import { liveArt } from "./live-art.js";
 
 function canvas(w,h) {

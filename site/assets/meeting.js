@@ -2,11 +2,11 @@ import {} from "./meeting-data.js?v=20261227-third";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { workingButton } from "./working.js?v=20261223-progress";
-import { helpTerm, reportTerm } from "./stat-help.js?v=20261227-seats";
+import { helpTerm, reportTerm } from "./stat-help.js?v=20261228-training";
 
-import { graphCard, meetingTerm, prepareThird } from "./meeting-graphs.js?v=20261227-third";
+import { graphCard, meetingTerm, prepareThird } from "./meeting-graphs.js?v=20261228-training";
 
-const load = () => import("./board-brief.js?v=20261227-third");
+const load = () => import("./board-brief.js?v=20261228-training");
 const data = globalThis.MeetingData;
 const disabled = value => value ? " disabled" : "";
 const button = (text, attrs, off = false, style = "") =>

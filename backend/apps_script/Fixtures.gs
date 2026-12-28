@@ -11,6 +11,8 @@ var FixtureCore = (function () {
   const ranking = () => typeof RankingCore !== 'undefined' ? RankingCore : require('../../site/assets/rankings.js');
   const live = () => typeof ContinuousCoach !== 'undefined' ? ContinuousCoach : require('./Continuous.gs');
   const practice = () => typeof PracticeCore !== 'undefined' ? PracticeCore : require('./Practice.gs');
+  const training = () => typeof TrainingCore !== 'undefined' ? TrainingCore : require('./Training.gs');
+  const workload = () => typeof WorkloadCore !== 'undefined' ? WorkloadCore : require('./Workload.gs');
   const tickets = () => typeof TicketOfficeCore !== 'undefined' ? TicketOfficeCore : require('./TicketOffice.gs');
   const copy = x => JSON.parse(JSON.stringify(x));
   const own = g => [g.homeId,g.awayId].includes('student');
@@ -38,6 +40,7 @@ var FixtureCore = (function () {
   const allowance = () => WINDOW;
   const END10 = WINDOW + 2;
   const END11 = END10 + 2;
+  const END13 = END11 + 2;
   const STRATEGY_VERSION = 1;
   function complete(state) {
     const f = state.fixtures;
@@ -59,6 +62,30 @@ var FixtureCore = (function () {
   }
   function has11(state) {
     return complete10(state) && !!(state.fixtures.active?.ticket || state.fixtures.finals[END10]?.ticket);
+  }
+  function complete13(state) {
+    const f = state.fixtures;
+    return complete11(state) && f.finals.length === END13 && f.training?.games?.length === 2 &&
+      f.training.games.every((game,i) => game.gameId === f.finals[END11+i].gameId);
+  }
+  function through11(state) {
+    if (!state.fixtures?.training) return state;
+    const prior = checkpoint(state,END11);
+    delete prior.fixtures.training;
+    return prior;
+  }
+  function clear13(state) { state.fixtures = through11(state).fixtures; }
+
+  // Both dates begin with the same underlying lineup. A substitution in
+  // game one cannot displace an available starter from game two.
+  function regulars(state) {
+    const f = state.fixtures;
+    return f.rounds.find(row => row.segment.coachedGameId === f.finals[END11-1].gameId).history.starterIds;
+  }
+  function availableLineup(world,state) {
+    const base = regulars(state);
+    if (!state.fixtures.training?.plan) return base;
+    return workload().lineup(world,base,training().instructions(state),season().activePlan(world));
   }
   // Drop every round after the requested checkpoint, including any later
   // intervening byes. Keep earlier film references and evidence intact.
@@ -209,6 +236,7 @@ var FixtureCore = (function () {
     if (saved?.plan) season().validatePlan(world,plan,view.completedGames);
     const c = coach().matchup(world,ids,view,fixture,forecast,plan);
     c.input.minimumCalls = 0;
+    if (saved?.orders) workload().apply(c.input,saved.orders);
     if (saved?.game) applyForm(c.input,saved.form);
     if (saved?.strategy) c.input.strategy = planFields(saved.strategy);
     return c;
@@ -265,6 +293,12 @@ var FixtureCore = (function () {
       checkStrategy(final,f.finals.length-WINDOW+1,world.sportKey);
     }
     const next = postRound(world,state,p,a,{id,result,plan:a.plan});
+    if (a.orders) {
+      if (mode !== a.mode) fail();
+      final.orders = a.orders;
+      const game = season().extendedHistory(world,next.segments).games.find(g=>g.id===id);
+      training().post(world,state,game);
+    }
     if (a.ticket) {
       if (mode !== a.mode || c.fixture.home !== 0) fail();
       // Copy the exact commitment. The posted score cannot affect sales.
@@ -305,22 +339,35 @@ var FixtureCore = (function () {
   function apply(world,state,change,week) {
     if (!practice().ready(state.practice)) fail('Confirm your practice schedule first.');
     const f = state.fixtures || create(), a = f.active;
-    const strategy = week === 10, ticket = week === 11;
+    const strategy = week === 10, ticket = week === 11, room = week === 13;
+    if (room && (!complete11(state) || !state.boardReports?.meeting3?.confirmed))
+      fail('Finish the third board meeting before setting workloads.');
     if (strategy && !complete(state)) fail('Finish both Practice Facility games before opening Game Plan.');
     if (ticket && !complete10(state)) fail('Finish both Game Plan fixtures before opening the Ticket Office.');
-    if (f.finals.length >= (ticket ? END11 : strategy ? END10 : allowance()) ||
-        !change || change.stage !== stage(a) || a && (!!a.strategy !== strategy || !!a.ticket !== ticket)) {
+    if (f.finals.length >= (room ? END13 : ticket ? END11 : strategy ? END10 : allowance()) ||
+        !change || change.stage !== stage(a) || a && (!!a.strategy !== strategy || !!a.ticket !== ticket || !!a.orders !== room)) {
       fail('This game step is closed.');
     }
     state.fixtures = f;
     let p = poll(state);
     if (change.stage === 'pregame') {
+      if (room && change.step === 'plan') {
+        exact(change,['stage','step','gameId','levels']);
+        const fixture = nextGame(p);
+        if (a || fixture.id !== change.gameId) fail();
+        const view = season().extendedHistory(world,p.segments);
+        training().confirm(world,state,fixture,regulars(state),change.levels,view);
+        if (!season().validStarters(world,availableLineup(world,state))) fail('Choose workloads that leave enough eligible starters.');
+        return state;
+      }
       exact(change,['stage','step','gameId','starterIds'].concat(strategy ? ['percent'] : ticket ? ['price','promotion'] : []));
       const fixture = nextGame(p), id = fixture.id, ids = change.starterIds;
       if (!['draft','start','simulate'].includes(change.step) || change.gameId !== id) fail();
       if (!season().validStarters(world,ids)) fail('Select a distinct eligible starter for each position.');
       if (strategy && (change.step === 'draft' || !validPercent(change.percent) ||
           !same(ids,defaultLineup(state)))) fail('Check your Game Plan and use the scouted lineup.');
+      if (room && (change.step === 'draft' || !f.training?.plan || !same(ids,availableLineup(world,state))))
+        fail('Confirm the workloads and use the available lineup for this game.');
       if (ticket && (change.step === 'draft' || fixture.home !== 0 || !same(ids,defaultLineup(state)))) {
         fail('Use the current home fixture and lineup for ticket sales.');
       }
@@ -333,12 +380,20 @@ var FixtureCore = (function () {
         active.ticket = sales;
         active.mode = change.step === 'start' ? 'play' : 'simulate';
       }
+      if (room) {
+        active.orders = training().instructions(state);
+        active.mode = change.step === 'start' ? 'play' : 'simulate';
+      }
       p = byes(world,state,p,ids);
       const c = context(world,state,p,ids);
       active.plan = c.frozen;
       active.minutes = state.practice.plan.slice();
       active.forecast = c.forecast;
       active.form = formFor(c.input,practice().effects(world,state,active.minutes));
+      if (room) {
+        workload().apply(c.input,active.orders);
+        workload().form(c.input,active.form,active.orders,regulars(state));
+      }
       applyForm(c.input,active.form);
       if (strategy) {
         active.mode = change.step === 'start' ? 'play' : 'simulate';
@@ -394,6 +449,7 @@ var FixtureCore = (function () {
     const p = poll(state,row.segment.fromRound-1);
     const active = {gameId:id,starterIds:row.segment.starterIds,game,form:final.form,
       minutes:final.minutes,plan:season().planSnapshot(row.segment)};
+    if (final.orders) active.orders = final.orders;
     if (final.strategy) {
       active.mode = final.mode;
       active.strategy = planFields(final.strategy);
@@ -406,12 +462,16 @@ var FixtureCore = (function () {
     return broadcast(world,state,p,active,'complete');
   }
   function validate(world,state,coaching) {
-    const f = state.fixtures, max = Math.max(allowance(),END11);
+    const f = state.fixtures, max = Math.max(allowance(),END13);
     if (!practice().ready(state.practice) || !f || f.version !== 1 || !Array.isArray(f.rounds) ||
         !Array.isArray(f.finals) || f.finals.length > max || !f.recordings ||
         state.poll.checkpoint !== 'coach' || (f.finals.length>=WINDOW) !== !!f.summary ||
         (f.finals.length===max && f.active)) fail();
     const p = poll(state);
+    if (f.training !== undefined) {
+      if (!complete11(state) || !state.boardReports?.meeting3?.confirmed) fail();
+      training().validate(world,state);
+    } else if (f.finals.length > Math.max(allowance(),END11) || f.active?.orders) fail();
     if (f.rounds.length) polls().validate(p,world);
     let posted = 0, tapes = 0;
     const view = f.rounds.length && season().scoreHistory(world,p.segments);
@@ -430,13 +490,16 @@ var FixtureCore = (function () {
       const final = f.finals[posted++];
       if (!final || !['simulate','play'].includes(final.mode) || !allocation(final.minutes) ||
           final.gameId !== s.coachedGameId || !same(h.starterIds,s.starterIds)) fail();
-      const ticket = posted > Math.max(allowance(),END10);
+      const room = posted > Math.max(allowance(),END11);
+      if (room !== !!final.orders) fail();
+      if (room && !same(workload().lineup(world,regulars(state),final.orders,season().planSnapshot(s)),s.starterIds)) fail();
+      const ticket = posted > Math.max(allowance(),END10) && !room;
       if (ticket) {
         const game = view.games.find(g=>g.id===final.gameId);
         if (!game || game.homeId !== 'student') fail();
         checkSale(final.ticket,posted-END10,game,game);
       } else if (final.ticket !== undefined) fail();
-      if (posted > allowance() && !ticket) checkStrategy(final,posted-WINDOW,world.sportKey);
+      if (posted > allowance() && !ticket && !room) checkStrategy(final,posted-WINDOW,world.sportKey);
       else if (final.strategy || final.strategyVersion !== undefined) fail();
       if (final.mode === 'play') {
         tapes++;
@@ -450,7 +513,11 @@ var FixtureCore = (function () {
       const a = f.active;
       const fixture = nextGame(p);
       if (a.gameId !== fixture.id || !season().validStarters(world,a.starterIds)) fail();
-      if (posted >= Math.max(allowance(),END10)) {
+      if (posted >= Math.max(allowance(),END11)) {
+        if (a.mode !== 'play' || !a.game || a.ticket || a.strategy || a.strategyVersion !== undefined ||
+            !f.training?.plan || !same(a.orders,training().instructions(state))) fail();
+      } else if (a.orders) fail();
+      else if (posted >= Math.max(allowance(),END10)) {
         if (fixture.home !== 0 || a.mode !== 'play' || !a.game || a.strategy || a.strategyVersion !== undefined) fail();
         checkSale(a.ticket,posted-END10+1,view.schedule.find(g=>g.id===a.gameId),null);
       } else if (a.ticket !== undefined) fail();
@@ -476,7 +543,11 @@ var FixtureCore = (function () {
   }
   function project11(world,state) {
     if (!complete10(state)) return {next:null,results:[],summary:null,history:[],context:null};
-    return windowView(world,state,END10,END11);
+    return windowView(world,through11(state),END10,END11);
+  }
+  function project13(world,state) {
+    if (!complete11(state) || !state.boardReports?.meeting3?.confirmed) fail();
+    return windowView(world,state,END11,END13);
   }
   function windowView(world,state,start,end) {
     const f = state.fixtures || create(), p = poll(state);
@@ -485,7 +556,8 @@ var FixtureCore = (function () {
     // Decode the ledger once for the scouting report, standings and ticket
     // context. Only the relevant two results are included in this window.
     const view = (pending || finals.length) && season().extendedHistory(world,p.segments);
-    const next = pending ? broadcast(world,state,p,f.active,stage(f.active),start === WINDOW ? finals.length+1 : 0,view) : null;
+    const saved = pending && start === END11 && !f.active ? {starterIds:availableLineup(world,state)} : f.active;
+    const next = pending ? broadcast(world,state,p,saved,stage(f.active),start === WINDOW ? finals.length+1 : 0,view) : null;
     const results = finals.map(final=>{
       const game = view.games.find(g=>g.id===final.gameId);
       const h = f.rounds.find(r=>r.history.round===game.round).history;
@@ -500,6 +572,11 @@ var FixtureCore = (function () {
     });
     const page = {next,results:copy(results),summary:start ? null : copy(f.summary)};
     if (start === WINDOW) page.summary = complete10(state) || null;
+    if (start === END11) {
+      page.summary = complete13(state) || null;
+      if (next) next.mode = f.active?.mode || null;
+      Object.assign(page,training().project(world,state,view,regulars(state)));
+    }
     if (start === END10) {
       const fixture = next ? nextGame(p) : null;
       if (fixture && fixture.home !== 0) fail();
@@ -601,6 +678,7 @@ var FixtureCore = (function () {
     return {beforeGames:before.length,afterGames:after.length,metrics};
   }
   return {apply,append,delta,complete,validate,project,replay,history,poll,formFor,applyForm,simulate,
-    complete10,has10,clear10,through9,project10,complete11,has11,clear11,through10,project11};
+    complete10,has10,clear10,through9,project10,complete11,has11,clear11,through10,project11,
+    complete13,clear13,through11,project13};
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = FixtureCore;

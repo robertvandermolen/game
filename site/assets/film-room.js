@@ -1,8 +1,8 @@
 // The staff's selections are frozen on the posted game. Opening a clip,
 // watching a replay or comparing options never changes the practice draft.
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { statTerm, helpTerm } from "./stat-help.js?v=20261227-seats";
-import { percent } from "./coach-broadcast.js?v=20261227-seats";
+import { statTerm, helpTerm } from "./stat-help.js?v=20261228-training";
+import { percent } from "./coach-broadcast.js?v=20261228-training";
 import { sportFamily, sportLabel } from "./catalog.js?v=20261221-week2";
 import { workingNotice } from "./working.js?v=20261223-progress";
 
@@ -272,7 +272,7 @@ export function bindFilmRoom(root,c,view,{blocked,readOnly,save}) {
   // No live game or save channel is mounted for a Film Room clip.
   // Request only the display module, and only for an actual recording.
   const posters = [...root.querySelectorAll("[data-fr-watch]")].map(b=>b.querySelector("canvas"));
-  const ready = posters[0]?.getContext && import("./film-replay.js?v=20261227-poison").then(module=>{
+  const ready = posters[0]?.getContext && import("./film-replay.js?v=20261228-training").then(module=>{
     if (disposed) return;
     module.paintPosters(c,clips,posters);
     each(".fr-still-status",s=>s.hidden=true);

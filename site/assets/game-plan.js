@@ -2,11 +2,11 @@
 // All comparisons here are views of recorded eligible events.
 import { sportFamily } from "./catalog.js?v=20261221-week2";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { statTerm, gamePlanMetric } from "./stat-help.js?v=20261227-seats";
+import { statTerm, gamePlanMetric } from "./stat-help.js?v=20261228-training";
 import { simulationCard } from "./simulation.js?v=20261227-poison";
 import { renderWeekStatus } from "./week-status.js?v=20261224-completion";
 import { workingButton } from "./working.js?v=20261223-progress";
-import { previewTactics } from "./game-plan-art.js?v=20261227-poison";
+import { previewTactics } from "./game-plan-art.js?v=20261228-training";
 
 const books = {
   basketball:{
@@ -309,7 +309,7 @@ export function bindGamePlan(root,league,view,{blocked,readOnly,redraw,save,repl
     const restore=workingButton(control,"Opening replay…");
     stop?.();
     try{
-      const {playClip}=await import("./film-replay.js?v=20261227-poison");
+      const {playClip}=await import("./film-replay.js?v=20261228-training");
       if(disposed||serial!==reel)return;
       const book=terms(league.sportKey);
       film.querySelector("[data-gp-outcome]").textContent=book.responses[event.tactic[1]]+" · "+event.outcome;

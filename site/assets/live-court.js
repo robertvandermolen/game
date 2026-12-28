@@ -878,7 +878,7 @@ function court(c){
  const partners=starters.map((line,i)=>line.map(p=>{
   const plan=!i&&G.plan&&G.plan.starterId===p.id?G.plan:null
   return {p,other:bench[i].find(r=>r.position===p.position&&(!plan||r.id===plan.reserveId)),
-   length:plan?{more:460,same:255,less:85}[plan.direction]:255}
+   length:p.workload===1?710:p.workload===3?65:plan?{more:460,same:255,less:85}[plan.direction]:255}
  }))
  function substitute(i,k,next,disqualified){
   bench[i].splice(bench[i].indexOf(next),1)
@@ -891,7 +891,8 @@ function court(c){
   const swaps=[]
   partners.forEach((line,i)=>line.forEach(({p,other,length},k)=>{
    if(!other)return
-   const start=215+k*95,wanted=!ot&&half>=start&&half<start+length?other:p
+   const start=p.workload===1?160+k*45:215+k*95
+   const wanted=!ot&&half>=start&&half<start+length?other:p
    if(!bench[i].includes(wanted))return
    const index=k+((!i)===mine?0:5)
    swaps.push({i,k,index,next:wanted,old:lineups[i][k]})
@@ -937,7 +938,15 @@ function court(c){
  const foulDetail=f=>teamName(f.mine)+' #'+f.num+'   /   Foul '+f.n+'   /   Team '+foulCount(f.mine)
  function foulStep(f,z,text,done){
   if(f.n<4)return done(text)
-  const {mine,k,num,n,next}=f,side=teamSlot(mine),exits=n===5
+  const {mine,k,num,n,next}=f,side=teamSlot(mine),exits=!!f.replacement
+  // A very short bench can be exhausted in a long game. Keep the last
+  // five on the floor under the fictional league's minimum-five rule.
+  // Continue recording every foul and the normal bonus/free throws.
+  if(n>=5&&!exits){
+   const note=text+' No reserves remain. #'+num+' stays on the floor under the five-player rule.'
+   G.report(note)
+   return done(note)
+  }
   const club=teamName(mine),name=club+' #'+num,col=mine?sky:gold
   const title=exits?'FOULED OUT!':'FOUL TROUBLE'
   const body=exits?name+' has five. #'+next+' replaces #'+num+'.':name+' has four fouls. One more ends the game for #'+num+'.'
@@ -1588,11 +1597,21 @@ register('volleyball', function(G,variant){
  const order=[[3,4,1,2,5,0],[1,4,3,0,5,2]]
  let home,away,rotation,appeared
  const athlete=id=>lineups[+(id>=6)][id%6]
- const credit=(id,stats)=>G.stat(athlete(id),stats)
+ const attempts=new Map(),setAttempts=new Map()
+ const allFeatured=starters[0].filter(p=>p.workload===3).length===3
+ const credit=(id,stats)=>{
+  const p=athlete(id)
+  if(stats.attacks&&p.workload===3){
+   attempts.set(p,(attempts.get(p)||0)+stats.attacks)
+   setAttempts.set(p,(setAttempts.get(p)||0)+stats.attacks)
+  }
+  G.stat(p,stats)
+ }
  G.details.format='Best of five, 25 points, fifth set 15, win by two'
  G.details.sets=results
  function selectSix(start){
   if(start){
+   setAttempts.clear()
    appeared=new Set()
    rotation=order.map(row=>row.slice())
   }
@@ -1600,7 +1619,13 @@ register('volleyball', function(G,variant){
    const players=starters[i].slice()
    if(!i&&reserve&&(setNo===2&&G.plan.direction!=='less'||setNo>=3&&G.plan.direction==='more')){
     const slot=players.findIndex(p=>p.id===G.plan.starterId)
-    if(slot>=0&&players[slot].position===reserve.position)players[slot]=reserve
+    if(slot>=0&&players[slot].position===reserve.position&&players[slot].workload!==3&&
+       !G.rotation?.some(r=>r.sub===reserve))players[slot]=reserve
+   }
+   // The reserve takes the same service-order slot from set two. The
+   // libero, service and front-row restrictions continue to use that slot.
+   if(!i)for(const {index,p,sub} of G.rotation||[]){
+    if(setNo>=2||G.plan?.starterId===p.id&&G.plan.direction==='more'&&us+them>=24)players[index]=sub
    }
    const active=rotation[i].map((slot,k)=>{
     const serving=(ourServe===!i)&&k===(i?3:5)
@@ -1774,6 +1799,20 @@ register('volleyball', function(G,variant){
   const grid={us:active<6,actorId:athlete(active).id}
   const player=i=>role==='Setting'?hitter(true,i):role==='Receiving'?[3,5,4][i]:
    role==='Defending'?opts[i][4]:active
+  // Handoffs can feature a hitter only when that athlete is eligible
+  // in this rotation. The student can always choose any legal lane.
+  if(role==='Setting'&&(n+exchanges)%3!==0){
+   // When the full trio shares the focus, balance the extra sets across
+   // their eligible rotations. For one or two hitters, stop seeking extra
+   // chances once they have a busy set and return to the ordinary offense.
+   const targets=depth.filter(i=>{
+    const p=athlete(player(i))
+    const busy=(p.position==='OPP'?10:6)*(setNo===5?.6:1)
+    return p.workload===3&&(allFeatured||(setAttempts.get(p)||0)<busy)
+   })
+   const count=i=>attempts.get(athlete(player(i)))||0
+   if(targets.length)assistant=targets.reduce((a,b)=>count(a)<=count(b)?a:b)
+  }
   G.turn({grid,tactics,assistant,...(previous?{change:serviceMove(previous,pts,b,ids,active,n)}:{}),coach:gamePlan(role,n,forecast),kicker,title,body,metric,note:explanation,choices:opts.map(([name,desc,route,run],i)=>({name,desc,run,playerId:athlete(player(i)).id,...forecast(i),icon(c){
    const xy=([x,y])=>[4+x*.082,1+y*.09];
    rect(c,9,13,58,32,'#33759d44',1,'#7da9c6',1.4);

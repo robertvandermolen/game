@@ -1,4 +1,4 @@
-import { createApi, ApiError, validatePoll, validateGameDay, validateCoach } from "./api.js?v=20261227-third";
+import { createApi, ApiError, validatePoll, validateGameDay, validateCoach } from "./api.js?v=20261228-training";
 
 export const ADMIN_URL = "https://robertvandermolen.github.io/game/admin/";
 export const ADMIN_TIME_ZONE = "America/Indiana/Indianapolis";

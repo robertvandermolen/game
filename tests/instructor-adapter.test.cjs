@@ -23,6 +23,9 @@ if (strategyInstalled) MODULES.push('../../site/assets/tactics.js',strategyModel
 const ticketModel = '../../.local/deployment/TicketModel.gs';
 const ticketsInstalled = strategyInstalled && fs.existsSync(path.join(__dirname,'../backend/apps_script',ticketModel));
 if (ticketsInstalled) MODULES.push('../../site/assets/ticket-math.js',ticketModel,'TicketOffice.gs','BoardThird.gs');
+const trainingModel = '../../.local/deployment/TrainingModel.gs';
+const trainingInstalled = ticketsInstalled && fs.existsSync(path.join(__dirname,'../backend/apps_script',trainingModel));
+if (trainingInstalled) MODULES.push('../../site/assets/training-math.js',trainingModel,'Training.gs','Workload.gs');
 const SOURCES = MODULES.map(name => [name, fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8')]);
 
 function fixture({ google = true } = {}) {
@@ -1403,7 +1406,7 @@ test('Week 12 saves only the report owner, recovers once, and resets without cha
   const fields={week:'week12',target:target(checked.account)};
   const plan=f.admin(token,'admin.accounts.resetWeekPreview',fields).data.plan;
   assert.equal(plan.canReset,true);
-  assert.deepEqual(plan.affectedWeeks.map(item=>item.key),['week12']);
+  assert.deepEqual(plan.affectedWeeks.map(item=>item.key),['week12','week13']);
   assert.deepEqual(saved(),image);
   assert.equal(f.admin(token,'admin.accounts.resetWeek',{...fields,confirmation:'RESET WEEK 11'}).error.code,'CONFIRMATION_REQUIRED');
   assert.deepEqual(saved(),image);
@@ -1417,4 +1420,77 @@ test('Week 12 saves only the report owner, recovers once, and resets without cha
   for(const request of requests)assert.equal(f.postRequest(request).error.code,'CONFLICT');
   const backup=f.jsonTab(f.jsonTab('_InstructorBackups').at(-1).sheetName);
   assert.deepEqual(backup.rows[2].state.league,image.league);
+});
+
+test('Week 13 single-row journal, film recovery, reset, report preservation and read-only inspection',
+    {skip:!trainingInstalled},()=>{
+  const f=fixture(), token=f.login(), sheet=f.sheets.get('Games'), row=sheet.cells[3];
+  const state=JSON.parse(row[3]),gameId=row[0],accessCode=CODES[2];
+  const {ready,plan}=require('./fixtures/training.cjs');
+  const {kickoff,delegate,finish}=require('./fixtures/game-plan.cjs');
+  state.league=ready('softball',{branding:state.organization}).state;
+  const cells=sheet.cells[3]=clone(f.context.gameCells_({gameId,codeHash:row[1],enabled:true,state},row.slice(4),6));
+  const saved=()=>clone(f.context.readGameState_(cells));
+  const read=()=>f.post('student.get',{accessCode}).data.record;
+  const inspect=()=>detail(f,token,gameId);
+  const earlier=clone(sheet.cells.slice(0,3));
+  assert.equal(read().league.trainingRoom,undefined);
+  const unlock=f.admin(token,'admin.controls.set',{week:'week13',enabled:true,targets:[target(inspect().account)]});
+  assert.ok(unlock.ok,JSON.stringify(unlock.error));
+  const initial=read().league.trainingRoom;
+  const requests=[];
+  function commit(change,fail) {
+    const expectedVersion=saved().version;
+    const req=f.request('student.league.fixture',{accessCode,change,expectedVersion});
+    requests.push(req);
+    if(fail) {
+      if(fail==='film') f.failNextWrite('_FixtureFilm',1,1,1);
+      else f.failNextWrite('Games',4,1,5);
+      assert.equal(f.postRequest(req).error.code,'UNAVAILABLE');
+      const journal=f.jsonTab('_InstructorJournal');
+      assert.equal(journal.image.rowIndex,4);
+      assert.equal(journal.image.values.length,1);
+      assert.ok(journal.image.values[0].every(s=>String(s).length<50000));
+      assert.ok(!JSON.stringify(journal).includes(accessCode));
+      const recovered=read();
+      assert.equal(recovered.version,expectedVersion+1);
+      const replay=f.postRequest(req);
+      assert.equal(replay.data.replayed,true);
+      assert.deepEqual(replay.data.record,recovered);
+    }
+    const result=f.postRequest(req);
+    assert.ok(result.ok,JSON.stringify(result.error));
+    assert.deepEqual(sheet.cells.slice(0,3),earlier);
+    assertStudentProjection(result.data.record);
+    return result.data.record.league.trainingRoom;
+  }
+  let room=commit(plan(initial.next,[0,3,1]),'plan');
+  room=commit(kickoff(room.next,'start'));
+  room=commit(delegate(room.next));
+  room=commit(finish,'film');
+  assert.equal(room.results.length,1);
+  const id=room.results[0].gameId;
+  assert.equal(saved().league.fixtures.recordings[id].format,'fixture-film-v1');
+  room=commit(plan(room.next));
+  room=commit(kickoff(room.next,'simulate'),'final');
+  assert.equal(room.summary,true);
+  const image=saved(), review=inspect();
+  assert.equal(review.account.loginCount,0);
+  assert.equal(overview(f,token).summary.trainingRoomCompleted,1);
+  assert.deepEqual(review.progress.trainingRoom,room);
+  assert.deepEqual(review.record.league.trainingRoom,room);
+  const fields={week:'week13',target:target(review.account)};
+  const preview=f.admin(token,'admin.accounts.resetWeekPreview',fields).data.plan;
+  assert.deepEqual(preview.affectedWeeks.map(w=>w.key),['week13']);
+  assert.deepEqual(saved(),image);
+  const reset=f.admin(token,'admin.accounts.resetWeek',{...fields,confirmation:'RESET WEEK 13'});
+  assert.ok(reset.ok,JSON.stringify(reset.error));
+  assert.deepEqual(saved().league,state.league);
+  assert.deepEqual(saved().receipts,[]);
+  assert.deepEqual(read().league.trainingRoom.players,initial.players);
+  assert.ok(f.sheets.get('_FixtureFilm').cells.every(r=>r.every(x=>!x)));
+  for(const req of requests) assert.equal(f.postRequest(req).error.code,'CONFLICT');
+  const backup=f.jsonTab(f.jsonTab('_InstructorBackups').at(-1).sheetName);
+  assert.deepEqual(backup.rows[2].state.league.fixtures.training,image.league.fixtures.training);
+  assert.ok(backup.rows[2].state.league.fixtures.recordings[id].finished);
 });

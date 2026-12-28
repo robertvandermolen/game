@@ -60,13 +60,21 @@ register('football',function(G){
  function changeUnit(){
   // The saved reserve moves into the same role during an interval. Never
   // change a snap that is still in progress. A less-used reserve stays out.
-  const plan=G.plan;
-  if(!plan||plan.direction==='less'||q!==(plan.direction==='more'?3:4))return '';
-  const unit=G.lineup(true),j=unit.findIndex(p=>p.id===plan.starterId);
+  const plan=G.plan,unit=G.lineup(true);
+  let notice='';
+  for(const {index,p,sub} of G.rotation||[]){
+   const at=plan?.starterId===p.id&&plan.direction==='more'?2:3;
+   if(q===at){
+    unit[index]=sub;
+    notice+=' Your '+sub.position+' #'+sub.number+' replaces #'+p.number+'.';
+   }
+  }
+  if(!plan||plan.direction==='less'||q!==(plan.direction==='more'?3:4))return notice;
+  const j=unit.findIndex(p=>p.id===plan.starterId);
   const sub=G.bench(true).find(p=>p.id===plan.reserveId);
-  if(j<0||!sub||sub.position!==unit[j].position)return '';
+  if(j<0||!sub||sub.position!==unit[j].position||unit[j].workload===3||unit.includes(sub))return notice;
   const old=unit[j];unit[j]=sub;
-  return ' Your '+sub.position+' #'+sub.number+' replaces #'+old.number+'.';
+  return notice+' Your '+sub.position+' #'+sub.number+' replaces #'+old.number+'.';
  }
  const phase=()=>ot?'OT '+ot:'Q'+q+'  •  '+Math.floor(time/60)+':'+String(time%60).padStart(2,'0');
  const spot=y=>y===50?'Midfield':y>50?'Own '+(100-y):'Opp '+y;
@@ -1105,6 +1113,23 @@ register('football',function(G){
   if(!plan){
    if(fourth)urgent=s.us?'Fourth down. Decide how to use your last down.':'Fourth down. A stop ends their drive.';
    else if((ot||q===4&&time<=120&&Math.abs(margin)<=8)&&(time<=50||s.y<=20||s.snaps===0))urgent=ot?'Overtime. Take control of this possession.':'It’s a one-score game. Take over for the finish.'
+  }
+  // At full snap counts an increased role means more touches or reads.
+  // Keep special teams, urgent decisions and personal play calls intact.
+  if(s.us&&!urgent&&!special&&(series+s.snaps)%3===0){
+   if(plan){
+    const target=[0,1].find(i=>slot(true,i+2).workload===3&&plan.open[i]);
+    if(target!==undefined)options=options.map((opt,i)=>i===1-target?opt:{
+      name:'Feature #'+shirt(true,target+2),desc:'Throw to the open receiver.',index:target});
+   }else{
+    const pass=slot(true,0).workload===3||[2,3].some(i=>slot(true,i).workload===3);
+    const run=slot(true,1).workload===3;
+    const play=run&&(!pass||(series+s.snaps)%2===0)?0:pass?1:null;
+    const index=ids.indexOf(play);
+    if(index>=0&&!options.some(o=>o.index===index)){
+     options[play===0?1:0]={name:calls[play],desc:descriptions()[play],index};
+    }
+   }
   }
   const meta=assistant('drive'+series+':'+Math.floor(s.snaps/2),options,urgent,'Drive '+series);
   if(fourth)meta.closeLate=true;
@@ -2161,19 +2186,28 @@ register('soccer',function(G,variant){
  function adjust(){
   // The student can change one reserve's usage. Apply it at a break,
   // and never replace a dismissed player or transfer a caution.
-  const plan=G.plan;
-  if(!plan||substitutions[0]||clock<60*({more:45,same:65,less:80}[plan.direction]))return '';
-  const unit=G.lineup(true),n=unit.findIndex(p=>p.id===plan.starterId);
-  if(n<0||ejected[0].has(n))return '';
-  const sub=G.bench(true).find(p=>p.id===plan.reserveId);
-  if(!sub||sub.position!==unit[n].position)return '';
-  const old=unit[n];
-  // Wait for a restart so the player making the last tackle appears in
-  // the transition. A goalkeeper change takes place only at halftime.
-  if((old.position==='GK'&&clock!==2700)||n===0&&plan.direction!=='more')return '';
-  accrue();
-  unit[n]=sub;our[n]=sub.number;cautions[0].delete(n);substitutions[0]++;
-  return 'Your #'+sub.number+' replaces #'+old.number+'. '
+  const plan=G.plan,unit=G.lineup(true);
+  let message='';
+  function replace(n,sub){
+   const old=unit[n];
+   if(!old||old.workload===3||ejected[0].has(n)||!sub||sub.position!==old.position||
+      unit.includes(sub)||substitutions[0]>=5)return;
+   accrue();
+   unit[n]=sub;our[n]=sub.number;cautions[0].delete(n);substitutions[0]++;
+   message+='Your #'+sub.number+' replaces #'+old.number+'. '
+  }
+  for(const {index,p,sub} of G.rotation||[]){
+   const short=plan?.starterId===p.id&&plan.direction==='more';
+   if(unit[index]===p&&(clock===2700||short&&clock>=1800))replace(index,sub);
+  }
+  if(plan&&clock>=60*({more:45,same:65,less:80}[plan.direction])){
+   // A goalkeeper change takes place only at halftime.
+   const n=unit.findIndex(p=>p.id===plan.starterId);
+   if(n>0||n===0&&clock===2700&&plan.direction==='more'){
+    replace(n,G.bench(true).find(p=>p.id===plan.reserveId));
+   }
+  }
+  return message
  }
  function pass(id,ok){
   // Goalkeeper distribution is shown but has no pass column in this league.
@@ -2375,6 +2409,12 @@ register('soccer',function(G,variant){
     {name:'Play wide',desc:'Use the clearer wing, find a runner inside and aim for a corner.',index:wide},
     {name:'Go direct',desc:'Pass through the middle and lift the shot. Shoot early from a wing.',index:direct}
    ];
+   if(role==='Attack'&&active===6&&idx%3!==0){
+    const forward=three.find(i=>player(i+8).workload===3)
+    if(forward!==undefined&&!plans.some(p=>p.index===forward)){
+     plans[0]={name:'Find #'+ids[forward+8],desc:'Look for the featured runner.',index:forward}
+    }
+   }
    if(role==='Shooting'&&clock>=80*60&&Math.abs(us-them)<=1)urgent='One goal could decide this. Pick the finish.'
   }else{
    plans=[
@@ -2784,8 +2824,10 @@ register('soccer',function(G,variant){
   if(kick)restart[0]=[390,1218];
   const source=kickoff?atCentre:kick?[390,1194]:[previous.b[0],1320-previous.b[1]];
   const left=source[0]===412?idx%4<2:source[0]<412;
-  const middle=left?5:7,back=left?2:3;
-  const release=kickoff?6:[back,left?3:2,1,4,5,7].find(i=>active(i)&&i!==firstMan&&i!==middle);
+  // In a full-match role, add touches at eligible stages of the build-up.
+  const featured=slots=>a&&idx%3!==0&&slots.find(i=>active(i)&&i!==firstMan&&G.lineup(true)[i].workload===3);
+  const middle=featured([5,7])||(left?5:7),back=left?2:3;
+  const release=kickoff?6:featured([1,2,3,4])||[back,left?3:2,1,4,5,7].find(i=>active(i)&&i!==firstMan&&i!==middle);
   const outlet=kickoff?move(centre,{9:[404,541],6:[437,780],5:[199,715],7:[598,708],20:[462,568]}):
     move(midfield,{1:[129,936],2:[316,1001],3:[473,1008],4:[672,949],5:[220,805],6:[418,785],7:[606,801],19:[153,874],20:[394,872],21:[681,860]});
   const stages=[[0,restart,firstMan,source],[.15,restart,firstMan,source],

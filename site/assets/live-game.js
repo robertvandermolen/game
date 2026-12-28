@@ -1,17 +1,17 @@
 /* One mounted Week 7 broadcast. Playback and server save progress are
  * independent. Only a confirmed write gets an "All plays saved" label. */
-import './live-film.js?v=20261227-poison';
+import './live-film.js?v=20261228-training';
 import './tactics.js?v=20261227-poison';
-import './live-diamond.js?v=20261227-poison';
-import './live-field.js?v=20261227-poison';
-import './live-court.js?v=20261227-poison';
+import './live-diamond.js?v=20261228-training';
+import './live-field.js?v=20261228-training';
+import './live-court.js?v=20261228-training';
 import './live-decisions.js?v=20261227-poison';
 import {liveArt} from './live-art.js';
 import {liveLayout} from './live-layout.js?v=20261226-sync1';
 import {renderLogo} from './branding.js?v=20261221-week2';
 import {sportLabel} from './catalog.js?v=20261221-week2';
 import {workingButton,workingNotice} from './working.js?v=20261223-progress';
-import {bindStatHelp,statTerm} from './stat-help.js?v=20261227-seats';
+import {bindStatHelp,statTerm} from './stat-help.js?v=20261228-training';
 
 const canvas=(w,h)=>{const el=document.createElement('canvas');el.width=w;el.height=h;return el;};
 
