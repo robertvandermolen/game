@@ -721,7 +721,7 @@ test("league ID editing uses a stable target, updates listings and exports, and 
     accountFilter.search="league-002"; activityFilter.gameId="league-002";
     dialogForm=(...args)=>{dialogs.push(args);return {querySelector:()=>({select(){}})}};
     loadSection=async()=>{}; download=(name,csv)=>files.push(csv);
-    globalThis.ui={editLeagueId,accountPage,accountsCsv,controlsPage,activityPage,rememberResult,
+    globalThis.ui={editLeagueId,accountPage,accountsCsv,controlsPage,activityPage,activityTable,rememberResult,
       preview:()=>{preview=true;},selected,activityFilter,issuedId:()=>issuedLeagueId(issued[0])};
   `, ctx);
   const { ui } = ctx;
@@ -741,6 +741,13 @@ test("league ID editing uses a stable target, updates listings and exports, and 
   assert.match(html, /data-account="league-002">west-07</);
   assert.ok(html.indexOf('data-account="league-002"') < html.indexOf('data-account="league-001"'));
   assert.equal(ui.issuedId(), "west-07");
+  const history = ui.activityTable([
+    { type: "accounts.create", leagueIds: ["league-044 (deleted)", "west-07"], details: { count: 2 } },
+    { type: "account-delete", leagueId: "west-07 (deleted)", details: { deletedLeagueIds: ["west-07"] } }
+  ]);
+  assert.match(history, /Deleted account, west-07/);
+  assert.match(history, /west-07 \(deleted\)/);
+  assert.doesNotMatch(history, /league-044/);
   assert.match(ui.controlsPage(), /value="league-002">west-07/);
   assert.match(ui.activityPage(), /value="league-002" selected>west-07/);
   ui.accountsCsv();
