@@ -581,3 +581,72 @@ test('league IDs are anonymous, unique across statuses and released only on rena
   assert.notEqual(next.accounts[0].gameId, 'league-002');
   rejects('NOT_FOUND', () => f.send('admin.accounts.changeLeagueId', { target: targets[1], leagueId: 'stray' }));
 });
+
+test('a multi-week class change commits once, respects prerequisites and leaves overrides and games intact', () => {
+  const f = fixture(); finalize(f);
+  const games = clone(f.db.rows);
+  f.send('admin.controls.set', { targets: f.targets(['league-001']), week: 'week2', enabled: false });
+  const accounts = clone(f.db.meta.accounts);
+  const fields = { weeks: ['week2','week3','week15'], expectedFeatureVersion: 0, enabled: true };
+  const id = crypto.randomUUID(), start = f.db.commits.length;
+  const result = f.send('admin.controls.set', fields, id);
+  assert.equal(result.featureVersion, 1);
+  assert.equal(result.weeks.week4, false);
+  for (const key of ['statisticalRates','playingTime','offseason','boardFinal']) assert.equal(result.features[key], true);
+  assert.deepEqual(result.selectedWeeks, fields.weeks);
+  assert.deepEqual(f.db.meta.audit.at(-1).details.weeks, fields.weeks);
+  assert.equal(f.db.meta.audit.at(-1).details.enabled, true);
+  assert.equal(f.db.commits.at(-1).metadataOnly, true);
+  assert.equal(f.send('admin.controls.set', fields, id).replayed, true);
+  rejects('CONFLICT', () => f.send('admin.controls.set', { ...fields, enabled: false }));
+  assert.equal(f.db.commits.length, start + 1);
+  const view = f.send('admin.controls.get');
+  assert.equal(view.accounts[0].effectiveWeeks.week2, false);
+  assert.equal(view.accounts[1].effectiveWeeks.week2, true);
+  assert.equal(view.accounts[0].availableWeeks.week3, false);
+  const all = view.weekCatalog.filter(week => week.implemented).map(week => week.key);
+  const locked = f.send('admin.controls.set', { weeks: all, expectedFeatureVersion: 1, enabled: false });
+  assert.equal(locked.featureVersion, 2);
+  assert.ok(Object.values(locked.weeks).every(value => !value));
+  assert.deepEqual(f.db.meta.accounts, accounts);
+  assert.deepEqual(f.db.rows, games);
+});
+
+test('multi-week changes reject invalid or ambiguous selections before writing any changes', () => {
+  const f = fixture();
+  const base = { weeks: ['week1','week4'], enabled: true, expectedFeatureVersion: 0 };
+  for (const invalid of [{ weeks: [] }, { weeks: 'week1' }, { weeks: null }, { weeks: ['week1','week1'] },
+    { weeks: ['week1','week16'] }, { weeks: ['week4','future'] }, { weeks: ['week1',null] },
+    { week:'week3' }, { feature:'recruiting' }, { targets: f.targets(['league-001']) }])
+    rejects('VALIDATION', () => f.send('admin.controls.set', { ...base, ...invalid }));
+  rejects('CONFLICT', () => f.send('admin.controls.set', { ...base, enabled: null }));
+  assert.equal(f.db.commits.length, 0);
+  assert.equal(f.db.meta, null);
+});
+
+test('multi-week league overrides change only the selected accounts and weeks, including restoring defaults', () => {
+  const f = fixture(), ids = ['league-001','league-003'], before = clone(f.db.rows);
+  f.send('admin.controls.set', { targets:f.targets(ids), feature:'recruiting', enabled:false });
+  const global = clone(f.db.features), targets = f.targets(ids), weeks = ['week2','week15'];
+  const changed = f.send('admin.controls.set', { targets, weeks, enabled:true });
+  assert.deepEqual(changed.affectedIds, ids);
+  for (const account of changed.accounts) {
+    assert.deepEqual(account.weekOverrides, {week2:true,week15:true});
+    assert.equal(account.accountVersion, 2);
+    assert.equal(account.effectiveWeeks.week1, false);
+  }
+  const stale = f.targets(ids);
+  stale[1].expectedRecordVersion++;
+  rejects('CONFLICT', () => f.send('admin.controls.set', {targets:stale, weeks, enabled:false}));
+  assert.deepEqual(f.db.meta.accounts['league-001'].weekOverrides, {week2:true,week15:true});
+  const reset = f.send('admin.controls.set', {targets:f.targets(ids), weeks:['week1',...weeks], enabled:null});
+  for (const account of reset.accounts) {
+    assert.deepEqual(account.weekOverrides, {});
+    assert.equal(account.effectiveWeeks.week1, true);
+    assert.equal(account.effectiveWeeks.week2, false);
+    assert.equal(account.featureOverrides.recruiting, undefined);
+  }
+  assert.deepEqual(f.db.meta.accounts['league-002'].weekOverrides, {});
+  assert.deepEqual(f.db.features, global);
+  assert.deepEqual(f.db.rows, before);
+});

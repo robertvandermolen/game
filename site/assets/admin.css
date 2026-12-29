@@ -54,3 +54,49 @@
 
 /* Let the same bracket adapt to the space beside the dashboard navigation. */
 .admin-content [data-bracket-inspection]{min-width:0;border-radius:12px;background:#051529}
+
+/* Keep the class actions in reach while instructors check a long list. */
+.week-list { margin-top: 18px; }
+.week-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #c4d8ea;
+  border-radius: 8px;
+  background: #eef5fb;
+  color: var(--navy);
+  box-shadow: 0 3px 6px #142b4310;
+  font-size: 14px;
+}
+.week-toolbar [data-week-count] { color: #40566b; font-variant-numeric: tabular-nums; }
+.week-check { display: inline-flex; align-items: center; gap: 10px; min-height: 32px; cursor: pointer; font-weight: 600; }
+.week-check input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: #174b78; cursor: pointer; }
+.week-check:has(:disabled), .week-check input:disabled { cursor: default; }
+.week-list .feature-grid { gap: 0; }
+.week-row { padding: 14px; scroll-margin-top: 92px; }
+.week-row:has(:checked), .admin-table tr:has([data-override-account]:checked) { background: #f1f7fc; box-shadow: inset 3px 0 #2877ad; }
+.week-row p, .week-row small { margin-left: 28px; }
+.week-row small { font-weight: 600; color: #40566b; }
+.week-row .week-check { scroll-margin-top: 100px; }
+.week-row input, .week-row .button { scroll-margin-top: 100px; }
+.week-overrides { margin-top: 16px; }
+.week-overrides .field { min-width: 0; max-width: 100%; }
+.week-overrides .field.grow { min-width: min(100%, 200px); }
+@media (max-width: 920px) {
+  .week-toolbar { padding: 10px; gap: 6px; }
+  .week-toolbar .action-row { width: 100%; justify-content: space-between; gap: 6px; }
+  .week-toolbar [data-selected-weeks] { flex: 1; padding-inline: 5px; font-size: 13px; }
+  .week-row, .week-row .week-check, .week-row input, .week-row .button { scroll-margin-top: 140px; }
+}
+@media (max-width: 720px) {
+  .week-toolbar { font-size: 13px; }
+  .week-row { grid-template-columns: 1fr 1fr; padding: 12px 10px; }
+  .week-row .button { min-height: 38px; }
+  .week-overrides .field { width: 100%; }
+}

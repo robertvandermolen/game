@@ -67,8 +67,9 @@ const READ_TTL = 60 * 1000, readCache = new Map(), pendingReads = new Map();
 const GOOGLE_AUTO_KEY = "sm400-instructor-google-auto";
 const previewBoards = { roster: { position: "", sortKey: null, direction: "asc" }, recruiting: { position: "", sortKey: null, direction: "asc" } };
 const accountFilter = { search: "", status: "", sport: "", boardReport: "", poll: "", sortKey: "gameId", direction: "asc" };
+const selectedWeeks = new Set();
 const activityFilter = { gameId: "", eventType: "", sport: "", from: "", to: "" };
-const button = (text, data, style = "") => '<button type="button" class="button ' + style + '" ' + data + (busy || session?.hasPending && /data-(?:create-accounts|change-code|change-league-id|rename-team|reset-week|bulk|account-operation|global-feature|global-week|override|create-backup)(?:[=\s]|$)/.test(data) ? " disabled" : "") + '>' + esc(text) + '</button>';
+const button = (text, data, style = "") => '<button type="button" class="button ' + style + '" ' + data + (busy || session?.hasPending && /data-(?:create-accounts|change-code|change-league-id|rename-team|reset-week|bulk|account-operation|global-feature|global-week|selected-weeks|override|create-backup)(?:[=\s]|$)/.test(data) ? " disabled" : "") + '>' + esc(text) + '</button>';
 const badge = status => '<span class="badge ' + esc(status || "") + '">' + esc(status || "Unknown") + '</span>';
 const unavailable = text => '<div class="empty-state"><p>' + esc(text) + '</p></div>';
 const title = key => NAV.find(item => item[0] === key)?.[1] || "Account inspection";
@@ -84,7 +85,7 @@ function clearPrivateState() {
   root.classList?.remove("c7-expanded");
   observer?.(); observer = null; revision++; clearTimeout(expiresTimer); clearWeekResetReview();
   for (const dialog of document.querySelectorAll(".admin-dialog")) dialog.remove();
-  overview = {}; accounts = []; activity = []; controls = {}; backups = []; detail = null; inspectedGameId = null; selected.clear(); issued = []; issuanceVisible.clear();
+  overview = {}; accounts = []; activity = []; controls = {}; backups = []; detail = null; inspectedGameId = null; selected.clear(); selectedWeeks.clear(); issued = []; issuanceVisible.clear();
   invalidateReads();
   lastVerifiedAt = 0; pendingVerification = null;
   activityMeta = {}; accountCursor = null; activityCursor = null; adminVersion = 0;
@@ -259,6 +260,8 @@ function activityTable(rows) {
     const names = (event.leagueIds || details.gameIds || []).map(label);
     const type = event.type === "accounts.changeLeagueId" ? "League ID changed" : event.eventType || event.type || event.action || "Activity";
     const summary = event.message || event.summary || [
+      details.weeks ? (details.count ? "League overrides" : "Class defaults") + " · " + weekNames(details.weeks) +
+        " · " + (details.enabled === null ? "Use class default" : details.enabled ? "Unlocked" : "Locked") : "",
       details.playerId ? "Player " + details.playerId : "",
       typeof details.selected === "boolean" ? details.selected ? "Added to shortlist" : "Removed from shortlist" : "",
       details.playoffRounds != null ? details.playoffRounds + "/4 tournament rounds complete" : details.stage || "",
@@ -274,9 +277,137 @@ function activityPage() {
   const retention = '<p class="table-note">Recording began ' + esc(localDate(activityMeta.historyAvailableFrom)) + '. Retains up to ' + esc(activityMeta.activityRetentionLimit ?? 20000) + ' recent events.' + (activityMeta.activityDroppedBefore ? ' Events through ' + esc(localDate(activityMeta.activityDroppedBefore)) + ' have passed the rolling retention limit; earlier events may remain only in private backups.' : '') + '</p>';
   return '<section class="panel"><div class="panel-heading"><h2>Activity history</h2></div><p class="table-note">Only events recorded after this feature was introduced are available. No IP addresses, locations or device fingerprints are collected.</p>' + retention + '<form id="activity-filter" class="table-toolbar"><label class="field">Account<select name="gameId">' + selectOptions(accounts.map(account => ({ key: account.gameId, label: leagueIdFor(account) })), activityFilter.gameId) + '</select></label><label class="field">Event<input name="eventType" value="' + esc(activityFilter.eventType) + '" placeholder="All event types"></label><label class="field">Sport<select name="sport">' + selectOptions(SPORTS.map(key => ({key, label: sportLabel(key)})), activityFilter.sport) + '</select></label><label class="field">From<input name="from" type="date" value="' + esc(activityFilter.from) + '"></label><label class="field">Through<input name="to" type="date" value="' + esc(activityFilter.to) + '"></label><button class="button" type="submit"' + (busy ? " disabled" : "") + '>Apply filters</button></form>' + activityTable(activity) + (activityCursor ? button("Load older activity", "data-more-activity") : "") + '</section>';
 }
+function weekNames(keys) {
+  return (keys.length === 1 ? "Week " : "Weeks ") + keys.map(key => key.replace("week", "")).join(", ");
+}
+function checkedWeeks() {
+  return weekCatalog().filter(week => selectedWeeks.has(week.key)).map(week => week.key);
+}
+function controlsBlocked() {
+  return busy || session?.hasPending || pendingReads.has("controls") || !Number.isSafeInteger(controls.featureVersion);
+}
 function controlsPage() {
-  const weeks = weekFlags(controls), catalog = weekCatalog();
-  return '<section class="panel"><div class="panel-heading"><h2>Weekly progression</h2></div><p>Class unlocks are set independently. Students finish earlier weeks before using the next week’s tools. Locking preserves saved progress and decisions.</p><p class="table-note">Always available: login, sport selection, team creation and customization, team home and basic roster access.</p><div class="feature-grid">' + catalog.map(week => '<div class="feature-row"><div><strong>' + esc(week.label) + '</strong><p>' + esc(week.description) + '</p><small>Class default: ' + (weeks[week.key] ? 'Unlocked' : 'Locked') + '</small></div>' + button('Unlock', 'data-global-week="' + esc(week.key) + '" data-enabled="true" aria-label="Unlock ' + esc(week.label) + '"', 'small') + button('Lock', 'data-global-week="' + esc(week.key) + '" data-enabled="false" aria-label="Lock ' + esc(week.label) + '"', 'small') + '</div>').join('') + '</div><p class="table-note">Week 4 starts locked. A student needs completed recruiting, a confirmed lineup and a confirmed playing-time decision to open the report. Week 5 starts locked and requires all four earlier assignments, including a confirmed Board Report. Week 6 starts locked and requires a confirmed first ballot. Week 7 requires both managed rounds and the locked ranking system. Week 8 starts locked and requires a saved Coaching Review. Week 9 starts locked and requires all eight earlier assignments. Week 10 starts locked and requires the Week 9 practice schedule and both finals. Week 11 starts locked and requires both Game Plan finals. Week 12 starts locked and requires all eleven earlier assignments, including both Ticket Office finals. Week 13 starts locked and requires the confirmed third board report and all earlier assignments. Week 14 starts locked and requires both Training Room finals and all earlier assignments. Week 15 starts locked and requires the completed Bracket Challenge. Confirming next season’s roster opens the final report immediately. Week 16 remains locked and has no separate preparation requirement.</p></section><section class="panel"><div class="panel-heading"><h2>Individual league overrides</h2></div><div class="table-toolbar"><label class="field grow">League or selected group<select id="override-target"><option value="selected">Selected accounts (' + selected.size + ')</option>' + accounts.map(account => '<option value="' + esc(account.gameId) + '">' + esc(leagueIdFor(account) + ' · ' + (account.teamName || account.status)) + '</option>').join('') + '</select></label><label class="field">Week<select id="override-week">' + catalog.map(week => '<option value="' + esc(week.key) + '">' + esc(week.label) + '</option>').join('') + '</select></label><label class="field">Availability<select id="override-value"><option value="true">Unlocked</option><option value="false">Locked</option><option value="default">Use class default</option></select></label>' + button('Apply override', 'data-override', 'primary') + '</div><div class="table-wrap"><table class="admin-table"><thead><tr><th>League</th>' + catalog.map(week => '<th>' + esc(week.label) + '</th>').join('') + '</tr></thead><tbody>' + accounts.map(account => '<tr><td>' + esc(leagueIdFor(account)) + '</td>' + catalog.map(week => { const flags = account.effectiveWeeks || weeks, overrides = account.weekOverrides || {}; return '<td>' + (flags[week.key] ? 'Unlocked' : 'Locked') + '<br><small>' + (Object.hasOwn(overrides, week.key) ? 'Individual override' : week.key === 'week1' && Object.hasOwn(account.featureOverrides || {}, 'recruiting') ? 'Preserved recruiting override' : 'Class default') + '</small>' + (flags[week.key] && account.availableWeeks?.[week.key] === false ? '<br><small>Waiting for earlier work</small>' : '') + '</td>'; }).join('') + '</tr>').join('') + '</tbody></table></div></section>';
+  const weeks = weekFlags(controls), catalog = weekCatalog(), chosen = checkedWeeks();
+  const disabled = controlsBlocked() ? " disabled" : "";
+  const group = accounts.filter(account => selected.has(account.gameId));
+  const toolbar = '<div class="week-toolbar" role="group" aria-label="Class access for selected weeks">' +
+    '<div class="action-row"><label class="week-check"><input type="checkbox" data-all-weeks' + disabled +
+    '>Select all</label><span role="status" data-week-count>' + chosen.length + ' of ' + catalog.length + ' selected</span>' +
+    button("Clear", 'data-clear-weeks' + (chosen.length ? disabled : ' disabled'), "link") + '</div>' +
+    '<div class="action-row">' + button("Unlock selected", 'data-selected-weeks="true"' + (chosen.length ? disabled : ' disabled'), "primary") +
+    button("Lock selected", 'data-selected-weeks="false"' + (chosen.length ? disabled : ' disabled')) + '</div></div>';
+  const rows = catalog.map(week => {
+    const key = esc(week.key), name = esc(week.label);
+    return '<div class="feature-row week-row"><div><label class="week-check"><input type="checkbox" data-check-week="' + key +
+      '"' + (selectedWeeks.has(week.key) ? ' checked' : '') + disabled + '><strong>' + name + '</strong></label>' +
+      '<p>' + esc(week.description) + '</p><small>Class default: ' + (weeks[week.key] ? 'Unlocked' : 'Locked') + '</small></div>' +
+      button('Unlock', 'data-global-week="' + key + '" data-enabled="true" aria-label="Unlock ' + name + '"' + disabled, 'small') +
+      button('Lock', 'data-global-week="' + key + '" data-enabled="false" aria-label="Lock ' + name + '"' + disabled, 'small') + '</div>';
+  }).join("");
+  return '<section class="panel"><div class="panel-heading"><h2>Weekly progression</h2></div>' +
+    '<p>Check weeks to change their class defaults together, or use the buttons beside one week. Individual overrides and saved progress stay in place.</p>' +
+    '<p class="table-note">Students must finish earlier weeks first. Always available: login, sport selection, team creation and customization, team home and basic roster access.</p>' +
+    '<div class="week-list">' + toolbar + '<div class="feature-grid">' + rows + '</div></div>' +
+    '<p class="table-note">Week 4 starts locked. A student needs completed recruiting, a confirmed lineup and a confirmed playing-time decision to open the report. Week 5 starts locked and requires all four earlier assignments, including a confirmed Board Report. Week 6 starts locked and requires a confirmed first ballot. Week 7 requires both managed rounds and the locked ranking system. Week 8 starts locked and requires a saved Coaching Review. Week 9 starts locked and requires all eight earlier assignments. Week 10 starts locked and requires the Week 9 practice schedule and both finals. Week 11 starts locked and requires both Game Plan finals. Week 12 starts locked and requires all eleven earlier assignments, including both Ticket Office finals. Week 13 starts locked and requires the confirmed third board report and all earlier assignments. Week 14 starts locked and requires both Training Room finals and all earlier assignments. Week 15 starts locked and requires the completed Bracket Challenge. Confirming next season’s roster opens the final report immediately. Week 16 remains locked and has no separate preparation requirement.</p></section>' +
+    '<section class="panel"><div class="panel-heading"><h2>Individual league overrides</h2></div>' +
+    '<p>Choose one league or check multiple leagues in the table. To apply the same override to several weeks, check them above and choose “Selected weeks” here.</p>' +
+    '<div class="table-toolbar week-overrides"><label class="field grow">League or selected group<select id="override-target"' + disabled +
+    '><option value="selected">Selected accounts (' + group.length + ')</option>' +
+    accounts.map(account => '<option value="' + esc(account.gameId) + '">' + esc(leagueIdFor(account) + ' · ' + (account.teamName || account.status)) + '</option>').join('') +
+    '</select></label><label class="field">Week<select id="override-week"' + disabled + '>' +
+    catalog.map(week => '<option value="' + esc(week.key) + '">' + esc(week.label) + '</option>').join('') +
+    '<option value="selected" data-override-weeks' + (chosen.length ? '' : ' disabled') + '>Selected weeks (' + chosen.length + ')</option></select></label>' +
+    '<label class="field">Availability<select id="override-value"' + disabled + '><option value="true">Unlocked</option><option value="false">Locked</option>' +
+    '<option value="default">Use class default</option></select></label>' + button('Apply override', 'data-override' + disabled, 'primary') + '</div>' +
+    '<div class="table-wrap"><table class="admin-table"><thead><tr><th>League</th>' + catalog.map(week => '<th>' + esc(week.label) + '</th>').join('') +
+    '</tr></thead><tbody>' + accounts.map(account => '<tr><td><label class="week-check"><input type="checkbox" data-override-account="' +
+      esc(account.gameId) + '"' + (selected.has(account.gameId) ? ' checked' : '') + disabled + '>' + esc(leagueIdFor(account)) + '</label></td>' +
+      catalog.map(week => {
+        const flags = account.effectiveWeeks || weeks, overrides = account.weekOverrides || {};
+        const source = Object.hasOwn(overrides, week.key) ? 'Individual override' :
+          week.key === 'week1' && Object.hasOwn(account.featureOverrides || {}, 'recruiting') ? 'Preserved recruiting override' : 'Class default';
+        return '<td>' + (flags[week.key] ? 'Unlocked' : 'Locked') + '<br><small>' + source + '</small>' +
+          (flags[week.key] && account.availableWeeks?.[week.key] === false ? '<br><small>Waiting for earlier work</small>' : '') + '</td>';
+      }).join('') + '</tr>').join('') + '</tbody></table></div></section>';
+}
+
+function saveWeekAccess(fields) {
+  if (controlsBlocked()) return;
+  const keys = fields.weeks || [fields.week];
+  if (!keys.length) return;
+  const scope = fields.targets ? "League overrides" : "Class defaults";
+  const setting = fields.enabled === null ? "Using class defaults" : fields.enabled ? "Unlocked" : "Locked";
+  const message = scope + " · " + weekNames(keys) + " · " + setting;
+  const pending = fields.enabled === null ? "Restoring class defaults…" :
+    (fields.enabled ? "Unlocking " : "Locking ") + (keys.length === 1 ? weekNames(keys) : keys.length + " weeks") + "…";
+  const request = fields.targets ? fields : { ...fields, expectedFeatureVersion: controls.featureVersion };
+  return perform(async () => {
+    const data = await adminCall("admin.controls.set", request);
+    rememberResult(data);
+    // Keep the confirmed settings visible even if the subsequent read fails.
+    if (!data.replayed) controls = { ...controls, weeks: data.weeks, features: data.features, featureVersion: data.featureVersion };
+    await loadSection("controls", { force: true });
+  }, message, pending).then(() => root.querySelector(".admin-feedback")?.scrollIntoView?.({ block: "nearest" }));
+}
+
+function bindWeekControls() {
+  const all = root.querySelector("[data-all-weeks]");
+  if (!all) return;
+  const boxes = [...root.querySelectorAll("[data-check-week]")];
+  const actions = root.querySelectorAll("[data-selected-weeks]");
+  const clear = root.querySelector("[data-clear-weeks]");
+  const option = root.querySelector("[data-override-weeks]");
+  function sync() {
+    const keys = checkedWeeks(), count = keys.length;
+    all.checked = count > 0 && count === boxes.length;
+    all.indeterminate = count > 0 && !all.checked;
+    root.querySelector("[data-week-count]").textContent = count + " of " + boxes.length + " selected";
+    for (const control of [clear, ...actions]) control.disabled = !count || controlsBlocked();
+    option.disabled = !count;
+    option.textContent = count ? "Selected weeks (" + keys.map(key => key.slice(4)).join(", ") + ")" : "Selected weeks (0)";
+  }
+  function selectAll(checked) {
+    selectedWeeks.clear();
+    for (const box of boxes) {
+      box.checked = checked;
+      if (checked) selectedWeeks.add(box.dataset.checkWeek);
+    }
+    sync();
+  }
+  all.addEventListener("change", () => selectAll(all.checked));
+  clear.addEventListener("click", () => { selectAll(false); all.focus(); });
+  for (const box of boxes) box.addEventListener("change", () => {
+    if (box.checked) selectedWeeks.add(box.dataset.checkWeek);
+    else selectedWeeks.delete(box.dataset.checkWeek);
+    sync();
+  });
+  sync();
+  for (const action of actions) action.addEventListener("click", () =>
+    void saveWeekAccess({ weeks: checkedWeeks(), enabled: action.dataset.selectedWeeks === "true" }));
+  for (const item of root.querySelectorAll("[data-global-week]")) item.addEventListener("click", () =>
+    void saveWeekAccess({ week: item.dataset.globalWeek, enabled: item.dataset.enabled === "true" }));
+
+  // Start with Accounts selections, but never add override targets to the
+  // separate account management selection used for destructive operations.
+  const group = root.querySelector("#override-target");
+  const leagues = [...root.querySelectorAll("[data-override-account]")];
+  for (const league of leagues) league.addEventListener("change", () => {
+    group.value = "selected";
+    group.options[0].textContent = "Selected accounts (" + leagues.filter(box => box.checked).length + ")";
+  });
+  root.querySelector("[data-override]").addEventListener("click", () => {
+    const week = root.querySelector("#override-week").value;
+    const value = root.querySelector("#override-value").value;
+    const ids = new Set(leagues.filter(box => box.checked).map(box => box.dataset.overrideAccount));
+    const targets = accounts.filter(account => group.value === "selected" ? ids.has(account.gameId) : account.gameId === group.value);
+    if (!targets.length || targets.length > 100 || (week === "selected" && !checkedWeeks().length)) {
+      notice = !targets.length ? "Choose a league or check accounts in the table." :
+        targets.length > 100 ? "Choose at most 100 leagues." : "Check at least one week or choose a single week.";
+      noticeError = true; render(); root.querySelector(".admin-feedback")?.scrollIntoView?.({ block: "nearest" }); return;
+    }
+    void saveWeekAccess({ ...(week === "selected" ? { weeks: checkedWeeks() } : { week }),
+      enabled: value === "default" ? null : value === "true", targets: accountTargets(targets) });
+  });
 }
 
 function backupsPage() {
@@ -831,6 +962,7 @@ async function loadSection(next = section, { force = false } = {}) {
 }
 function navigate(next) {
   if (busy) return;
+  if (next !== "controls") selectedWeeks.clear();
   clearWeekResetReview();
   detail = null; inspectedGameId = null; preview = false; playerId = null; notice = ""; noticeError = false;
   void loadSection(next).catch(readFailure);
@@ -850,11 +982,12 @@ async function perform(operation, success = "", pending = "Saving changes…") {
   if (busy) return;
   busy = true; busyLabel = pending; noticeError = false; notice = ""; render();
   try { await operation(); if (success && !notice) notice = success; }
-  catch (error) { clearWeekResetReview(); notice = error.code === "CONFLICT" ? "This account changed since it was displayed. Refresh and review its current state before trying again." : error.message || "Operation could not be confirmed."; noticeError = true; }
+  catch (error) { clearWeekResetReview(); notice = error.code === "CONFLICT" ? (section === "controls" ? "Access settings or an account changed. Refresh Game Controls and review your selection." : "This account changed since it was displayed. Refresh and review its current state before trying again.") : error.message || "Operation could not be confirmed."; noticeError = true; }
   finally { busy = false; busyLabel = ""; if (!session.authenticated) loginScreen(notice); else render(); }
 }
 function rememberResult(data) {
   if (Number.isSafeInteger(data.adminVersion)) adminVersion = data.adminVersion;
+  if (data.selectedWeeks) selectedWeeks.clear();
   if (data.deletedIds?.length) {
     const deleted = new Set(data.deletedIds);
     accounts = accounts.filter(account => !deleted.has(account.gameId));
@@ -1072,9 +1205,8 @@ function bind() {
   root.querySelector("[data-back-players]")?.addEventListener("click", () => { playerId = null; render(); });
   root.querySelector("#activity-filter")?.addEventListener("submit", event => { event.preventDefault(); const form = new FormData(event.target); for (const key of Object.keys(activityFilter)) activityFilter[key] = form.get(key) || ""; if (!busy) void loadSection("activity").catch(readFailure); });
   root.querySelector("[data-more-activity]")?.addEventListener("click", () => void perform(async () => { const data = await adminCall("admin.activity.list", { ...activityRequest(activityFilter), limit: 200, cursor: activityCursor }); const value = { ...activityMeta, activity: [...activity, ...data.activity], nextCursor: data.nextCursor }; readCache.set(readKey(), { value, fetchedAt: Date.now() }); applySectionData("activity", value); }, "", "Loading more activity…"));
-  for (const element of root.querySelectorAll("[data-global-week]")) element.addEventListener("click", () => void perform(async () => { await adminCall("admin.controls.set", { week: element.dataset.globalWeek, enabled: element.dataset.enabled === "true", expectedFeatureVersion: controls.featureVersion ?? overview.featureVersion }); await loadSection("controls", { force: true }); }, "Weekly class availability updated.", "Saving weekly access…"));
+  bindWeekControls();
   for (const element of root.querySelectorAll("[data-global-feature]")) element.addEventListener("click", () => void perform(async () => { controls = await adminCall("admin.controls.set", { feature: element.dataset.globalFeature, enabled: element.dataset.enabled === "true", expectedFeatureVersion: controls.featureVersion ?? overview.featureVersion }); await loadSection("controls"); }, "Default availability updated.", "Saving class access…"));
-  root.querySelector("[data-override]")?.addEventListener("click", () => { const id = document.getElementById("override-target").value, targets = accounts.filter(account => id === "selected" ? selected.has(account.gameId) : account.gameId === id); if (!targets.length || targets.length > 100) { notice = targets.length > 100 ? "Select at most 100 accounts for one operation." : "Select accounts on the Accounts page or choose one account."; noticeError = true; render(); return; } const value = document.getElementById("override-value").value, week = document.getElementById("override-week").value; void perform(async () => { await adminCall("admin.controls.set", { week, enabled: value === "default" ? null : value === "true", targets: accountTargets(targets) }); await loadSection("controls"); }, "Account availability updated.", "Saving account access…"); });
   for (const element of root.querySelectorAll("[data-create-backup]")) element.addEventListener("click", () => void perform(async () => { rememberResult(await adminCall("admin.backups.create", { expectedAdminVersion: adminVersion })); section = "backups"; await loadSection("backups"); }, "Private backup created.", "Creating private backup…"));
   for (const element of root.querySelectorAll("[data-download-backup]")) element.addEventListener("click", () => void perform(async () => { const data = await adminCall("admin.backups.download", { backupId: element.dataset.downloadBackup }); download("sm400-private-backup.json", JSON.stringify(data.snapshot, null, 2), "application/json"); }, "Private backup downloaded.", "Preparing backup download…"));
 }

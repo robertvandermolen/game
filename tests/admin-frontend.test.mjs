@@ -771,3 +771,65 @@ test("an interrupted league ID save can retry only its original request", async 
   assert.equal((await f.session.retry()).replayed, true);
   assert.deepEqual(f.requests.at(-1), first);
 });
+
+test("week checkboxes, select all and clear are local; class actions submit once and individual buttons stay independent", async () => {
+  const f = await cachedDashboardFixture(), ctx = f.context;
+  function control(dataset = {}) {
+    return { dataset, checked:false, disabled:false, options:[{}], focus() {}, addEventListener(type, listener) { this[type] = listener; } };
+  }
+  const all = control(), clear = control(), count = control(), option = control(), group = control(), apply = control();
+  const week = control(), availability = control();
+  const boxes = Array.from({length:15}, (_, n) => control({checkWeek:'week' + (n + 1)}));
+  const actions = [control({selectedWeeks:"true"}), control({selectedWeeks:"false"})];
+  const single = control({globalWeek:'week3',enabled:'false'});
+  const leagues = [control({overrideAccount:'league-001'}),control({overrideAccount:'league-002'})];
+  const dom = { '[data-all-weeks]':all, '[data-clear-weeks]':clear, '[data-week-count]':count, '[data-override-weeks]':option,
+    '[data-check-week]':boxes, '[data-selected-weeks]':actions, '[data-global-week]':[single], '[data-override-account]':leagues,
+    '#override-target':group, '#override-week':week, '#override-value':availability, '[data-override]':apply };
+  ctx.dom = dom;
+  vm.runInContext(`
+    root.querySelector = key => dom[key];
+    root.querySelectorAll = key => dom[key] || [];
+    controls = {featureVersion:7, weeks:{}};
+    accounts = [{gameId:"league-001",accountVersion:1,recordVersion:3},{gameId:"league-002",accountVersion:2,recordVersion:4}];
+    section="controls"; bindWeekControls();
+    globalThis.readSelection=()=>checkedWeeks();
+  `, ctx);
+  assert.ok(actions.every(item => item.disabled));
+  all.checked = true; all.change();
+  assert.equal(count.textContent, '15 of 15 selected');
+  assert.equal(ctx.readSelection().length, 15);
+  clear.click();
+  assert.ok(boxes.every(box => !box.checked));
+  assert.equal(option.disabled, true);
+  for (const box of [boxes[14],boxes[1]]) { box.checked = true; box.change(); }
+  assert.equal(count.textContent, '2 of 15 selected');
+  assert.equal(all.indeterminate, true);
+  assert.ok(actions.every(item => !item.disabled));
+  assert.equal(f.calls.length, 0);
+  let release;
+  const loaded = {featureVersion:8,weeks:{week2:true,week15:true},accounts:vm.runInContext("accounts",ctx)};
+  f.respondWith((action, fields) => action === 'admin.controls.set'
+    ? new Promise(resolve => {release = () => resolve({...loaded, selectedWeeks:fields.weeks});}) : loaded);
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  actions[0].click(); actions[1].click(); await tick();
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(structuredClone(f.calls[0]), {action:'admin.controls.set',fields:{weeks:['week2','week15'],enabled:true,expectedFeatureVersion:7}});
+  assert.match(vm.runInContext('feedback()',ctx),/Unlocking 2 weeks/);
+  release(); await tick();
+  assert.equal(ctx.readSelection().length, 0);
+  assert.match(vm.runInContext('feedback()',ctx),/Weeks 2, 15/);
+  f.respondWith((action, fields) => ({...loaded,selectedWeeks:fields.weeks}));
+  boxes[4].checked = true; boxes[4].change();
+  single.click(); await tick();
+  assert.deepEqual(structuredClone(f.calls.at(-2).fields),{week:'week3',enabled:false,expectedFeatureVersion:8});
+  assert.deepEqual(Array.from(ctx.readSelection()),['week5']);
+  boxes[5].checked = true; boxes[5].change();
+  for (const box of leagues) { box.checked = true; box.change(); }
+  assert.equal(group.options[0].textContent,'Selected accounts (2)');
+  assert.equal(vm.runInContext('selected.size',ctx),0);
+  week.value = 'selected'; availability.value = 'default'; apply.click(); await tick();
+  assert.deepEqual(structuredClone(f.calls.at(-2).fields),{weeks:['week5','week6'],enabled:null,targets:[
+    {gameId:'league-001',expectedVersion:1,expectedRecordVersion:3},{gameId:'league-002',expectedVersion:2,expectedRecordVersion:4}
+  ]});
+});

@@ -53,7 +53,7 @@ var AdminCore = (function () {
     'admin.accounts.resetWeek': ['target', 'week', 'confirmation'],
     'admin.activity.list': ['gameId', 'eventType', 'sport', 'from', 'to', 'limit', 'cursor'],
     'admin.controls.get': [],
-    'admin.controls.set': ['feature', 'week', 'enabled', 'targets', 'expectedFeatureVersion'],
+    'admin.controls.set': ['feature', 'week', 'weeks', 'enabled', 'targets', 'expectedFeatureVersion'],
     'admin.batches.list': [],
     'admin.batches.create': ['name', 'expectedAdminVersion'],
     'admin.batches.change': ['batchId', 'operation', 'expectedBatchVersion', 'targets', 'confirmation'],
@@ -748,30 +748,41 @@ var AdminCore = (function () {
         meta.accounts[renamed.gameId].lastActivityAt = at;
         result.affectedIds = [renamed.gameId];
       } else if (action === 'admin.controls.set') {
-        var weekly = request.week !== undefined;
-        if (weekly ? request.feature !== undefined || !weekCatalog().some(function (week) { return week.key === request.week && week.implemented; }) : !FEATURES.some(function (feature) { return feature.key === request.feature; })) fail('VALIDATION', 'Choose an implemented week or supported feature.');
+        // Validate the complete selection before applying any overrides. One
+        // selection gets one receipt and one revision per affected record.
+        var weekly = request.week !== undefined || request.weeks !== undefined;
+        var keys = request.weeks !== undefined ? request.weeks : [weekly ? request.week : request.feature];
+        var available = weekly ? weekCatalog().filter(function (week) { return week.implemented; }) : FEATURES;
+        if ((weekly && request.feature !== undefined) || (request.week !== undefined && request.weeks !== undefined) ||
+            !Array.isArray(keys) || !keys.length || keys.length > available.length ||
+            keys.some(function (key, index) {
+              return keys.indexOf(key) !== index || !available.some(function (item) { return item.key === key; });
+            })) fail('VALIDATION', 'Choose distinct implemented weeks or one supported feature.');
         if (!(typeof request.enabled === 'boolean' || request.enabled === null)) fail('VALIDATION', 'Choose a supported access setting.');
         if (request.targets !== undefined) {
+          if (request.weeks !== undefined && request.expectedFeatureVersion !== undefined) fail('VALIDATION', 'Choose class defaults or league overrides.');
           targets(request, rows, meta).forEach(function (row) {
             var account = meta.accounts[row.gameId]; account.accountVersion = bump(account.accountVersion);
             var settings = weekly ? account.weekOverrides : account.featureOverrides;
-            var key = weekly ? request.week : request.feature;
-            if (request.enabled === null) delete settings[key]; else settings[key] = request.enabled;
+            keys.forEach(function (key) {
+              if (request.enabled === null) delete settings[key]; else settings[key] = request.enabled;
+            });
             // Switching to weekly control explicitly supersedes a legacy
             // recruiting override. Until this action it is preserved exactly.
-            if (weekly && request.week === 'week1') delete account.featureOverrides.recruiting;
+            if (weekly && keys.indexOf('week1') !== -1) delete account.featureOverrides.recruiting;
             if (!weekly && request.feature === 'recruiting') delete account.weekOverrides.week1;
             result.affectedIds.push(row.gameId);
           });
         } else {
           if (request.enabled === null || request.expectedFeatureVersion !== features.featureVersion) fail('CONFLICT', 'Global access settings changed. Refresh before continuing.');
           nextFeatureState = clone(features);
-          if (weekly) nextFeatureState.weeks[request.week] = request.enabled;
+          if (weekly) keys.forEach(function (key) { nextFeatureState.weeks[key] = request.enabled; });
           else { nextFeatureState.features[request.feature] = request.enabled; if (request.feature === 'recruiting') nextFeatureState.weeks.week1 = request.enabled; }
           nextFeatureState.features = featureFlags(nextFeatureState);
           nextFeatureState.featureVersion = bump(features.featureVersion); features = nextFeatureState;
         }
         result.features = features.features; result.weeks = weekFlags(features); result.featureVersion = features.featureVersion;
+        if (request.weeks !== undefined) result.selectedWeeks = keys.slice();
       } else if (action === 'admin.batches.create') {
         var name = label(request.name, 80);
         if (meta.batches.some(function (item) { return item.name.toLowerCase() === name.toLowerCase(); })) fail('VALIDATION', 'A semester batch already uses that name.');
@@ -793,6 +804,10 @@ var AdminCore = (function () {
         audit.details.backupId = result.backup.backupId;
       }
       if (changed && changed.deletedLeagueIds) audit.details.deletedLeagueIds = changed.deletedLeagueIds;
+      if (action === 'admin.controls.set' && weekly) {
+        audit.details.weeks = keys.slice();
+        audit.details.enabled = request.enabled;
+      }
       if (action === 'admin.accounts.changeLeagueId') {
         audit.details.previousLeagueId = previousId;
         audit.details.newLeagueId = proposed;

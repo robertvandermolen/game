@@ -1751,3 +1751,21 @@ test('league ID editing authenticates, recovers metadata only, and never revives
   assert.equal(initialize('league-004').error.code, 'VALIDATION');
   assert.equal(create(f, token).accounts[0].leagueId, 'league-001');
 });
+
+test('multi-week locks recover together under one authenticated journal without touching Games', () => {
+  const f = fixture(), token = f.login(), before = f.games();
+  const original = f.admin(token, 'admin.controls.get').data;
+  const fields = { weeks:['week2','week4','week15'], enabled: true, expectedFeatureVersion: original.featureVersion };
+  assert.equal(f.admin(CODES[0], 'admin.controls.set', fields).error.code, 'AUTH_EXPIRED');
+  const request = f.request('admin.controls.set', { sessionToken: token, ...fields });
+  f.failNextWrite('_InstructorState', 1, 1);
+  assert.equal(f.postRequest(request).error.code, 'UNAVAILABLE');
+  assert.equal(f.jsonTab('_InstructorJournal').metadataOnly, true);
+  const saved = f.admin(token, 'admin.controls.get').data;
+  assert.deepEqual(saved.weeks, {...original.weeks,week2:true,week4:true,week15:true});
+  assert.equal(saved.featureVersion, original.featureVersion + 1);
+  assert.equal(f.postRequest(request).data.replayed, true);
+  assert.equal(f.jsonTab('_InstructorState').audit.filter(e => e.requestId === request.requestId).length, 1);
+  assert.equal(f.events.filter(event => event.type === 'write' && event.sheet === 'Games').length, 0);
+  assert.deepEqual(f.games(), before);
+});
