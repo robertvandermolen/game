@@ -378,6 +378,17 @@ function instructorInfrastructure_(dependencies, initialProperties) {
     }
   });
   dependencies.recover = recover;
+  // Replaying the original setup file must not resurrect a deleted key or
+  // introduce a second account under an instructor's chosen league ID.
+  dependencies.checkNewIds = function (additions) {
+    var meta = readMeta();
+    if (!meta) return;
+    var reserved = meta.usedGameIds.concat(Object.keys(meta.accounts).map(function (id) {
+      return (meta.accounts[id].leagueId || id).toLowerCase();
+    }));
+    if (additions.some(function (row) { return reserved.indexOf(row.gameId) !== -1; }))
+      SportsStorage.fail('VALIDATION', 'Initialization conflicts with an existing or retired account.', false);
+  };
   dependencies.effectiveFeatures = function (row, globalFeatures) {
     return AdminCore.effectiveFeatures(readMeta(), row.gameId, globalFeatures);
   };

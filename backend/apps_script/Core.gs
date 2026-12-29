@@ -788,7 +788,10 @@ var SportsStorage = (function () {
         fail('VALIDATION', 'This storage supports at most 999 anonymous accounts.', false);
       }
       // All input is validated before this one batch write; retries do not reset games.
-      if (additions.length) repository.append(additions);
+      if (additions.length) {
+        if (dependencies.checkNewIds) dependencies.checkNewIds(additions);
+        repository.append(additions);
+      }
       return { created: additions.length, existing: existing };
     }
 

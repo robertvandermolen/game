@@ -524,3 +524,60 @@ test('legacy league recruiting override survives weekly migration and explicit w
   f.send('admin.controls.set', { week: 'week1', enabled: null, targets: f.targets(['league-001']) });
   assert.equal(Admin.effectiveFeatures(f.db.meta, 'league-001', f.db.features).recruiting, true);
 });
+
+test('custom league IDs follow an account without changing the game, code, login history or weekly access', () => {
+  const f = fixture(); finalize(f);
+  const gameId = 'league-001';
+  f.db.meta = clone(Admin.recordStudentEvent(null, f.db.rows[0], request('student.login'), at, undefined, f.db.rows));
+  f.send('admin.controls.set', { week: 'week3', enabled: true, targets: f.targets([gameId]) });
+  const before = clone(f.db.rows), target = f.targets([gameId])[0], requestId = crypto.randomUUID();
+  const fields = { target, leagueId: 'West-07' };
+  const result = f.send('admin.accounts.changeLeagueId', fields, requestId);
+  assert.equal(result.accounts[0].leagueId, 'West-07');
+  assert.equal(result.accounts[0].accountVersion, target.expectedVersion + 1);
+  assert.equal(result.accounts[0].recordVersion, target.expectedRecordVersion);
+  assert.equal(result.accounts[0].loginCount, 1);
+  assert.equal(result.accounts[0].weekOverrides.week3, true);
+  assert.deepEqual(f.db.rows, before);
+  assert.equal(f.db.commits.at(-1).metadataOnly, true);
+  assert.equal(f.send('admin.accounts.changeLeagueId', fields, requestId).replayed, true);
+  assert.equal(f.send('admin.accounts.list', { query: 'west-07' }).accounts[0].gameId, gameId);
+  assert.equal(f.send('admin.accounts.list', { query: gameId }).total, 0);
+  const detail = f.send('admin.accounts.detail', { gameId });
+  assert.ok(detail.activity.every(event => event.leagueId === 'West-07'));
+  assert.equal(detail.activity[0].details.previousLeagueId, gameId);
+  assert.equal(detail.activity[0].details.newLeagueId, 'West-07');
+  assert.equal(JSON.stringify(detail.record).includes('West-07'), false);
+  rejects('CONFLICT', () => f.send('admin.accounts.changeLeagueId', { target, leagueId: 'other' }));
+  rejects('CONFLICT', () => f.send('admin.accounts.changeLeagueId', { target: { ...f.targets([gameId])[0], expectedRecordVersion: 0 }, leagueId: 'other' }));
+  rejects('VALIDATION', () => f.send('admin.accounts.changeLeagueId', { ...fields, leagueId: 'other' }, requestId));
+});
+
+test('league IDs are anonymous, unique across statuses and released only on rename or permanent deletion', () => {
+  const f = fixture(), change = (id, leagueId) => f.send('admin.accounts.changeLeagueId', { target: f.targets([id])[0], leagueId });
+  for (const value of ['', 'league-001', 'LEAGUE-002', 'a'.repeat(25), 'a b', 'a@b', '<id>', '=NOW()', '__proto__', null, ['ok'], 'synthetic-issued-code-3'])
+    rejects('VALIDATION', () => change('league-001', value));
+  assert.equal(f.db.commits.length, 0);
+  change('league-001', 'west-07');
+  for (const operation of ['disable', 'archive']) {
+    f.send('admin.accounts.change', { operation, targets: f.targets(['league-001']) });
+    rejects('VALIDATION', () => change('league-002', 'WEST-07'));
+  }
+  const created = f.send('admin.accounts.create', { quantity: 2, expectedAdminVersion: f.overview().adminVersion });
+  assert.deepEqual(created.accounts.map(a => a.leagueId), ['league-001', 'league-004']);
+  f.db.meta = clone(Admin.recordStudentEvent(f.db.meta, f.db.rows[1], request('student.login'), at, undefined, f.db.rows));
+  const targets = f.targets(['league-001','league-002']);
+  f.send('admin.accounts.change', { operation: 'delete', targets, confirmation: 'DELETE 2' });
+  assert.equal(f.db.meta.accounts['league-001'], undefined);
+  assert.equal(f.db.meta.accounts['league-002'], undefined);
+  assert.ok(f.db.meta.audit.some(event => event.type === 'login'));
+  assert.equal(f.send('admin.activity.list', { eventType: 'login' }).total, 0);
+  const renamed = change('league-003', 'West-07').accounts[0];
+  assert.equal(renamed.loginCount, 0);
+  assert.deepEqual(f.send('admin.activity.list', { gameId: renamed.gameId }).activity.map(e => e.type), ['accounts.changeLeagueId']);
+  assert.deepEqual(f.overview().recentActivity.find(e => e.type === 'account-delete').leagueIds, ['west-07 (deleted)', 'league-002 (deleted)']);
+  const next = f.send('admin.accounts.create', { quantity: 1, expectedAdminVersion: f.overview().adminVersion });
+  assert.equal(next.accounts[0].leagueId, 'league-002');
+  assert.notEqual(next.accounts[0].gameId, 'league-002');
+  rejects('NOT_FOUND', () => f.send('admin.accounts.changeLeagueId', { target: targets[1], leagueId: 'stray' }));
+});

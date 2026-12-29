@@ -702,3 +702,65 @@ test('Week 14 inspector and student preview use only their own authorized read-o
   assert.doesNotMatch(ctx.show(item,true,'overview'),/data-week-assignment/);
   assert.match(ctx.show(item,false),/Week 14 complete/);
 });
+
+test("league ID editing uses a stable target, updates listings and exports, and separates deleted accounts", async () => {
+  const source = (await readFile(new URL("../site/assets/admin.js", import.meta.url), "utf8")).replace(/^import .+;\n/gm, "");
+  const bootstrap = source.lastIndexOf("\nif (!isAdminLocation(location.href))");
+  const dialogs = [], calls = [], files = [];
+  const initial = [{ gameId: "league-002", accountVersion: 3, recordVersion: 4, status: "active" },
+    { gameId: "league-001", leagueId: "west-11", status: "archived" }];
+  const ctx = vm.createContext({ featuresForProgress, SPORT_IDS, sportLabel, filteredAccounts, localDate, csvDocument,
+    document: { getElementById: () => ({}) }, createAssetLoader: () => () => {}, esc: escapeText,
+    accountTargets, ADMIN_URL, calls, dialogs, files, initial });
+  vm.runInContext(source.slice(0, bootstrap) + `
+    session={hasPending:false,call:async(action,fields)=>{
+      calls.push({action,fields});return {accounts:[{...accounts[0],leagueId:fields.leagueId,accountVersion:4}]};
+    }};
+    accounts=initial.slice(); section="accounts"; selected.add("league-002");
+    issued=[{ gameId:"league-002", accessCode:"fictional" }];
+    accountFilter.search="league-002"; activityFilter.gameId="league-002";
+    dialogForm=(...args)=>{dialogs.push(args);return {querySelector:()=>({select(){}})}};
+    loadSection=async()=>{}; download=(name,csv)=>files.push(csv);
+    globalThis.ui={editLeagueId,accountPage,accountsCsv,controlsPage,activityPage,rememberResult,
+      preview:()=>{preview=true;},selected,activityFilter,issuedId:()=>issuedLeagueId(issued[0])};
+  `, ctx);
+  const { ui } = ctx;
+  assert.match(ui.accountPage(), /data-change-league-id="league-002"/);
+  ui.editLeagueId("league-002");
+  const [heading, body, , save, options] = dialogs[0];
+  assert.match(heading, /Edit league ID/);
+  assert.match(body, /west-07/);
+  assert.match(options.pending, /Saving league ID/);
+  const form = value => new Map([["leagueId", value]]);
+  for (const value of ["league-002", "WEST-11", "two words", ""]) assert.throws(() => options.validate(form(value)));
+  const fields = form(" west-07 ");
+  options.validate(fields); await save(fields);
+  assert.deepEqual(structuredClone(calls[0]), { action: "admin.accounts.changeLeagueId", fields: {
+    target: { gameId: "league-002", expectedVersion: 3, expectedRecordVersion: 4 }, leagueId: "west-07" } });
+  const html = ui.accountPage();
+  assert.match(html, /data-account="league-002">west-07</);
+  assert.ok(html.indexOf('data-account="league-002"') < html.indexOf('data-account="league-001"'));
+  assert.equal(ui.issuedId(), "west-07");
+  assert.match(ui.controlsPage(), /value="league-002">west-07/);
+  assert.match(ui.activityPage(), /value="league-002" selected>west-07/);
+  ui.accountsCsv();
+  assert.match(files[0], /"west-07"/);
+  assert.doesNotMatch(files[0], /fictional|league-002/);
+  ui.preview(); ui.editLeagueId("league-002"); assert.equal(dialogs.length, 1);
+  ui.rememberResult({ deletedIds: ["league-002"] });
+  assert.equal(ui.selected.size, 0);
+  assert.equal(ui.activityFilter.gameId, "");
+  assert.doesNotMatch(ui.accountPage(), /west-07|Newly issued access codes/);
+});
+
+test("an interrupted league ID save can retry only its original request", async () => {
+  const f = fixture(); await f.session.googleFinish({});
+  let attempts = 0;
+  f.setHandler(() => { if (attempts++ === 0) throw failure("TRANSPORT"); return { replayed: true }; });
+  await assert.rejects(f.session.call("admin.accounts.changeLeagueId", { target: { gameId: "league-001",
+    expectedVersion: 2, expectedRecordVersion: 3 }, leagueId: "west-07" }), { code: "TRANSPORT" });
+  const first = structuredClone(f.requests.at(-1));
+  await assert.rejects(f.session.call("admin.accounts.change", { operation:"delete" }), { code:"PENDING" });
+  assert.equal((await f.session.retry()).replayed, true);
+  assert.deepEqual(f.requests.at(-1), first);
+});

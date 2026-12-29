@@ -2,8 +2,8 @@ import { createApi, ApiError, validatePoll, validateGameDay, validateCoach, vali
 
 export const ADMIN_URL = "https://robertvandermolen.github.io/game/admin/";
 export const ADMIN_TIME_ZONE = "America/Indiana/Indianapolis";
-const ACTIONS = new Set(["admin.auth.logout", "admin.dashboard.overview", "admin.accounts.list", "admin.accounts.detail", "admin.accounts.recording", "admin.accounts.create", "admin.accounts.rename", "admin.accounts.change", "admin.accounts.resetWeekPreview", "admin.accounts.resetWeek", "admin.activity.list", "admin.controls.get", "admin.controls.set", "admin.batches.list", "admin.batches.create", "admin.batches.change", "admin.backups.list", "admin.backups.create", "admin.backups.download", "admin.settings.get"]);
-const WRITES = new Set(["admin.accounts.resetWeek", "admin.accounts.create", "admin.accounts.rename", "admin.accounts.change", "admin.controls.set", "admin.batches.create", "admin.batches.change", "admin.backups.create"]);
+const ACTIONS = new Set(["admin.auth.logout", "admin.dashboard.overview", "admin.accounts.list", "admin.accounts.detail", "admin.accounts.recording", "admin.accounts.create", "admin.accounts.rename", "admin.accounts.changeLeagueId", "admin.accounts.change", "admin.accounts.resetWeekPreview", "admin.accounts.resetWeek", "admin.activity.list", "admin.controls.get", "admin.controls.set", "admin.batches.list", "admin.batches.create", "admin.batches.change", "admin.backups.list", "admin.backups.create", "admin.backups.download", "admin.settings.get"]);
+const WRITES = new Set(["admin.accounts.resetWeek", "admin.accounts.create", "admin.accounts.rename", "admin.accounts.changeLeagueId", "admin.accounts.change", "admin.controls.set", "admin.batches.create", "admin.batches.change", "admin.backups.create"]);
 
 export function isAdminLocation(value) {
   try { const url = new URL(value); return url.origin === "https://robertvandermolen.github.io" && !url.username && !url.password && ["/game/admin/", "/game/admin", "/game/admin/index.html"].includes(url.pathname); }
@@ -48,9 +48,10 @@ export function filteredAccounts(accounts, { search = "", status = "", sport = "
   return accounts.filter(account => (!status || account.status === status) && (!sport || account.sport === sport) && (!batchId || account.batchId === batchId) &&
     (!poll || (poll === "confirmed" ? account.pollConfirmed : poll === "draft" ? account.pollDraft : !account.pollConfirmed)) &&
     (!boardReport || (boardReport === "confirmed" ? account.boardReportConfirmed : boardReport === "draft" ? account.boardReportDraft : !account.boardReportConfirmed)) &&
-    (!needle || [account.gameId, account.teamName, account.sport, account.batchId].some(value => String(value || "").toLocaleLowerCase("en-US").includes(needle))))
+    (!needle || [account.leagueId || account.gameId, account.teamName, account.sport, account.batchId].some(value => String(value || "").toLocaleLowerCase("en-US").includes(needle))))
     .map((account, index) => ({ account, index })).sort((a, b) => {
-      const first = a.account[sortKey], second = b.account[sortKey];
+      const first = sortKey === "gameId" ? a.account.leagueId || a.account.gameId : a.account[sortKey];
+      const second = sortKey === "gameId" ? b.account.leagueId || b.account.gameId : b.account[sortKey];
       if (first == null || second == null) return first == null && second == null ? a.index - b.index : first == null ? 1 : -1;
       const order = typeof first === "number" && typeof second === "number" ? first - second : collator.compare(String(first), String(second));
       return order * (direction === "desc" ? -1 : 1) || a.index - b.index;

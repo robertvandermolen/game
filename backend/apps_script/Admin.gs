@@ -3,6 +3,7 @@ var AdminCore = (function () {
   'use strict';
   var MAX_ACCOUNTS = 999, MAX_BATCH = 30, MAX_TARGETS = 100, MAX_AUDIT = 20000, MAX_RECEIPTS = 64;
   var GAME = /^league-[0-9]{3}$/, HASH = /^[0-9a-f]{64}$/, TOKEN = /^[A-Za-z0-9_-]{43}$/;
+  var LEAGUE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$/;
   var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   var FEATURES = [
     { key: 'recruiting', label: 'Recruiting', defaultEnabled: true, available: true },
@@ -47,6 +48,7 @@ var AdminCore = (function () {
     'admin.accounts.create': ['quantity', 'batchId', 'expectedAdminVersion', 'accessCodes'],
     'admin.accounts.change': ['operation', 'targets', 'confirmation', 'accessCode'],
     'admin.accounts.rename': ['target', 'homeCity', 'nickname'],
+    'admin.accounts.changeLeagueId': ['target', 'leagueId'],
     'admin.accounts.resetWeekPreview': ['target', 'week'],
     'admin.accounts.resetWeek': ['target', 'week', 'confirmation'],
     'admin.activity.list': ['gameId', 'eventType', 'sport', 'from', 'to', 'limit', 'cursor'],
@@ -75,6 +77,23 @@ var AdminCore = (function () {
     return { accountVersion: 0, createdAt: null, firstLoginAt: null, lastLoginAt: null, loginCount: 0, lastActivityAt: null,
       batchId: 'legacy', archivedAt: null, enabledBeforeArchive: null, featureOverrides: {}, weekOverrides: {}, legacyHistory: true, activityReceipts: [] };
   }
+  // Only the dashboard ID is editable. Games, film checksums, receipts and
+  // activity continue to use the permanent gameId, even after an ID is reused.
+  function leagueId(meta, gameId) {
+    return meta.accounts[gameId].leagueId || gameId;
+  }
+  function leagueIds(meta, except) {
+    var used = Object.create(null);
+    Object.keys(meta.accounts).forEach(function (key) {
+      if (key === except) return;
+      var value = meta.accounts[key].leagueId;
+      if (value === undefined) value = key;
+      if (typeof value !== 'string' || !LEAGUE_ID.test(value) || used[value.toLowerCase()])
+        error('UNAVAILABLE', 'Stored league IDs are invalid or duplicated.');
+      used[value.toLowerCase()] = true;
+    });
+    return used;
+  }
   function normalizeMeta(raw, rows, now) {
     var meta = raw == null ? { schemaVersion: 1, version: 0, trackingSince: now, accounts: {}, batches: [{ batchId: 'legacy', name: 'Existing accounts', version: 0, createdAt: null }], receipts: [], usedGameIds: [], audit: [], activityDroppedBefore: null } : clone(raw);
     if (!object(meta) || meta.schemaVersion !== 1 || !version(meta.version) || !timestamp(meta.trackingSince) || !object(meta.accounts) ||
@@ -97,6 +116,7 @@ var AdminCore = (function () {
       if (meta.usedGameIds.indexOf(row.gameId) === -1) meta.usedGameIds.push(row.gameId);
     });
     if (meta.usedGameIds.some(function (id, index) { return !GAME.test(id) || meta.usedGameIds.indexOf(id) !== index; })) error('UNAVAILABLE', 'Stored account identifiers are invalid.');
+    leagueIds(meta);
     return meta;
   }
   function effectiveFeatures(meta, gameId, globalFeatures) {
@@ -253,7 +273,7 @@ var AdminCore = (function () {
       var playoffs = state.league && state.league.playoffs;
       var configuredFlags = effectiveFeatures(meta, row.gameId, features);
       var progression = SportsStorage.progressionForState(state, configuredFlags);
-      return { gameId: row.gameId, accountVersion: account.accountVersion, recordVersion: state.version,
+      return { gameId: row.gameId, leagueId: leagueId(meta, row.gameId), accountVersion: account.accountVersion, recordVersion: state.version,
         status: account.archivedAt ? 'archived' : row.enabled ? 'active' : 'disabled', enabled: row.enabled,
         createdAt: account.createdAt, firstLoginAt: account.firstLoginAt, lastLoginAt: account.lastLoginAt, loginCount: account.loginCount,
         lastActivityAt: account.lastActivityAt, historyAvailableFrom: meta.trackingSince, historicalLoginStatus: account.legacyHistory ? 'unknown' : 'recorded',
@@ -347,11 +367,11 @@ var AdminCore = (function () {
       if (request.query !== undefined && (typeof request.query !== 'string' || request.query.length > 100)) fail('VALIDATION', 'Use a search term of at most 100 characters.');
       var query = (request.query || '').toLowerCase();
       accounts = accounts.filter(function (account) {
-        return (!query || [account.gameId, account.teamName || '', account.sport || ''].join(' ').toLowerCase().indexOf(query) !== -1) &&
+        return (!query || [account.leagueId, account.teamName || '', account.sport || ''].join(' ').toLowerCase().indexOf(query) !== -1) &&
           (!request.status || account.status === request.status) && (!request.sport || account.sport === request.sport) && (!request.batchId || account.batchId === request.batchId);
       });
-      var sort = request.sort || 'gameId';
-      if (['gameId', 'teamName', 'sport', 'status', 'createdAt', 'firstLoginAt', 'lastLoginAt', 'loginCount', 'stage'].indexOf(sort) === -1 ||
+      var sort = !request.sort || request.sort === 'gameId' ? 'leagueId' : request.sort;
+      if (['leagueId', 'teamName', 'sport', 'status', 'createdAt', 'firstLoginAt', 'lastLoginAt', 'loginCount', 'stage'].indexOf(sort) === -1 ||
           (request.direction !== undefined && ['asc', 'desc'].indexOf(request.direction) === -1)) fail('VALIDATION', 'Choose a supported account sort.');
       var sign = request.direction === 'desc' ? -1 : 1;
       accounts.sort(function (a, b) {
@@ -367,12 +387,28 @@ var AdminCore = (function () {
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > maximum || !Number.isSafeInteger(offset) || offset < 0 || (request.cursor != null && !/^\d+$/.test(String(request.cursor)))) fail('VALIDATION', 'Use a valid page size and cursor.');
       return { items: items.slice(offset, offset + limit), nextCursor: offset + limit < items.length ? String(offset + limit) : null, total: items.length };
     }
+    function visibleEvent(meta, event) {
+      return event.actor !== 'student' || !!meta.accounts[event.gameId];
+    }
+    function activityProjection(meta, events) {
+      return events.map(function (event) {
+        var details = event.details || {};
+        function display(id, index) {
+          if (meta.accounts[id]) return leagueId(meta, id);
+          return (details.deletedLeagueIds && details.deletedLeagueIds[index] || id) + ' (deleted)';
+        }
+        return Object.assign({}, event, {
+          leagueId: event.gameId ? display(event.gameId, 0) : null,
+          leagueIds: (details.gameIds || []).map(display)
+        });
+      });
+    }
     function eventList(meta, request) {
       ['from', 'to'].forEach(function (key) { if (request[key] !== undefined && !timestamp(request[key])) fail('VALIDATION', 'Use a valid activity date range.'); });
       if (request.from && request.to && Date.parse(request.from) > Date.parse(request.to)) fail('VALIDATION', 'The activity start must precede its end.');
       return meta.audit.filter(function (event) {
         var details = event.details || {};
-        return (!request.gameId || event.gameId === request.gameId || (Array.isArray(details.gameIds) && details.gameIds.indexOf(request.gameId) !== -1)) &&
+        return visibleEvent(meta, event) && (!request.gameId || event.gameId === request.gameId || (Array.isArray(details.gameIds) && details.gameIds.indexOf(request.gameId) !== -1)) &&
           (!request.eventType || event.type === request.eventType) && (!request.sport || event.sport === request.sport || (Array.isArray(details.sports) && details.sports.indexOf(request.sport) !== -1)) &&
           (!request.from || Date.parse(event.at) >= Date.parse(request.from)) && (!request.to || Date.parse(event.at) <= Date.parse(request.to));
       }).slice().reverse();
@@ -511,6 +547,13 @@ var AdminCore = (function () {
       }
       fail('CAPACITY', 'All 999 permanent account identifiers have been issued. Export archives before planning a capacity migration.');
     }
+    function nextLeagueId(used) {
+      for (var number = 1; number <= MAX_ACCOUNTS; number++) {
+        var id = 'league-' + String(number).padStart(3, '0');
+        if (!used[id]) { used[id] = true; return id; }
+      }
+      fail('CAPACITY', 'All numbered league IDs are in use.');
+    }
     function confirm(request, count) {
       var required = request.operation === 'reset' ? 'RESET' : request.operation === 'regenerate' ? 'REGENERATE' : request.operation === 'set-code' ? 'CHANGE CODE' : request.operation === 'delete' ? count > 1 ? 'DELETE ' + count : 'DELETE' : null;
       if (required && request.confirmation !== required) fail('CONFIRMATION_REQUIRED', 'Confirm ' + request.operation + ' for exactly ' + count + ' account(s).');
@@ -550,8 +593,12 @@ var AdminCore = (function () {
         }
       });
       var ids = selected.map(function (row) { return row.gameId; });
-      if (request.operation === 'delete') { rows = rows.filter(function (row) { return ids.indexOf(row.gameId) === -1; }); ids.forEach(function (id) { delete meta.accounts[id]; }); }
-      return { rows: rows, ids: ids, issued: issued, backup: backup, deletedIds: request.operation === 'delete' ? ids : [] };
+      if (request.operation === 'delete') {
+        var deletedLeagueIds = ids.map(function (id) { return leagueId(meta, id); });
+        rows = rows.filter(function (row) { return ids.indexOf(row.gameId) === -1; });
+        ids.forEach(function (id) { delete meta.accounts[id]; });
+      }
+      return { rows: rows, ids: ids, issued: issued, backup: backup, deletedLeagueIds: deletedLeagueIds, deletedIds: request.operation === 'delete' ? ids : [] };
     }
     function handle(request, incomingRows, actor) {
       validateRequest(request, actor);
@@ -577,7 +624,8 @@ var AdminCore = (function () {
           gameDaysCompleted: all.filter(function (account) { return account.gameDayComplete; }).length,
           pollsConfirmed: all.filter(function (account) { return account.pollConfirmed; }).length };
         all.forEach(function (account) { summary[account.status]++; if (account.historicalLoginStatus === 'unknown' && account.loginCount === 0) summary.unknownLoginHistory++; else if (account.loginCount === 0) summary.neverLoggedIn++; if (account.stage === 'team-home') summary.teamsCreated++; if (account.recruitingComplete) summary.recruitingComplete++; });
-        return { summary: summary, weeks: weekFlags(features), weekCatalog: weekCatalog(), accounts: all.slice(0, 50), recentActivity: meta.audit.slice(-20).reverse(), features: features.features, featureVersion: features.featureVersion, batches: clone(meta.batches), adminVersion: meta.version, historyAvailableFrom: meta.trackingSince, activityRetentionLimit: MAX_AUDIT };
+        var recent = meta.audit.filter(function (event) { return visibleEvent(meta, event); }).slice(-20).reverse();
+        return { summary: summary, weeks: weekFlags(features), weekCatalog: weekCatalog(), accounts: all.slice(0, 50), recentActivity: activityProjection(meta, recent), features: features.features, featureVersion: features.featureVersion, batches: clone(meta.batches), adminVersion: meta.version, historyAvailableFrom: meta.trackingSince, activityRetentionLimit: MAX_AUDIT };
       }
       if (action === 'admin.accounts.list') { var list = page(filteredAccounts(rows, meta, features, request), request, 50); return { accounts: list.items, nextCursor: list.nextCursor, total: list.total, adminVersion: meta.version }; }
       if (action === 'admin.accounts.recording') {
@@ -597,7 +645,7 @@ var AdminCore = (function () {
         var own = rows.filter(function (row) { return row.gameId === request.gameId; })[0];
         if (!own) fail('NOT_FOUND', 'The account no longer exists.');
         var record = projectedRecord(own, meta, features), decisions = own.state.league;
-        return { account: accountProjection(own, meta, features), record: record, activity: eventList(meta, { gameId: own.gameId }).slice(0, 200),
+        return { account: accountProjection(own, meta, features), record: record, activity: activityProjection(meta, eventList(meta, { gameId: own.gameId }).slice(0, 200)),
           progress: progressProjection(own, record), weekReset: { catalog: resetCatalog(own) },
           decisionHistory: { signedPlayerIds: decisions ? decisions.signedIds.slice() : [], shortlistedPlayerIds: decisions ? decisions.shortlistIds.slice() : [], historicalEventsBeforeTracking: 'Unavailable; events before activity tracking were not recorded.' },
           instructorOnly: { available: false, note: 'Private simulation attributes and future outcomes are not included in inspection.' }, readOnly: true, adminVersion: meta.version };
@@ -606,7 +654,7 @@ var AdminCore = (function () {
         var previewRow = targets({ targets: [request.target] }, rows, meta)[0];
         return { plan: resetPlan(previewRow, request.week) };
       }
-      if (action === 'admin.activity.list') { var events = page(eventList(meta, request), request, 200); return { activity: events.items, nextCursor: events.nextCursor, total: events.total, historyAvailableFrom: meta.trackingSince, activityDroppedBefore: meta.activityDroppedBefore || null, activityRetentionLimit: MAX_AUDIT }; }
+      if (action === 'admin.activity.list') { var events = page(eventList(meta, request), request, 200); return { activity: activityProjection(meta, events.items), nextCursor: events.nextCursor, total: events.total, historyAvailableFrom: meta.trackingSince, activityDroppedBefore: meta.activityDroppedBefore || null, activityRetentionLimit: MAX_AUDIT }; }
       if (action === 'admin.controls.get') return { features: features.features, weeks: weekFlags(features), weekCatalog: weekCatalog(), featureVersion: features.featureVersion, accounts: accountList(rows, meta, features).slice(0, 50), nextCursor: rows.length > 50 ? '50' : null, total: rows.length, catalog: clone(FEATURES), adminVersion: meta.version };
       if (action === 'admin.batches.list') return { batches: clone(meta.batches), adminVersion: meta.version };
       if (action === 'admin.backups.list') { var backups = page(deps.listBackups ? deps.listBackups().map(backupProjection) : [], request, 50); return { backups: backups.items, nextCursor: backups.nextCursor, total: backups.total, adminVersion: meta.version }; }
@@ -625,10 +673,11 @@ var AdminCore = (function () {
         var batchId = request.batchId || 'legacy', batch = meta.batches.filter(function (item) { return item.batchId === batchId; })[0];
         if (!batch) fail('VALIDATION', 'Select an existing semester batch.');
         var generated = request.accessCodes === undefined ? issue(rows, request.quantity) : chosenCodes(rows, request.accessCodes, request.quantity);
+        var used = leagueIds(meta);
         generated.forEach(function (issued) {
           var id = newGameId(meta);
           rows.push({ gameId: id, codeHash: issued.codeHash, enabled: true, state: deps.normalizeState({ sport: null, version: 0, updatedAt: at, receipts: [] }) });
-          meta.accounts[id] = Object.assign(accountDefaults(), { createdAt: at, batchId: batchId, legacyHistory: false });
+          meta.accounts[id] = Object.assign(accountDefaults(), { createdAt: at, batchId: batchId, legacyHistory: false, leagueId: nextLeagueId(used) });
           result.affectedIds.push(id); result.issued.push({ gameId: id, accessCode: issued.accessCode });
         });
         batch.version = bump(batch.version);
@@ -663,6 +712,20 @@ var AdminCore = (function () {
         resetAccount.accountVersion = bump(resetAccount.accountVersion);
         resetAccount.lastActivityAt = at;
         result.affectedIds = [resetRow.gameId]; result.plan = plan;
+      } else if (action === 'admin.accounts.changeLeagueId') {
+        var key = targets({ targets: [request.target] }, rows, meta)[0].gameId;
+        var previousId = leagueId(meta, key), proposed = request.leagueId;
+        if (typeof proposed !== 'string' || !LEAGUE_ID.test(proposed))
+          fail('VALIDATION', 'Use 1–24 letters, digits, hyphens or underscores. Start with a letter or digit.');
+        if (proposed === previousId) fail('VALIDATION', 'Enter a different league ID.');
+        if (leagueIds(meta, key)[proposed.toLowerCase()]) fail('VALIDATION', 'This league ID is already in use.');
+        var proposedHash = deps.hash(proposed);
+        if (proposedHash === deps.adminTokenHash || rows.some(function (row) { return row.codeHash === proposedHash; }))
+          fail('VALIDATION', 'This league ID is unavailable. Choose another anonymous ID.');
+        var account = meta.accounts[key];
+        account.accountVersion = bump(account.accountVersion);
+        account.leagueId = proposed;
+        result.affectedIds = [key];
       } else if (action === 'admin.accounts.rename') {
         var renamed = targets({ targets: [request.target] }, rows, meta)[0];
         var existingState = checkedState(renamed);
@@ -729,14 +792,19 @@ var AdminCore = (function () {
         audit.details.affectedWeeks = result.plan.affectedWeeks.map(function (week) { return week.key; });
         audit.details.backupId = result.backup.backupId;
       }
+      if (changed && changed.deletedLeagueIds) audit.details.deletedLeagueIds = changed.deletedLeagueIds;
+      if (action === 'admin.accounts.changeLeagueId') {
+        audit.details.previousLeagueId = previousId;
+        audit.details.newLeagueId = proposed;
+      }
       appendAudit(meta, audit);
       var safeResult = clone(result); delete safeResult.issued;
       meta.receipts.push({ requestId: request.requestId, fingerprint: fingerprint, at: at, issuedCodes: result.issued.length > 0, result: safeResult });
       meta.receipts = meta.receipts.slice(-MAX_RECEIPTS);
-      // Weekly settings and overrides change only metadata and feature state.
+      // League IDs and weekly settings change only metadata and feature state.
       // The existing journal can commit those without rewriting every league.
       deps.commitAdminTransaction({ requestId: request.requestId, fingerprint: fingerprint, rows: rows, nextMeta: meta,
-        metadataOnly: action === 'admin.controls.set', nextFeatureState: nextFeatureState, auditEvents: [audit] });
+        metadataOnly: action === 'admin.controls.set' || action === 'admin.accounts.changeLeagueId', nextFeatureState: nextFeatureState, auditEvents: [audit] });
       result.accounts = accountList(rows.filter(function (row) { return result.affectedIds.indexOf(row.gameId) !== -1; }), meta, features);
       result.adminVersion = meta.version;
       return result;

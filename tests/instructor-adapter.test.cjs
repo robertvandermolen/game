@@ -1130,6 +1130,10 @@ test('Week 9 recovers schedules and posted recordings, enforces relocks, preserv
   assert.equal(stored().league.fixtures.recordings[first.gameId].format,'fixture-film-v1');
   const films = () => f.reads.filter(r=>r.sheet==='_FixtureFilm').length;
   const n = films();
+  const savedRows = f.games();
+  const edit = f.admin(token, 'admin.accounts.changeLeagueId', { target: target(account()), leagueId: 'west-07' });
+  assert.equal(edit.data.accounts[0].leagueId, 'west-07');
+  assert.deepEqual(f.games(), savedRows);
   await session.refresh();
   assert.equal(films(),n);
   const replay = await session.replayFixture(first.gameId);
@@ -1719,4 +1723,31 @@ test('Week 15 protects the final contracts and board evidence in one-row recover
   for (const req of requests) assert.equal(f.postRequest(req).error.code,
     req.action==='student.league.boardReport' ? 'FEATURE_LOCKED' : 'CONFLICT');
   assert.deepEqual(read().league.offseason,before.league.offseason);
+});
+
+test('league ID editing authenticates, recovers metadata only, and never revives a deleted game', () => {
+  const f = fixture(), token = f.login(), gameId = 'league-003', before = f.games();
+  const original = f.post('student.get', { accessCode: CODES[2] }).data.record;
+  const fields = { target: target(detail(f, token, gameId).account), leagueId: 'LEAGUE-004' };
+  const action = 'admin.accounts.changeLeagueId', requestId = crypto.randomUUID();
+  assert.equal(f.admin(CODES[0], action, fields).error.code, 'AUTH_EXPIRED');
+  f.failNextWrite('_InstructorState', 1, 1);
+  assert.equal(f.admin(token, action, fields, requestId).ok, false);
+  assert.equal(f.jsonTab('_InstructorJournal').metadataOnly, true);
+  assert.equal(detail(f, token, gameId).account.leagueId, fields.leagueId);
+  assert.equal(f.admin(token, action, fields, requestId).data.replayed, true);
+  assert.deepEqual(f.games(), before);
+  assert.deepEqual(f.post('student.get', { accessCode: CODES[2] }).data.record, original);
+  const initialize = id => f.post('admin.initialize', { adminToken: MASTER, records: [{ gameId:id, codeHash:hash(CODES[2]), sport:null }] });
+  const remove = f.admin(token, 'admin.accounts.change', { operation:'delete', targets:[target(detail(f, token, gameId).account)], confirmation:'DELETE' });
+  assert.equal(remove.ok, true);
+  assert.equal(f.post('student.get', { accessCode: CODES[2] }).error.code, 'AUTH');
+  assert.equal(initialize(gameId).error.code, 'VALIDATION');
+  assert.equal(f.jsonTab('_InstructorState').accounts[gameId], undefined);
+  assert.deepEqual(f.games(), before.slice(0, 3));
+  assert.ok(f.sheets.get('Games').cells[3].every(cell => cell === ''));
+  const reused = f.admin(token, action, { target: target(detail(f, token, 'league-001').account), leagueId: 'league-004' });
+  assert.equal(reused.ok, true);
+  assert.equal(initialize('league-004').error.code, 'VALIDATION');
+  assert.equal(create(f, token).accounts[0].leagueId, 'league-001');
 });
