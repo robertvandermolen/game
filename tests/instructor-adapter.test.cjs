@@ -26,7 +26,7 @@ if (ticketsInstalled) MODULES.push('../../site/assets/ticket-math.js',ticketMode
 const trainingModel = '../../.local/deployment/TrainingModel.gs';
 const trainingInstalled = ticketsInstalled && fs.existsSync(path.join(__dirname,'../backend/apps_script',trainingModel));
 if (trainingInstalled) MODULES.push('../../site/assets/training-math.js',trainingModel,'Training.gs','Workload.gs');
-MODULES.push('../../site/assets/bracket.js','PlayoffSeason.gs','Playoffs.gs');
+MODULES.push('../../site/assets/bracket.js','PlayoffSeason.gs','Playoffs.gs','Offseason.gs','BoardFinal.gs');
 const SOURCES = MODULES.map(name => [name, fs.readFileSync(path.join(__dirname, '../backend/apps_script', name), 'utf8')]);
 
 function fixture({ google = true } = {}) {
@@ -1417,7 +1417,7 @@ test('Week 12 saves only the report owner, recovers once, and resets without cha
   const fields={week:'week12',target:target(checked.account)};
   const plan=f.admin(token,'admin.accounts.resetWeekPreview',fields).data.plan;
   assert.equal(plan.canReset,true);
-  assert.deepEqual(plan.affectedWeeks.map(item=>item.key),['week12','week13','week14']);
+  assert.deepEqual(plan.affectedWeeks.map(item=>item.key),['week12','week13','week14','week15']);
   assert.deepEqual(saved(),image);
   assert.equal(f.admin(token,'admin.accounts.resetWeek',{...fields,confirmation:'RESET WEEK 11'}).error.code,'CONFIRMATION_REQUIRED');
   assert.deepEqual(saved(),image);
@@ -1492,7 +1492,7 @@ test('Week 13 single-row journal, film recovery, reset, report preservation and 
   assert.deepEqual(review.record.league.trainingRoom,room);
   const fields={week:'week13',target:target(review.account)};
   const preview=f.admin(token,'admin.accounts.resetWeekPreview',fields).data.plan;
-  assert.deepEqual(preview.affectedWeeks.map(w=>w.key),['week13','week14']);
+  assert.deepEqual(preview.affectedWeeks.map(w=>w.key),['week13','week14','week15']);
   assert.deepEqual(saved(),image);
   const reset=f.admin(token,'admin.accounts.resetWeek',{...fields,confirmation:'RESET WEEK 13'});
   assert.ok(reset.ok,JSON.stringify(reset.error));
@@ -1609,7 +1609,7 @@ test('Week 14 uses the single-row journal and keeps the bracket inspectable thro
   assert.doesNotMatch(JSON.stringify(closed.activity),/versions|picks|accessCode/);
   const fields={week:'week14',target:target(closed.account)};
   const preview=ok(f.admin(token,'admin.accounts.resetWeekPreview',fields)).plan;
-  assert.deepEqual(preview.affectedWeeks.map(w=>w.key),['week14']);
+  assert.deepEqual(preview.affectedWeeks.map(w=>w.key),['week14','week15']);
   assert.match(preview.affectedWeeks[0].summary,/11 of 11 tournament results.*recap/);
   assert.deepEqual(saved(),image);
   assert.equal(f.admin(token,'admin.accounts.resetWeek',{...fields,confirmation:'RESET WEEK 13'}).error.code,'CONFIRMATION_REQUIRED');
@@ -1631,8 +1631,92 @@ test('Week 14 uses the single-row journal and keeps the bracket inspectable thro
   assert.deepEqual(commit({step:'finish',stage:-1}),first);
   const previous={week:'week13',target:target(inspect().account)};
   const cascade=ok(f.admin(token,'admin.accounts.resetWeekPreview',previous)).plan;
-  assert.deepEqual(cascade.affectedWeeks.map(w=>w.key),['week13','week14']);
+  assert.deepEqual(cascade.affectedWeeks.map(w=>w.key),['week13','week14','week15']);
   ok(f.admin(token,'admin.accounts.resetWeek',{...previous,confirmation:'RESET WEEK 13'}));
   assert.deepEqual(saved().league,week12);
   assert.equal(read().league.playoffs,undefined);
+});
+
+test('Week 15 protects the final contracts and board evidence in one-row recoverable saves',
+    {skip:!trainingInstalled},()=>{
+  const f=fixture(), token=f.login(), sheet=f.sheets.get('Games'), row=sheet.cells[3];
+  const state=JSON.parse(row[3]), gameId=row[0], accessCode=CODES[2];
+  const {ready,combinations}=require('./fixtures/offseason.cjs');
+  const finalSeason=ready('softball',{branding:state.organization}).state;
+  state.league=finalSeason;
+  sheet.cells[3]=clone(f.context.gameCells_({gameId,codeHash:row[1],enabled:true,state},row.slice(4),6));
+  const saved=()=>clone(f.context.readGameState_(sheet.cells[3]));
+  const ok=r=>{assert.ok(r.ok,JSON.stringify(r.error));return r.data;};
+  const read=()=>ok(f.post('student.get',{accessCode})).record;
+  const inspect=()=>detail(f,token,gameId);
+  const unlock=enabled=>ok(f.admin(token,'admin.controls.set',{week:'week15',enabled,targets:[target(inspect().account)]}));
+  const initial=read();
+  assert.equal(initial.progression.currentWeek,'week15');
+  assert.equal(initial.features.offseason,false);
+  assert.equal(initial.league.offseason,undefined);
+  unlock(true);
+  const before=read();
+  assert.equal(before.weeks.week16,false);
+  assert.equal(before.features.boardFinal,false);
+  assert.equal(saved().league.offseason,undefined);
+  const {picks}=combinations(before.league.offseason).find(c=>c.affordable);
+  const requests=[];
+  function commit(action,fields) {
+    const expectedVersion=saved().version;
+    const req=f.request('student.league.'+action,{accessCode,expectedVersion,...fields});
+    requests.push(req);
+    const unrelated=clone(sheet.cells.slice(0,3));
+    f.reads.length=0;
+    f.failNextWrite('Games',4,1,5);
+    assert.equal(f.postRequest(req).error.code,'UNAVAILABLE');
+    const journal=f.jsonTab('_InstructorJournal');
+    assert.equal(journal.image.rowIndex,4);
+    assert.equal(journal.image.values.length,1);
+    assert.ok(journal.image.values[0].every(s=>String(s).length<50000));
+    assert.ok(!JSON.stringify(journal).includes(accessCode));
+    assert.ok(f.reads.filter(e=>e.sheet==='Games').every(e=>e.columns<=4 || e.rows===1));
+    const result=read();
+    assert.equal(result.version,expectedVersion+1);
+    assert.equal(ok(f.postRequest(req)).replayed,true);
+    assert.deepEqual(read(),result);
+    assertStudentProjection(result);
+    assert.deepEqual(sheet.cells.slice(0,3),unrelated);
+    assert.deepEqual(sheet.cells[3].slice(4,6),row.slice(4,6));
+    return result;
+  }
+  commit('offseason',{change:{step:'save',picks:[null,picks[1],null]}});
+  assert.equal(inspect().account.offseasonOffers,1);
+  const confirmed=commit('offseason',{change:{step:'confirm',picks}});
+  assert.ok(confirmed.features.boardFinal);
+  assert.equal(confirmed.progression.currentWeek,null);
+  const brief=confirmed.league.boardReports.meeting4.brief;
+  const choices=Object.fromEntries(brief.bank.groups.map(g=>[g.key,g.options[0].id]));
+  const report=commit('boardReport',{meeting:'meeting4',confirmed:true,selection:{version:2,choices}});
+  assert.deepEqual(report.league.offseason,confirmed.league.offseason);
+  const original=saved();
+  unlock(false);
+  const closed=inspect();
+  assert.ok(closed.account.offseasonComplete && closed.account.finalReportConfirmed);
+  assert.equal(closed.account.loginCount,0);
+  assert.equal(closed.record.league.offseason,undefined);
+  assert.equal(closed.record.league.boardReports?.meeting4,undefined);
+  assert.deepEqual(closed.progress.offseason,confirmed.league.offseason);
+  assert.deepEqual(closed.progress.boardReports.meeting4,report.league.boardReports.meeting4);
+  assert.deepEqual(saved(),original);
+  assert.equal(overview(f,token).summary.finalReportsConfirmed,1);
+  for(const type of ['offseason-saved','offseason-confirmed','board-final-confirmed'])
+    assert.equal(closed.activity.filter(e=>e.type===type).length,1);
+  const fields={week:'week15',target:target(closed.account)};
+  assert.equal(ok(f.admin(token,'admin.accounts.resetWeekPreview',fields)).plan.confirmation,'RESET WEEK 15');
+  ok(f.admin(token,'admin.accounts.resetWeek',{...fields,confirmation:'RESET WEEK 15'}));
+  assert.deepEqual(saved().league,finalSeason);
+  assert.deepEqual(saved().receipts,[]);
+  const backup=f.jsonTab(f.jsonTab('_InstructorBackups').at(-1).sheetName);
+  assert.deepEqual(backup.rows[2].state,original);
+  unlock(true);
+  // The board closes on reset, so its gate rejects the obsolete report
+  // before the version check. The open market rejects both old revisions.
+  for (const req of requests) assert.equal(f.postRequest(req).error.code,
+    req.action==='student.league.boardReport' ? 'FEATURE_LOCKED' : 'CONFLICT');
+  assert.deepEqual(read().league.offseason,before.league.offseason);
 });

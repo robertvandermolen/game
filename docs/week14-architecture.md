@@ -87,4 +87,6 @@ Instructor inspection receives the saved bracket separately after a relock.
 View as Student uses only the student projection. Both views omit all write
 callbacks. A [Week 14 reset](week-reset-architecture.md) removes the entire
 extension and returns to the second Training Room final. Resetting any
-earlier week clears the extension as well. Weeks 15 and 16 remain unavailable.
+earlier week clears the extension as well. The completed bracket satisfies
+the last prerequisite for [the offseason](week15-architecture.md), which
+also requires Week 15 access. Resetting Week 14 clears that dependent work.

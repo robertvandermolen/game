@@ -1,8 +1,8 @@
 // The selection cards and print preview share scale limits and value formats.
 // All observations come from the same frozen bank as the downloadable charts.
-import { chartNumber, scaleFor } from "./board-brief-layout.js?v=20261227-third";
+import { chartNumber, scaleFor } from "./board-brief-layout.js?v=20261228-offseason";
 import { escapeText as esc } from "./athletic-type.js?v=20261221-week2";
-import { reportTerm, statTerm, officialPracticeTerm } from "./stat-help.js?v=20261228-training";
+import { reportTerm, statTerm, officialPracticeTerm, helpTerm } from "./stat-help.js?v=20261228-training";
 
 const inks = ["#7fd5ff","#ffd184","#9cedc6"];
 const ticks = (chart, value) => chartNumber(chart,value).replace(/\.0%$/, "%");
@@ -64,7 +64,25 @@ function plot(chart) {
 }
 
 export function meetingTerm(bank, label, context="") {
-  if (bank.week===12) {
+  if (bank.week===15) {
+    const notes={
+      "Annual payroll":"Sum of salaries under contract and the three commitments for next season, in US dollars. Each player counts once.",
+      "Postseason":"The last round reached, the championship or no qualification. Only the first three teams in the North qualified.",
+      "Previous":"Last regular season’s salary at the open position, in US dollars.",
+      "Salary":"Annual amount owed under the next contract, in US dollars.",
+      "Request":"Annual salary requested for a one-season contract, in US dollars.",
+      "Changed":"Count of picks replaced since the previous version. Only impossible picks can change.",
+      "Correct":"Number of pregame picks that matched the eventual winner. Compare the number of eligible games.",
+      "Remaining":"Items still available at this checkpoint, before the next round of decisions."
+    };
+    if (label==="North standings") return statTerm(label,"standingRank",bank.sportKey);
+    if (Object.hasOwn(notes,label)) return helpTerm(label,{name:label,description:notes[label]});
+    const c=bank.groups.flatMap(g=>g.options).find(o=>o.panel.chart.title===label)?.panel.chart;
+    if (c?.help) return helpTerm(label,{name:label,description:c.help});
+    if (c?.statKey==="salary") return helpTerm(label,{name:label,description:notes.Salary});
+    if (c?.statKey) return statTerm(label,c.statKey,bank.sportKey,bank.rates,true);
+  }
+  if (bank.week===12 || bank.week===15) {
     const measure = bank.measures.find(m=>m.label===label);
     if (measure) return officialPracticeTerm(measure);
     const key = new Map([
@@ -81,7 +99,8 @@ export function meetingTerm(bank, label, context="") {
 export function graphCard(bank, option, index, active, blocked) {
   const {chart:c}=option.panel;
   const measure=bank.measures.find(m=>m.label===c.measure);
-  const title=measure ? officialPracticeTerm(measure) : c.statKey ?
+  const title=c.help ? helpTerm(c.title,{name:c.title,description:c.help}) :
+    measure ? officialPracticeTerm(measure) : c.statKey && c.statKey!=="salary" ?
     statTerm(c.title,c.statKey,bank.sportKey,bank.rates,true) : meetingTerm(bank,c.title);
   const legend=c.series.length>1 ? c.series.map(s=>`<span><i></i>${esc(s.name)}</span>`).join("") : "";
   const desc=c.series.map(s=>s.name+" · "+s.values.map((v,i)=>c.categories[i]+" "+(v===null?"unavailable":chartNumber(c,v))).join(", ")).join(". ");
@@ -104,9 +123,16 @@ const screens = [
 ];
 
 export function prepareThird(report, cases, canVisit) {
+  const final=report.week===15;
   const links = (entries) => entries.filter(([page])=>canVisit?.(page)).map(([page,label])=>
     `<button type="button" data-bm-visit="${esc(page)}">${esc(label)} →</button>`).join("");
-  const directories = screens.map(([label,items])=>{
+  const sources=final ? [
+    ["Board reports",[["board-report","Opening report"],["board-meeting-2","Second meeting"],["board-meeting-3","Third meeting"]]],
+    ["Personnel and coaching",[["lineup","Starting lineup"],["playing-time","Playing Time"],["coach","Coached game and film"]]],
+    ...screens,
+    ["Season finish",[["training-room","Training Room"],["playoffs","Bracket and recap"],["offseason","Confirmed roster"]]]
+  ] : screens;
+  const directories = sources.map(([label,items])=>{
     const buttons=links(items);
     return buttons ? `<div><h3>${label}</h3>${buttons}</div>` : "";
   }).join("");
@@ -122,11 +148,12 @@ export function prepareThird(report, cases, canVisit) {
       <button type="button" data-bm-cue="${i}" aria-label="View saved evidence · ${esc(cue.title)}">View evidence</button></li>`;
   }).join("");
   return `<section class="bm-prep br-controls" tabindex="-1">
-    <p class="br-kicker">Week 12 · Optional review</p><h2>Prepare for Your Meeting</h2>
+    <p class="br-kicker">${final?"Final exam · Presentation preparation":"Week 12 · Optional review"}</p><h2>Prepare for Your Meeting</h2>
     <p>${rows?"View the saved figures behind your graphs.":"Choose a graph to see the figures behind it here."}
     ${directories?"Open a team screen and use Return to report to come back with your choices intact.":""}</p>
     ${directories?`<details class="bm-sources"><summary>Find team records and earlier decisions</summary>${directories}</details>`:""}
     ${rows?`<ol>${rows}</ol>`:""}
+    ${final?`<p><strong>Before the exam</strong> · Check the periods, scales and sample sizes on both pages. Match the three salaries to the roster review. Open the downloaded PowerPoint in presentation mode and check the charts. Source directions are in the speaker notes.</p>`:""}
     <button type="button" data-bm-top>↑ Back to report</button>
   </section>`;
 }

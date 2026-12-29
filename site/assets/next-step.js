@@ -132,6 +132,12 @@ const assignments = {
     return task("facility","facility",practice.plan ? "Play or simulate game " + (played+1) + " of 2." :
       "Review three coaching proposals and confirm your 60-minute practice schedule.");
   } },
+  week15: { feature: "offseason", resolve: ({offseason}) => {
+    if (!offseason || offseason.confirmed) return null;
+    const count = offseason.picks.filter(Boolean).length;
+    return task("offseason","offers",count===3 ? "Review your three offers and confirm next season’s roster." :
+      "Re-sign or replace three players within your signing budget. " + count + " of 3 positions filled.");
+  } },
   week14: { feature: "playoffs", resolve: ({playoffs:p}) => {
     if (!p || p.stage===4) return null;
     const missing = p.picks?.filter(id=>!id).length;

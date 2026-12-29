@@ -3,7 +3,7 @@
 const ink = "#172535", muted = "#4A5867", rule = "#B8C4CF", grid = "#D4DDE5";
 const L = 36, R = 576, W = R - L;
 const finite = Number.isFinite;
-export const meetingTitle = report => "Board Meeting " + report.week / 4;
+export const meetingTitle = report => report.week===15 ? "Should We Renew Your Contract?" : "Board Meeting " + report.week / 4;
 export const fanQuote = report => report.fan ? "“" + report.fan.replace(/^[“"]|[”"]$/g, "") + "”" : "";
 export const subheading = panel => [panel.intro, panel.subtitle].filter(Boolean).join(" ");
 
@@ -100,9 +100,9 @@ function page(report, measure) {
 function masthead(p, report, n) {
   const {team, sportLabel, week} = report;
   const film = report.variant === "film-v1";
-  const title = week === 12 ? ["Since Meeting 2","Ticket Office"] :
+  const title = week === 15 ? ["Season review","Looking ahead"] : week === 12 ? ["Since Meeting 2","Ticket Office"] :
     week === 4 ? ["First five games","Personnel decisions"] : ["Since Meeting 1",film?"Film Room":"Coaching review"];
-  const topic = week === 12 ? ["The Third Board Meeting","Home dates and outlook"] :
+  const topic = week === 15 ? ["Final board meeting","Final board meeting"] : week === 12 ? ["The Third Board Meeting","Home dates and outlook"] :
     week === 4 ? ["Team performance","Roster report"] : ["Team development",film?"Practice plan":"Game decisions"];
   p.text("SM 400     /     WEEK " + week + " BOARD REPORT", L,36,10,243,true,p.accent);
   p.text((sportLabel + "     /     " + topic[n-1]).toUpperCase(),R,36,10,290,true,muted,"right");
@@ -295,7 +295,7 @@ function tables(p, list, {x,y,w,h}) {
   }
 }
 
-function panel(p, data, index, top, end, opening=false) {
+function panel(p, data, index, top, end, opening=false, placeholder="Choose evidence") {
   p.line(L,top,R,top);
   p.text("0"+(index+1),L,top+28,21,23,true,p.accent,"left",.72);
   if (opening && data?.chart) {
@@ -308,7 +308,7 @@ function panel(p, data, index, top, end, opening=false) {
     caption.draw(end-caption.height-10);
     return;
   }
-  p.text(data?.title || "Choose evidence",L+31,top+28,18.9,W-31,true,ink,"left",.90);
+  p.text(data?.title || placeholder,L+31,top+28,18.9,W-31,true,ink,"left",.90);
   if (!data) return;
   const summary=p.prose(subheading(data),12.1,3), caption=p.prose(data.caption,10.7,3,muted);
   summary.draw(top+36);
@@ -320,6 +320,33 @@ function panel(p, data, index, top, end, opening=false) {
     tables(p,list,{...area,x:L+W*.53,w:W*.47});
   } else if(data.chart) plot(p,data.chart,area);
   else if(list.length) tables(p,list,area);
+}
+
+// The reader can follow the executive questions across a single duplex
+// sheet. Keep all six salary figures visible even on a statistical exhibit.
+function finalMeeting(report,a,b) {
+  const heading=(page,label,top)=>{
+    page.rect(L,top,W,23,page.pale);
+    page.text(label.toUpperCase(),L+8,top+16,11.4,W-16,true,page.accent);
+  };
+  function metrics(page,list,y) {
+    list.forEach(({label,value},i)=>{
+      const x=L+i*W/4;
+      page.text(value,x,y,20,W/4-6,true,page.accent,"left",.88);
+      page.text(label,x,y+15,10.5,W/4-6,true,muted);
+    });
+  }
+  metrics(a,report.metrics,122);
+  heading(a,"What did you accomplish?",151);
+  panel(a,report.panels[0],0,174,462,false,"Select a season result");
+  panel(a,report.panels[1],1,462,752,false,"Select a decision");
+  heading(b,"What did you learn?",100);
+  panel(b,report.panels[2],2,123,370,false,"Select a comparison");
+  heading(b,"Why should we renew your contract?",370);
+  panel(b,report.panels[3],3,393,617,false,"Select next season’s evidence");
+  b.line(L,617,R,617);
+  tables(b,[{...report.contracts,title:""}],{x:L,y:622,w:W,h:78});
+  metrics(b,report.totals,725);
 }
 
 // Five selected exhibits share a duplex sheet. The financial ledger is
@@ -401,8 +428,9 @@ export function layoutBrief(report, measure) {
   const a=page(report,measure), b=page(report,measure), panels=report.panels;
   masthead(a,report,1);
   masthead(b,report,2);
-  if (report.week===12) {
-    thirdMeeting(report,a,b);
+  if (report.week===12 || report.week===15) {
+    if (report.week===15) finalMeeting(report,a,b);
+    else thirdMeeting(report,a,b);
     return {pages:[a.marks,b.marks],title:meetingTitle(report),width:612,height:792};
   }
   report.metrics.forEach(({label,value},i)=>{

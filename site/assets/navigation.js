@@ -28,6 +28,8 @@ const office = [
     ["game-day", "Ranking Comparisons", "See which systems called the most winners.", "compare", "comparison"]
   ]],
   ["Management", [
+    ["offseason", "The Offseason", "Review three expiring contracts and next season’s payroll.", "team"],
+    ["board-final", "Final Board Meeting", "Should We Renew Your Contract? Prepare your final exam presentation.", "report"],
     ["ticket-office", "Ticket Office", "Price two home dates and review attendance and ticket revenue.", "ticket"],
     ["board-report", "Board Reports", "Meeting 1 · First five games and roster decisions.", "report"],
     ["board-meeting-2", "Board Reports · Meeting 2", "Team development, rankings and the coached game.", "report"],
@@ -115,6 +117,7 @@ export function renderFrontOffice(allowed, league, task, canStart = false) {
         const next = task?.page === page && (!section || section === "custom" && league.gameDay.stage === "lab");
         if (section === "custom" && league.gameDay.stage !== "lab") copy = "Review your locked formula and team rankings.";
         if (page === "ticket-office" && league?.ticketOffice?.summary) copy = "Compare ticket sales and replay recorded home games.";
+        if (page === "board-final" && league?.boardReports?.meeting4?.brief?.confirmed) label = "✓ View Final Board Report";
         const week = page === "board-report" ? 4 : page === "board-meeting-2" ? 8 : page === "board-meeting-3" ? 12 : null;
         const report = week && league?.boardReports?.["meeting" + week / 4];
         const start = week !== 12 && canStart && report?.brief && !report.brief.bank && !report.confirmed && !report.draft;

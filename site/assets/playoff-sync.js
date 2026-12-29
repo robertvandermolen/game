@@ -1,21 +1,50 @@
 // One bounded outbox per league. It contains at most two sets of public
-// team IDs, the round and revision. Never cache credentials or responses.
+// team or player IDs, the stage and revision. Never cache credentials or responses.
 import "./bracket.js?v=20261228-playoffs";
 
 const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
-const conflict = () => Object.assign(Error("Reload the latest bracket."),{code:"CONFLICT"});
+const conflict = () => Object.assign(Error("Reload your latest choices."),{code:"CONFLICT"});
 
 export function createPlayoffQueue(session, record, fail, browser=window) {
-  const initial = record.league.playoffs;
-  const key = "sm400.bracket.1."+record.league.leagueId;
-  const stage = initial.stage;
+  const {playoffs:initial,leagueId} = record.league;
+  const {stage}=initial;
+  return createPickQueue(record,fail,browser,{
+    key:"sm400.bracket.1."+leagueId, initial, stage,
+    valid:picks=>globalThis.BracketCore.valid({...initial,picks}),
+    pair:(picks,i)=>globalThis.BracketCore.pair(initial.field,picks,i).every(Boolean),
+    write:(picks,final,sources)=>session.savePlayoffs({step:final?"simulate":"save",stage,picks,...(sources?{sources}:{})}),
+    matches:(saved,picks,final)=>saved.league?.playoffs?.stage===stage+Number(final) &&
+      (final || same(saved.league.playoffs.picks,picks))
+  });
+}
+
+export function createOffseasonQueue(session,record,fail,browser=window) {
+  const {offseason:initial,leagueId}=record.league;
+  return createPickQueue(record,fail,browser,{
+    key:"sm400.offseason.1."+leagueId, initial, stage:initial.version,
+    valid(picks) {
+      if (!Array.isArray(picks) || picks.length!==3 || initial.confirmed) return false;
+      return initial.slots.reduce((n,{players},i)=>n+(picks[i]===null ?
+        Math.min(...players.map(p=>p.salary)) : players.find(p=>p.id===picks[i])?.salary),0)<=initial.budget;
+    },
+    write:(picks,final)=>session.saveOffseason({step:final?"confirm":"save",picks}),
+    matches:(saved,picks,final)=>saved.league?.offseason?.confirmed===final &&
+      same(saved.league.offseason.picks,picks) && (!final || saved.league.boardReports?.meeting4?.brief?.bank)
+  });
+}
+
+// Both activities can accept a newer draft while the previous one is
+// saving. A pending choice may resume, but a final action is never replayed
+// from browser storage. Only the student can explicitly start that save.
+function createPickQueue(record, fail, browser, {key,initial,stage,valid,pair,write,matches}) {
   let version = record.version, confirmed = initial.picks, latest = confirmed;
   let store, disk, writing, timer, stopped = false, closing = false;
   let waiting = [], sources = {};
   function supporting(picks) {
+    if (!pair) return;
     const evidence = {};
     for (let i=8;i<11;i++) {
-      if (picks[i] && sources[i] && !globalThis.BracketCore.pair(initial.field,picks,i).every(Boolean))
+      if (picks[i] && sources[i] && !pair(picks,i))
         evidence[i]=sources[i];
     }
     return Object.keys(evidence).length ? evidence : undefined;
@@ -29,7 +58,7 @@ export function createPlayoffQueue(session, record, fail, browser=window) {
       // An instructor reset, changed stage or unrelated edit invalidates it.
       if (prior.stage===stage && (prior.version===version ||
           prior.version+1===version && same(prior.sending,confirmed)) &&
-          globalThis.BracketCore.valid({...initial,picks:prior.picks})) {
+          valid(prior.picks)) {
         latest = prior.picks;
         sources = prior.sources || {};
       }
@@ -71,14 +100,12 @@ export function createPlayoffQueue(session, record, fail, browser=window) {
         if (same(latest,confirmed) || closing) { persist(null); if (!closing) settle(); return; }
         const picks=latest;
         persist(picks);
-        const evidence=supporting(picks);
-        const promise=session.savePlayoffs({step:"save",stage,picks,...(evidence ? {sources:evidence} : {})});
+        const promise=write(picks,false,supporting(picks));
         writing={picks,promise};
         const saved=await promise;
         writing=null;
         if (stopped) return;
-        if (saved.version!==version+1 || saved.league?.playoffs?.stage!==stage ||
-            !same(saved.league.playoffs.picks,picks)) throw conflict();
+        if (saved.version!==version+1 || !matches(saved,picks,false)) throw conflict();
         version=saved.version;
         confirmed=picks;
         persist(null);
@@ -94,30 +121,31 @@ export function createPlayoffQueue(session, record, fail, browser=window) {
     save(picks) {
       if (closing || stopped) return Promise.reject(conflict());
       latest=picks.slice();
-      for (let i=8;i<11;i++) {
-        if (picks[i] && globalThis.BracketCore.pair(initial.field,picks,i).every(Boolean)) sources[i]=latest;
+      if (pair) for (let i=8;i<11;i++) {
+        if (picks[i] && pair(picks,i)) sources[i]=latest;
       }
       try { persist(writing?.picks); } catch(error) { stop(error); return Promise.reject(error); }
       plan();
       return new Promise((resolve,reject)=>waiting.push({resolve,reject}));
     },
     flush,
-    async simulate(picks) {
+    async finalize(picks) {
       if (closing || stopped || !same(latest,picks)) throw conflict();
       closing=true;
       // Let a draft already in flight finish first. Any remaining edits go
-      // with the simulation in the server's atomic pre-round snapshot.
+      // with the explicit final action in one authoritative save.
       clearTimeout(timer);
       if (writing) await flush();
       if (stopped) throw conflict();
       persist(null);
-      const saved=await session.savePlayoffs({step:"simulate",stage,picks});
-      if (saved.league?.playoffs?.stage!==stage+1) throw conflict();
+      const saved=await write(picks,true);
+      if (saved.version!==version+1 || !matches(saved,picks,true)) throw conflict();
       confirmed=latest;
       persist(null);
       settle();
       return saved;
     },
+    simulate(picks) { return this.finalize(picks); },
     dispose() { stopped=true; clearTimeout(timer); settle(); }
   };
 }

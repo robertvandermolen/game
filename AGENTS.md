@@ -104,7 +104,7 @@ and prevent duplicate submissions. Clear the indicator on success or failure
 and keep recovery controls usable. Never indicate completion before the
 server confirms a save. Immediate local navigation needs no artificial delay.
 
-## Weekly course progression (Weeks 1–14)
+## Weekly course progression (Weeks 1–15)
 
 Team creation and customization, sport selection, login, team home and the basic
 roster are always available. Week 1 governs recruiting, reports, interviews,
@@ -120,8 +120,9 @@ Board Meeting 2. Week 9 controls the Practice Facility and the next two official
 Week 10 controls Game Plan and the next two fixtures. Week 11 controls the
 Ticket Office and two home games. Week 12 controls Board Meeting 3. Week 13
 controls the Training Room and two games. Week 14 controls the end of the
-regular season and the Bracket Challenge. Weeks 6–14 default locked.
-Weeks 15–16 remain locked until their mechanics are implemented.
+regular season and the Bracket Challenge. Week 15 controls the offseason
+and final board meeting. Weeks 6–15 default locked. Week 16 has no separate
+game assignment or unlock. The final exam is the presentation period.
 Class defaults and league overrides must preserve legacy permissions.
 Locking never removes progress or invalidates saved choices. Enforce access
 in backend projections and mutations as well as navigation.
@@ -212,8 +213,12 @@ with two posted home finals and their sales. Week 12 completes on a
 confirmed third board report. Week 13 completes with both Training Room
 finals and their report. Week 14 completes after the regular season and
 the final tournament round, with every prediction version and the recap
-available. Later weeks require every earlier
-completion, even if the instructor opens several weeks ahead. Unimplemented
+available. Week 15 completes when the server confirms all three offseason
+contracts and saves next season's roster. The final report builder opens
+immediately on that confirmation. Drafting or confirming the report has
+its own status and never changes Week 15 completion.
+Later weeks require every earlier completion, even if the instructor opens
+several weeks ahead. Unimplemented
 weeks and unregistered future features fail closed. Enforce this in projections
 and saves, and hide unavailable student tools and navigation. Preserve class
 unlocks, league overrides and any legacy out-of-order decisions; do not reset
@@ -325,7 +330,11 @@ Week 12 clears Board Meeting 3, retaining the two home finals and sales.
 Week 13 clears Training Room plans, results, report and recordings.
 Week 14 clears the regular-season finish, regional field, predictions,
 postseason results and recap. Restore the season through the second
-Training Room final. Each reset also clears all later dependent work.
+Training Room final. Week 15 clears the offseason market, tentative offers,
+confirmed roster and final board report, including drafts and frozen evidence.
+Preserve the entire Week 14 checkpoint, completed season, original roster,
+prior financial records and all three earlier board reports. Each reset
+also clears all later dependent work.
 A subsequent eligible student visit uses the retained seed and lineup, so an
 unchanged setup reproduces the same opening results. Only an explicit reset
 can clear those results. Reading, relocking or changing a lineup preserves them.
@@ -503,7 +512,8 @@ seeded ties. Save the choices, alternatives and private preparation sources
 with each meeting. Keep the opening report limited to the first five games
 and decisions through Week 3. Preserve earlier formats, originals, reopening
 and exports. Keep rehearsal directions off handouts and visible slides.
-Use two Letter pages and four editable slides with presenter notes. See
+For Meetings 1 and 2, use two Letter pages and four editable slides with
+presenter notes. See
 docs/week4-architecture.md and docs/week8-architecture.md.
 
 ## Week 9 — Did It Actually Work?
@@ -574,4 +584,35 @@ Compare original and updated accuracy over all 11 games, using the last
 permitted pick before each game for the updated total. Score the four
 versions over the 11, 7, 3 and 1 games still to come. Keep all final
 standings, the roster, tournament results and prediction evidence for
-future assignments. See docs/week14-architecture.md.
+the offseason and final board report. See docs/week14-architecture.md.
+
+## Week 15 — Is It Worth It?
+
+Require the Week 15 unlock and all fourteen prior completions. Keep the
+professional league setting across all nine sports. Offer three distinct
+positions with one current player each and five actual free agents from
+the league. Prefer expiring one-year contracts. Use mutual options for
+early endings and renew other expiring contracts at existing pay. Preserve
+every historical contract and the completed season. No further games occur.
+
+Use observed regular-season appearances and position-specific measures.
+Show sample sizes and complete inputs, including both OPS denominators and
+pitching outs. Never infer injury history from missed appearances. Keep
+existing portraits, jersey numbers and sport-specific uniforms. Show free
+agents in their former colors and selected players in the student's colors.
+
+Keep the signing fund separate from committed payroll. Remove all three
+prior salaries before adding each selected offer once. Reserve the cheapest
+available contract at each unfilled position. Show the exact shortfall for
+blocked choices and recheck every draft and confirmation on the server.
+Save tentative picks in the background and let students revise them until
+**Confirm Roster & Open Board Meeting** succeeds. Keep the confirmed
+roster immutable and separate from the completed season.
+
+Open **Should We Renew Your Contract?** immediately under Week 15 access.
+Use the existing board builder with four student-selected exhibits, all
+three contracts and the payroll summary. Freeze evidence on the first
+report save. Preserve prior confirmations during revisions. Keep procedural
+preparation cues off the handout and projected slides. Generate two Letter
+pages and six editable slides with presenter notes. Never require a written
+defense or provide the student's conclusions. See docs/week15-architecture.md.

@@ -132,6 +132,17 @@ var WeekResetCore = (function () {
       description: 'Clear the regular-season finish, final standings, bracket, predictions, tournament results and recap. Keep the Training Room report and all earlier games.',
       hasProgress: function (league) { return !!league.playoffs; },
       clear: function (league) { delete league.playoffs; }
+    },
+    week15: {
+      label: 'Week 15 · Is It Worth It?',
+      description: 'Clear offseason offers, the proposed roster, contracts and final board meeting drafts and reports. Keep the completed season, bracket and earlier meetings.',
+      hasProgress: function (league) { return !!(league.offseason || league.boardReports && league.boardReports.meeting4); },
+      clear: function (league) {
+        delete league.offseason;
+        if (!league.boardReports) return;
+        delete league.boardReports.meeting4;
+        if (!Object.keys(league.boardReports).length) delete league.boardReports;
+      }
     }
   };
   function normalizedRules(rules) {

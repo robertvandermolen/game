@@ -129,7 +129,9 @@ test('legacy class settings, per-league overrides and read-only inspection respe
   assert.equal(controls.weeks.week14,false);
   assert.equal(controls.features.playoffs,false);
   assert.ok(controls.weekCatalog[13].implemented);
-  assert.ok(controls.weekCatalog.slice(14).every(entry => !entry.implemented));
+  assert.equal(controls.weeks.week15,false);
+  assert.deepEqual(Array.from(controls.weekCatalog[14].features),['offseason','boardFinal']);
+  assert.ok(controls.weekCatalog.slice(15).every(entry => !entry.implemented));
   for (const action of ['admin.accounts.detail', 'admin.accounts.resetWeekPreview', 'admin.accounts.resetWeek']) {
     assert.equal(f.send(action, { sessionToken: accessCode, gameId }).error.code, 'AUTH');
   }
@@ -201,7 +203,7 @@ for (const sport of sports) test(sport + ' · inspect relocked ballot, actual ev
   const [target] = accountTargets([detail.account]);
   const { plan } = f.teacher('accounts.resetWeekPreview', { week: 'week5', target });
   assert.equal(plan.canReset, true);
-  assert.deepEqual(plan.affectedWeeks.map(entry => entry.key), ['week5', 'week6', 'week7', 'week8', 'week9', 'week10', 'week11', 'week12', 'week13', 'week14']);
+  assert.deepEqual(plan.affectedWeeks.map(entry => entry.key), ['week5', 'week6', 'week7', 'week8', 'week9', 'week10', 'week11', 'week12', 'week13', 'week14','week15']);
   assert.match(plan.affectedWeeks[0].summary, /submitted ballot.*2 Coaches Poll editions/);
   assert.deepEqual(f.db, before, 'inspection, dashboard and reset preview never write');
   for (let week = 1; week < 5; week++) {
@@ -224,7 +226,7 @@ for (const sport of sports) test(sport + ' · inspect relocked ballot, actual ev
   assert.deepEqual(f.db.rows[1], before.rows[1]);
   assert.deepEqual(f.db.features, before.features);
   assert.deepEqual(f.db.meta.accounts[gameId].weekOverrides, before.meta.accounts[gameId].weekOverrides);
-  assert.deepEqual(f.db.meta.audit.at(-1).details.affectedWeeks, ['week5', 'week6', 'week7', 'week8', 'week9', 'week10', 'week11', 'week12', 'week13', 'week14']);
+  assert.deepEqual(f.db.meta.audit.at(-1).details.affectedWeeks, ['week5', 'week6', 'week7', 'week8', 'week9', 'week10', 'week11', 'week12', 'week13', 'week14','week15']);
   const reset = f.detail();
   assert.equal(reset.progress.poll, null);
   assert.equal(reset.account.pollConfirmed, false);
@@ -428,7 +430,7 @@ for (const [index, sport] of sports.entries()) test(sport + ' · Game Day across
   const target = f.target();
   const { plan } = f.teacher('accounts.resetWeekPreview', { week: 'week6', target });
   assert.equal(plan.canReset, true);
-  assert.deepEqual(plan.affectedWeeks.map(w => w.key), ['week6', 'week7', 'week8', 'week9', 'week10', 'week11', 'week12', 'week13', 'week14']);
+  assert.deepEqual(plan.affectedWeeks.map(w => w.key), ['week6', 'week7', 'week8', 'week9', 'week10', 'week11', 'week12', 'week13', 'week14','week15']);
   assert.deepEqual(f.db, before);
   for (const key of ['expectedVersion', 'expectedRecordVersion']) {
     assert.equal(f.send('admin.accounts.resetWeek', { sessionToken, week: 'week6', confirmation: 'RESET WEEK 6',
@@ -586,7 +588,8 @@ test('instructor markup and View as Student isolate saved poll history, media an
   assert.match(ui.settings(), /data-global-week="week11"/);
   assert.match(ui.settings(), /data-global-week="week12"/);
   assert.match(ui.settings(), /data-global-week="week13"/); assert.match(ui.settings(), /data-global-week="week14"/);
-  assert.doesNotMatch(ui.settings(), /data-global-week="week15"/);
+  assert.match(ui.settings(), /data-global-week="week15"/);
+  assert.doesNotMatch(ui.settings(), /data-global-week="week16"/);
   const f = service('womens-soccer');
   f.override('week5', true);
   const ready = await ui.read(f.detail());
@@ -878,7 +881,7 @@ for (const [idx, sport] of sports.entries()) test(sport + ' · Week 7 transport,
   const target = f.target();
   const { plan } = f.teacher('accounts.resetWeekPreview', { week: 'week7', target });
   assert.equal(plan.canReset, true);
-  assert.deepEqual(plan.affectedWeeks.map(w => w.key), ['week7', 'week8', 'week9', 'week10', 'week11', 'week12', 'week13', 'week14']);
+  assert.deepEqual(plan.affectedWeeks.map(w => w.key), ['week7', 'week8', 'week9', 'week10', 'week11', 'week12', 'week13', 'week14','week15']);
   assert.deepEqual(f.db, before);
   f.teacher('accounts.resetWeek', { target, week: 'week7', confirmation: 'RESET WEEK 7' });
   assert.deepEqual(f.db.events.slice(-2), ['backup', 'commit']);
@@ -991,7 +994,7 @@ for (const week of [4,8]) test('Week ' + week + ' · meeting access, idempotency
   assert.deepEqual(inspection.progress.boardReports[meeting].brief.bank,bank);
   const target = f.target();
   const {plan} = f.teacher('accounts.resetWeekPreview',{week:key,target});
-  assert.equal(plan.affectedWeeks.at(-1).key,'week14');
+  assert.equal(plan.affectedWeeks.at(-1).key,'week15');
   assert.deepEqual(f.db,snapshot);
   if (week === 8) {
     for (const earlier of ['week4','week5','week6','week7']) {

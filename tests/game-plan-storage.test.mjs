@@ -90,7 +90,7 @@ function reject(result,code) {
   assert.equal(result.error.code,code);
 }
 
-test('Weeks 10–14 default closed and 15–16 stay unimplemented',()=>{
+test('Weeks 10–15 default closed and Week 16 stays unimplemented',()=>{
   const defaults=Storage.normalizeFeatures(null);
   assert.equal(defaults.weeks.week10,false);
   assert.equal(defaults.features.gamePlan,false);
@@ -106,7 +106,11 @@ test('Weeks 10–14 default closed and 15–16 stay unimplemented',()=>{
   assert.equal(defaults.weeks.week14,false);
   assert.equal(defaults.features.playoffs,false);
   assert.equal(Storage.weekRules()[13].implemented,true);
-  for(const rule of Storage.weekRules().slice(14))assert.equal(rule.implemented,false);
+  assert.equal(defaults.weeks.week15,false);
+  assert.equal(defaults.features.offseason,false);
+  assert.equal(defaults.features.boardFinal,false);
+  assert.equal(Storage.weekRules()[14].implemented,true);
+  for(const rule of Storage.weekRules().slice(15))assert.equal(rule.implemented,false);
 });
 test('Student saves, relocks, read-only inspection, film authorization and recovery at each stop', {skip:!restricted},()=>{
   const f=prepared('mens-basketball');
@@ -117,7 +121,7 @@ test('Student saves, relocks, read-only inspection, film authorization and recov
   assert.equal(initial.league.gamePlan,undefined);
   assert.equal(initial.league.poll.completedGames,12);
   reject(save(opening),'FEATURE_LOCKED');
-  reject(teacher('controls.set',{week:'week15',enabled:true,expectedFeatureVersion:4}),'VALIDATION');
+  reject(teacher('controls.set',{week:'week16',enabled:true,expectedFeatureVersion:4}),'VALIDATION');
   const override=enabled=>success(teacher('controls.set',{targets:[target()],week:'week10',enabled}));
   override(true);
   const one=read();
@@ -762,6 +766,171 @@ for (const [i,sport] of sports.entries()) test(sport+' · Week 14 authenticated 
   }
   assert.deepEqual(get().recap.versions.map(v=>v.total),[11,7,3,1]);
   assert.equal(get().recap.updated,get().results.filter(x=>x.pick===x.winner).length);
-  assert.equal(session.record.progression.currentWeek,null);
+  assert.equal(session.record.progression.currentWeek,'week15');
   assert.deepEqual(session.record.league.trainingRoom,before.league.trainingRoom);
+});
+
+for (const [i,sport] of sports.entries()) test(sport+' · Week 15 authenticated contracts, automatic final meeting and reversible access',
+  {skip:!trainingInstalled},async()=>{
+  const {ready,combinations}=require('./fixtures/offseason.cjs');
+  const f=ready(sport,{generatorVersion:1+i%4,seed:'fictional-contract-session-'+sport});
+  const {db,send,read,detail,teacher,target}=service(f);
+  const stored=()=>db.rows[0].state;
+  const original=clone(stored().league);
+  const action='student.league.offseason';
+  const save=(change,expectedVersion=stored().version,id)=>send(action,{accessCode,expectedVersion,change},id);
+  const report=()=>send('student.league.boardReport',{accessCode,expectedVersion:stored().version,
+    meeting:'meeting4',selection:{version:2,choices:{}},confirmed:false});
+  const empty={step:'save',picks:[null,null,null]};
+  const override=enabled=>success(teacher('controls.set',{targets:[target()],week:'week15',enabled}));
+  const blocked=validateRecord(read());
+  assert.equal(blocked.progression.currentWeek,'week15');
+  assert.equal(blocked.league.offseason,undefined);
+  assert.equal(blocked.league.boardReports?.meeting4,undefined);
+  reject(save(empty),'FEATURE_LOCKED');
+  if (!i) {
+    const earlier=service({...f,state:Reset.resetFrom(original,f.org,'week14').league});
+    earlier.db.features.weeks.week15=true;
+    const early=validateRecord(earlier.read());
+    assert.equal(early.weeks.week15,true);
+    assert.equal(early.features.offseason,false);
+    assert.equal(early.features.boardFinal,false);
+    assert.equal(early.progression.behind,true);
+    assert.equal(early.league.offseason,undefined);
+    reject(earlier.send(action,{accessCode,expectedVersion:20,change:empty}),'FEATURE_LOCKED');
+    reject(teacher('accounts.detail',{sessionToken:accessCode,gameId}),'AUTH');
+  }
+  override(true);
+  assert.equal(db.features.weeks.week15,undefined);
+  const events=[];
+  const session=createSession({
+    makeRequest:(action,payload)=>({action,...payload,requestId:randomUUID()}),
+    send({action,requestId,...fields}) {
+      const result=send(action,fields,requestId);
+      if (!result.ok) throw Object.assign(Error(result.error.message),result.error);
+      events.push({requestId,data:result.data});
+      return success(result);
+    }
+  });
+  const opening=await session.login(accessCode);
+  assert.equal(opening.features.offseason,true);
+  assert.equal(opening.features.boardFinal,false);
+  assert.equal(opening.league.boardReports?.meeting4,undefined);
+  assert.equal(opening.league.playoffs,undefined); // The separate Week 14 gate remains closed.
+  assert.equal(opening.weeks.week16,false);
+  const market=opening.league.offseason;
+  assert.deepEqual(market.picks,empty.picks);
+  assert.deepEqual(stored().league,original);
+  reject(report(),'FEATURE_LOCKED');
+  const offers=combinations(market),feasible=offers.filter(o=>o.affordable);
+  const {picks,committed}=feasible[i%feasible.length];
+  const draft={step:'save',picks:[picks[0],null,picks[2]]},confirm={step:'confirm',picks};
+  reject(save({step:'confirm',picks:offers.find(o=>!o.affordable).picks}),'VALIDATION');
+  reject(save({...confirm,salary:1}),'VALIDATION');
+  const partial=await session.saveOffseason(draft);
+  const response=events.at(-1);
+  assert.ok(response.data.offseasonUpdate);
+  assert.ok(JSON.stringify(response.data).length<400);
+  assert.equal(partial.progression.completedWeeks.week15,false);
+  assert.deepEqual(partial.league.offseason.picks,draft.picks);
+  assert.equal(partial.league.boardReports?.meeting4,undefined);
+  reject(save(empty,opening.version),'CONFLICT');
+  reject(save(empty,opening.version,response.requestId),'VALIDATION');
+  assert.deepEqual((await session.refresh()).league.offseason,partial.league.offseason);
+  if (!i) {
+    override(false);
+    const copy=clone(db.rows),writes=db.commits;
+    const preview=detail();
+    assert.equal(preview.readOnly,true);
+    assert.equal(preview.record.league.offseason,undefined);
+    assert.equal(preview.account.offseasonOffers,2);
+    assert.equal(preview.account.offseasonComplete,false);
+    assert.deepEqual(preview.progress.offseason.picks,draft.picks);
+    reject(save(confirm),'FEATURE_LOCKED');
+    assert.equal(db.commits,writes);
+    assert.deepEqual(db.rows,copy);
+    override(true);
+  }
+  // Journal recovery and an idempotent replay must post exactly one final.
+  const commits=db.commits;
+  db.fail=true;
+  await assert.rejects(session.saveOffseason(confirm),{code:'UNAVAILABLE'});
+  assert.ok(session.hasPendingSave && db.journal);
+  const done=await session.retry();
+  assert.equal(events.at(-1).data.replayed,true);
+  assert.equal(db.commits,commits+1);
+  assert.equal(done.version,partial.version+1);
+  assert.equal(done.progression.completedWeeks.week15,true);
+  assert.equal(done.progression.currentWeek,null);
+  assert.equal(done.features.boardFinal,true);
+  assert.equal(done.weeks.week16,false);
+  assert.equal(done.league.offseason.snapshot.payroll,market.underContract+committed);
+  assert.equal(done.league.offseason.snapshot.remaining,market.budget-committed);
+  const bank=done.league.boardReports.meeting4.brief.bank;
+  assert.equal(bank.sportKey,sport);
+  assert.deepEqual(done.league.roster,opening.league.roster);
+  assert.deepEqual(done.league.payroll,opening.league.payroll);
+  assert.deepEqual(stored().league,{...original,offseason:stored().league.offseason});
+  reject(save(confirm),'VALIDATION');
+  reject(save(draft),'VALIDATION');
+  assert.equal(db.commits,commits+1);
+  const choices=Object.fromEntries(bank.groups.map(g=>[g.key,g.options[i%g.options.length].id]));
+  const first=bank.groups[0].key;
+  const one={version:2,choices:{[first]:choices[first]}};
+  const saved=await session.saveBoardReport('meeting4',one);
+  session.logout();
+  const resumed=await session.login(accessCode);
+  assert.deepEqual(resumed.league.offseason,done.league.offseason);
+  assert.deepEqual(resumed.league.boardReports.meeting4,saved.league.boardReports.meeting4);
+  assert.deepEqual(resumed.league.boardReports.meeting4.brief.draft.choices,one.choices);
+  const final=await session.saveBoardReport('meeting4',{version:2,choices},true);
+  const brief=final.league.boardReports.meeting4.brief;
+  assert.deepEqual(brief.confirmed.choices,choices);
+  assert.equal(brief.draft,null);
+  assert.deepEqual(brief.bank,bank);
+  assert.deepEqual(final.league.offseason,done.league.offseason);
+  assert.deepEqual(stored().league,{...original,offseason:stored().league.offseason,
+    boardReports:{...original.boardReports,meeting4:stored().league.boardReports.meeting4}});
+  const corrupt=clone(final);
+  corrupt.league.offseason.snapshot.payroll++;
+  assert.throws(()=>validateRecord(corrupt),{code:'TRANSPORT'});
+  override(false);
+  const snapshot=clone(db.rows),writes=db.commits;
+  const hidden=await session.refresh();
+  assert.equal(hidden.progression.completedWeeks.week15,true);
+  assert.equal(hidden.features.boardFinal,false);
+  assert.equal(hidden.league.offseason,undefined);
+  assert.equal(hidden.league.boardReports?.meeting4,undefined);
+  reject(save(confirm),'FEATURE_LOCKED');
+  reject(report(),'FEATURE_LOCKED');
+  const inspection=detail();
+  assert.equal(inspection.readOnly,true);
+  assert.equal(inspection.record.league.offseason,undefined);
+  assert.equal(inspection.record.league.boardReports?.meeting4,undefined);
+  assert.equal(inspection.account.loginCount,2);
+  assert.equal(inspection.account.offseasonComplete,true);
+  assert.equal(inspection.account.offseasonOffers,3);
+  assert.equal(inspection.account.finalReportDraft,false);
+  assert.equal(inspection.account.finalReportConfirmed,true);
+  assert.equal(inspection.account.seasonGamesPlayed,24);
+  assert.deepEqual(inspection.progress.offseason,stored().league.offseason);
+  assert.deepEqual(inspection.progress.boardReports.meeting4.brief,brief);
+  for (const type of ['offseason-saved','offseason-confirmed','board-final-saved','board-final-confirmed'])
+    assert.equal(inspection.activity.filter(a=>a.type===type).length,1);
+  const fields={target:target(),week:'week15'};
+  assert.equal(success(teacher('accounts.resetWeekPreview',fields)).plan.canReset,true);
+  reject(teacher('accounts.resetWeek',{...fields,confirmation:'RESET WEEK 14'}),'CONFIRMATION_REQUIRED');
+  assert.deepEqual(db.rows,snapshot);
+  assert.equal(db.commits,writes);
+  assert.equal(db.backups.length,0);
+  success(teacher('accounts.resetWeek',{...fields,confirmation:'RESET WEEK 15'}));
+  assert.equal(db.backups.length,1);
+  assert.deepEqual(db.backups[0].rows[0].state.league,snapshot[0].state.league);
+  assert.deepEqual(stored().receipts,[]);
+  assert.deepEqual(stored().league,original);
+  override(true);
+  const reset=validateRecord(read());
+  assert.deepEqual(reset.league.offseason,market);
+  assert.equal(reset.league.boardReports?.meeting4,undefined);
+  reject(save(confirm,partial.version),'CONFLICT');
 });

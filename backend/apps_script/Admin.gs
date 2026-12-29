@@ -24,7 +24,8 @@ var AdminCore = (function () {
     week11: ['Fill the Seats', 'Set prices and promotions for two home games and compare their ticket sales.'],
     week12: ['The Third Board Meeting', 'Choose evidence, graphs and recommendations from practice, game plans and ticket sales. Confirm the third board report.'],
     week13: ['Running on Empty', 'Set workloads for three players in the Training Room and finish two official games.'],
-    week14: ['Can We Make the Playoffs?', 'Finish the regular season, predict all 11 winners and simulate four tournament rounds. Everyone takes part, even if their team is eliminated.']
+    week14: ['Can We Make the Playoffs?', 'Finish the regular season, predict all 11 winners and simulate four tournament rounds. Everyone takes part, even if their team is eliminated.'],
+    week15: ['Is It Worth It?', 'Fill three expiring contracts within budget. Confirming the roster immediately opens the final board report.']
   };
   function weekCatalog() {
     return SportsStorage.weekRules().map(function (rule, index) {
@@ -35,7 +36,8 @@ var AdminCore = (function () {
     });
   }
   var STUDENT_EVENTS = ['login', 'logout', 'sport-selected', 'draft-saved', 'team-created', 'league-initialized', 'shortlist-changed', 'player-signed', 'recruiting-completed', 'interview-viewed', 'lineup-saved', 'lineup-confirmed', 'season-started', 'playing-time-saved', 'playing-time-confirmed', 'board-report-saved', 'board-report-confirmed', 'board-followup-saved', 'board-followup-confirmed', 'board-third-saved', 'board-third-confirmed', 'poll-started', 'ballot-saved', 'ballot-confirmed', 'poll-night-off', 'game-day-draft', 'round-played', 'rankings-locked', 'results-reviewed', 'updated-ballot', 'coach-lineup', 'coach-start', 'coach-control', 'coach-call', 'coach-final', 'coach-review', 'practice-session', 'practice-schedule', 'fixture-simulated', 'strategy-confirmed', 'workloads-confirmed',
-    'regular-season-finished', 'bracket-saved', 'playoff-round-completed'];
+    'regular-season-finished', 'bracket-saved', 'playoff-round-completed',
+    'offseason-saved', 'offseason-confirmed', 'board-final-saved', 'board-final-confirmed'];
   var OPERATIONS = ['disable', 'reactivate', 'archive', 'restore', 'reset', 'regenerate', 'set-code', 'delete'];
   var FIELDS = {
     'admin.dashboard.overview': [],
@@ -138,11 +140,13 @@ var AdminCore = (function () {
     else if (action === 'student.league.seasonAdvance') types = ['season-started'];
     else if (action === 'student.league.playingTime') types = [request.confirmed ? 'playing-time-confirmed' : 'playing-time-saved'];
     else if (action === 'student.league.boardReport') types = [
+      request.meeting === 'meeting4' ? (request.confirmed ? 'board-final-confirmed' : 'board-final-saved') :
       request.meeting === 'meeting3' ? (request.confirmed ? 'board-third-confirmed' : 'board-third-saved') :
       request.meeting === 'meeting2' ? (request.confirmed ? 'board-followup-confirmed' : 'board-followup-saved') :
       request.confirmed ? 'board-report-confirmed' : 'board-report-saved'];
     else if (action === 'student.league.pollAdvance') types = [request.checkpoint === 'nightOff' ? 'poll-night-off' : 'poll-started'];
     else if (action === 'student.league.practice') types = ['practice-schedule'];
+    else if (action === 'student.league.offseason') types = [request.change.step === 'confirm' ? 'offseason-confirmed' : 'offseason-saved'];
     else if (action === 'student.league.playoffs') {
       if (!request.change || ['finish','save','simulate'].indexOf(request.change.step) < 0)
         error('VALIDATION', 'Choose a bracket action.');
@@ -242,6 +246,8 @@ var AdminCore = (function () {
       var report = state.league && state.league.boardReports && state.league.boardReports.meeting1;
       var first = state.league && state.league.boardReports && state.league.boardReports.briefing1;
       var second = state.league && state.league.boardReports && state.league.boardReports.meeting2;
+      var market = state.league && state.league.offseason;
+      var final = state.league && state.league.boardReports && state.league.boardReports.meeting4;
       var third = state.league && state.league.boardReports && state.league.boardReports.meeting3;
       var poll = state.league && state.league.poll;
       var playoffs = state.league && state.league.playoffs;
@@ -271,6 +277,9 @@ var AdminCore = (function () {
         trainingRoomComplete: progression.completedWeeks.week13,
         trainingRoomStarted: !!(state.league && state.league.fixtures && state.league.fixtures.training),
         trainingRoomGames: state.league && state.league.fixtures ? Math.max(0, state.league.fixtures.finals.length - 6) : 0,
+        offseasonComplete: progression.completedWeeks.week15 === true,
+        offseasonOffers: market ? market.picks.filter(Boolean).length : null,
+        finalReportDraft: !!(final && final.draft), finalReportConfirmed: !!(final && final.confirmed),
         playoffsComplete: progression.completedWeeks.week14 === true,
         playoffStage: playoffs ? playoffs.stage : null,
         playoffPicksRemaining: playoffs ? playoffs.picks.filter(function (pick) { return pick === null; }).length : null,
@@ -317,7 +326,9 @@ var AdminCore = (function () {
       // instructor projection, never in the access-checked student preview.
       var playoffs = league.playoffs && !(record.league && record.league.playoffs)
         ? LeagueCore.projectPlayoffs(league, full) : undefined;
-      return { playoffs:playoffs, trainingRoom:training, ticketOffice:tickets, gamePlan:gamePlan, practice:facility.practice, fixtures:facility.fixtures, teamCreated: !!state.organization, recruitingComplete: full.complete, boardReports: reports, poll: poll, gameDay: gameDay,
+      var market = league.offseason && !(record.league && record.league.offseason)
+        ? LeagueCore.projectOffseason(league, full) : undefined;
+      return { offseason:market, playoffs:playoffs, trainingRoom:training, ticketOffice:tickets, gamePlan:gamePlan, practice:facility.practice, fixtures:facility.fixtures, teamCreated: !!state.organization, recruitingComplete: full.complete, boardReports: reports, poll: poll, gameDay: gameDay,
         coach: league.coach ? LeagueCore.projectCoach(league, full) : null,
         signedRecruits: full.roster.filter(function (player) { return league.signedIds.indexOf(player.id) !== -1; }),
         recruitingHistory: full.recruitingHistory || null,
@@ -554,6 +565,8 @@ var AdminCore = (function () {
           playingTimeConfirmed: all.filter(function (account) { return account.playingTimeConfirmed; }).length,
           thirdReportsConfirmed: all.filter(function (account) { return account.thirdReportConfirmed; }).length,
           trainingRoomCompleted: all.filter(function (account) { return account.trainingRoomComplete; }).length,
+          rostersConfirmed: all.filter(function (account) { return account.offseasonComplete; }).length,
+          finalReportsConfirmed: all.filter(function (account) { return account.finalReportConfirmed; }).length,
           playoffsCompleted: all.filter(function (account) { return account.playoffsComplete; }).length,
           ticketOfficeCompleted: all.filter(function (account) { return account.ticketOfficeComplete; }).length,
           gamePlanCompleted: all.filter(function (account) { return account.gamePlanComplete; }).length,

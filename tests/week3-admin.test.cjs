@@ -27,12 +27,12 @@ test('instructor weekly controls include locked-by-default Week 3 with future we
   const f = fixture(featuresForProgress), html = f.context.weekControls();
   assert.match(html, /Week 3 · Boom or Bust\?/);
   assert.match(html, /data-global-week="week3"/);
-  assert.match(html, /Weeks 15–16 remain locked/);
+  assert.match(html, /Week 16 remains locked/);
   assert.match(html, /data-global-week="week4"/);
   assert.match(html, /Week 4 · The Board Meeting/);
   assert.match(html, /aria-label="Unlock Week 4/);
-  for (let week = 5; week <= 14; week++) assert.ok(html.includes('data-global-week="week' + week + '"'));
-  assert.doesNotMatch(html, /data-global-week="week1[56]"/);
+  for (let week = 5; week <= 15; week++) assert.ok(html.includes('data-global-week="week' + week + '"'));
+  assert.doesNotMatch(html, /data-global-week="week16"/);
   assert.deepEqual(f.calls, []);
 });
 

@@ -1,7 +1,7 @@
 import {} from "./bracket.js?v=20261228-playoffs";
 import {} from "./training-math.js?v=20261228-training";
 import {} from "./ticket-math.js?v=20261227-seats";
-import {} from "./meeting-data.js?v=20261227-third";
+import {} from "./meeting-data.js?v=20261228-offseason";
 import {} from "./rankings.js?v=20261225-experts";
 import { meeting1, reportSelection, selectedEvidence } from "./board-data.js?v=20261223-board";
 import { SPORT_IDS } from "./catalog.js?v=20261221-week2";
@@ -40,7 +40,7 @@ export function validateApiUrl(value) {
 }
 
 export const DEFAULT_BRANDING = Object.freeze({ homeCity: "", nickname: "", primaryColor: "#0D2C6C", secondaryColor: "#61AEE1", logoId: "mustangs" });
-export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false, practiceFacility: false, gamePlan: false, ticketOffice: false, boardThird: false, trainingRoom: false, playoffs: false });
+export const DEFAULT_FEATURES = Object.freeze({ traditionalScouting: true, teamStats: false, advancedAnalytics: false, gameLog: false, recruiting: true, recruitingHistory: true, statisticalRates: false, playerComparisons: false, startingLineup: false, currentSeason: false, performanceAnalysis: false, playingTime: false, boardReports: false, coachesPoll: false, gameDay: false, coach: false, boardFollowUp: false, practiceFacility: false, gamePlan: false, ticketOffice: false, boardThird: false, trainingRoom: false, playoffs: false, offseason: false, boardFinal: false });
 const logoIds = ["foxes", "comets", "summit", "tempest", "wings", "breakers", "royals", "pilots", "mustangs", "anchors", "guardians", "inferno"];
 
 export function validateBranding(value, final = false) {
@@ -426,7 +426,7 @@ function boardReportsProjection(value, sportKey) {
   const meeting = object(value).meeting1;
   function readBrief(raw, week) {
     const { version, bank, draft, confirmed } = object(raw);
-    if (version !== 2 || raw.week !== week || (week === 12 ? !bank : !!bank !== !!(draft || confirmed))) projectionError();
+    if (version !== 2 || raw.week !== week || ([12,15].includes(week) ? !bank : !!bank !== !!(draft || confirmed))) projectionError();
     if (bank) {
       try {
         globalThis.MeetingData.validate(bank, week, sportKey);
@@ -461,7 +461,8 @@ function boardReportsProjection(value, sportKey) {
     ...(meeting.brief ? { brief: readBrief(meeting.brief, 4) } : {}) };
   if (value.meeting2) reports.meeting2 = { brief: readBrief(value.meeting2.brief, 8) };
   if (value.meeting3) reports.meeting3 = { brief: readBrief(value.meeting3.brief, 12) };
-  if (!reports.meeting1 && !reports.meeting2 && !reports.meeting3) projectionError();
+  if (value.meeting4) reports.meeting4 = { brief: readBrief(value.meeting4.brief, 15) };
+  if (!reports.meeting1 && !reports.meeting2 && !reports.meeting3 && !reports.meeting4) projectionError();
   return reports;
 }
 
@@ -834,6 +835,75 @@ function ticketProjection(raw, league) {
   return {results,next,history,context:structuredClone(context),summary:office.summary};
 }
 
+// Preserve only the public one-season offers and their common observations.
+// Reconcile the proposed roster independently of the original payroll.
+export function validateOffseason(raw,league) {
+  const {sportKey,roster:original,payroll} = league;
+  const {version,budget,underContract,previousPayroll,games,confirmed} = object(raw);
+  if (version!==1 || number(budget,true)===0 || number(games,true)!==24 ||
+      typeof confirmed!=="boolean" || payroll!==previousPayroll) projectionError();
+  const member = p => {
+    if (!Object.hasOwn(portraits[sportKey],object(p).portraitId) || !/^\d{1,2}$/.test(p.number)) projectionError();
+    return {id:text(p.id,100),name:text(p.name,150),position:text(p.position,20),
+      positionLabel:text(p.positionLabel,100),number:text(p.number,3),portraitId:p.portraitId,salary:number(p.salary,true)};
+  };
+  const roster = list(raw.roster,80,member);
+  const slots = list(raw.slots,3,(s,i)=>{
+    const position=text(object(s).position,20), label=text(s.label,100);
+    const metrics=list(s.metrics,20,m=>{
+      const id=text(object(m).id,100);
+      if (!/^[a-zA-Z0-9_:-]+$/.test(id) || id==="__proto__") projectionError();
+      const spec={id,label:text(m.label,60),description:text(m.description,200),format:text(m.format,20),
+        lowerIsBetter:m.lowerIsBetter===true};
+      if (m.rate) {
+        const r=m.rate;
+        if (r.id!==id || !r.positions?.includes(position)) projectionError();
+        spec.rate={id,...rateMetadata(r),label:text(r.label,150),statistic:text(r.statistic,150),
+          denominatorLabel:text(r.denominatorLabel,150),multiplier:number(r.multiplier),format:spec.format,
+          positions:list(r.positions,20,v=>text(v,20))};
+      }
+      return spec;
+    });
+    const players=list(s.players,3,(p,j)=>{
+      const person=member(p), team={...teamProjection(p.team),id:text(p.team.id,80)};
+      if (person.position!==position || p.own!==(j===0) || p.own!==(team.id==="student") ||
+          !Number.isInteger(p.stats?.gp) || p.stats.gp<0 || p.stats.gp>games) projectionError();
+      const measures={};
+      for (const m of metrics) {
+        const a=object(p.measures?.[m.id]);
+        if (number(a.games,true)>p.stats.gp || a.value!==null && (!a.games || m.rate && !(a.denominator>0))) projectionError();
+        measures[m.id]={value:finiteOrNull(a.value),display:text(a.display,80),formula:text(a.formula,500),
+          numerator:finiteOrNull(a.numerator),denominator:finiteOrNull(a.denominator),games:a.games,...fractions(a)};
+      }
+      return {...person,team,own:p.own,previousSalary:number(p.previousSalary,true),
+        contractYears:number(p.contractYears,true),age:number(p.age,true),experience:number(p.experience,true),
+        stats:seasonStatistics(p.stats),measures,spread:{n:number(p.spread.n,true),sampleSD:finiteOrNull(p.spread.sampleSD)}};
+    });
+    if (metrics.length<3 || players.length!==(i===2?2:3)) projectionError();
+    return {position,label,players,metrics};
+  });
+  const picks=list(raw.picks,3,(id,i)=>id===null && !confirmed ? null :
+    slots[i]?.players.some(p=>p.id===id) ? id : projectionError());
+  const current=roster.concat(slots.map(s=>s.players[0])), all=roster.concat(slots.flatMap(s=>s.players));
+  const sum=rows=>rows.reduce((total,p)=>total+p.salary,0);
+  if (slots.length!==3 || picks.length!==3 || new Set(slots.map(s=>s.position)).size!==3 ||
+      new Set(all.map(p=>p.id)).size!==all.length || new Set(all.map(p=>p.portraitId)).size!==all.length ||
+      current.length!==original.length || current.some(p=>!original.some(o=>o.id===p.id && o.name===p.name &&
+        o.position===p.position && o.number===p.number && o.portraitId===p.portraitId && o.salary===(p.previousSalary??p.salary))) ||
+      sum(roster)!==underContract) projectionError();
+  const chosen=picks.map((id,i)=>slots[i].players.find(p=>p.id===id));
+  const required=chosen.reduce((n,p,i)=>n+(p?.salary??Math.min(...slots[i].players.map(o=>o.salary))),0);
+  if (required>budget || !confirmed && raw.snapshot!==null) projectionError();
+  let snapshot=null;
+  if (confirmed) {
+    const next=object(raw.snapshot), signed=roster.concat(chosen.map(member));
+    if (JSON.stringify(list(next.roster,80,member))!==JSON.stringify(signed) ||
+        next.committed!==required || next.remaining!==budget-required || next.payroll!==underContract+required) projectionError();
+    snapshot={roster:signed,committed:required,remaining:budget-required,payroll:underContract+required};
+  }
+  return {version,budget,underContract,previousPayroll,games,confirmed,picks,slots,roster,snapshot};
+}
+
 export function validateLeague(value) {
   object(value); object(value.config);
   if (typeof value.sportKey !== "string" || !Object.hasOwn(portraits, value.sportKey) || typeof value.complete !== "boolean" ||
@@ -894,6 +964,7 @@ export function validateLeague(value) {
     result.fixtures = { results, summary:structuredClone(fixtures.summary),
       next:fixtures.next ? validateCoach(fixtures.next,result.sportKey,result.roster,true) : null };
   }
+  if (value.offseason !== undefined) result.offseason = validateOffseason(value.offseason,result);
   if (value.playoffs !== undefined) result.playoffs = validatePlayoffs(value.playoffs,result.sportKey);
   if (value.trainingRoom !== undefined) result.trainingRoom = trainingProjection(value.trainingRoom,result);
   if (value.ticketOffice !== undefined) result.ticketOffice = ticketProjection(value.ticketOffice,result);
@@ -999,7 +1070,7 @@ export function validateRecord(record) {
   const features = { ...DEFAULT_FEATURES };
   if (record.features != null) {
     for (const key of Object.keys(features)) {
-      if (["recruiting", "recruitingHistory", "statisticalRates", "playerComparisons", "startingLineup", "currentSeason", "performanceAnalysis", "playingTime", "boardReports", "coachesPoll", "gameDay", "coach", "boardFollowUp", "practiceFacility", "gamePlan", "ticketOffice", "boardThird", "trainingRoom", "playoffs"].includes(key) && record.features[key] === undefined) continue;
+      if (["recruiting", "recruitingHistory", "statisticalRates", "playerComparisons", "startingLineup", "currentSeason", "performanceAnalysis", "playingTime", "boardReports", "coachesPoll", "gameDay", "coach", "boardFollowUp", "practiceFacility", "gamePlan", "ticketOffice", "boardThird", "trainingRoom", "playoffs", "offseason", "boardFinal"].includes(key) && record.features[key] === undefined) continue;
       if (typeof record.features[key] !== "boolean" || (key === "traditionalScouting" && record.features[key] !== true)) {
         throw new ApiError("TRANSPORT", "The server returned invalid feature settings.", { uncertain: true });
       }
@@ -1024,6 +1095,11 @@ export function validateRecord(record) {
     progression.unlockedWeeks.week10 && Array.from({length:9}, (_,i) => progression.completedWeeks["week"+(i+1)]).every(Boolean);
   const ticketAccess = features.ticketOffice && league?.complete && progression?.availableWeeks.week11 &&
     progression.unlockedWeeks.week11 && Array.from({length:10}, (_,i) => progression.completedWeeks["week"+(i+1)]).every(Boolean);
+  const offseasonAccess = features.offseason && league?.complete && progression?.availableWeeks.week15 &&
+    progression.unlockedWeeks.week15 && Array.from({length:14},(_,i)=>progression.completedWeeks["week"+(i+1)]).every(Boolean);
+  const finalAccess = !!offseasonAccess && progression.completedWeeks.week15;
+  if (!!league?.offseason!==!!offseasonAccess || !!league?.offseason?.confirmed!==finalAccess ||
+      features.boardFinal!==finalAccess || !!league?.boardReports?.meeting4!==finalAccess) projectionError();
   const playoffAccess = features.playoffs && league?.complete && progression?.availableWeeks.week14 &&
     progression.unlockedWeeks.week14 && Array.from({length:13}, (_,i) => progression.completedWeeks["week"+(i+1)]).every(Boolean);
   if (!!league?.playoffs !== !!playoffAccess || league?.playoffs &&
@@ -1089,7 +1165,7 @@ export function createApi(apiUrl, {
 
   async function send(request) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), request.action==="student.league.playoffs" ? Math.max(timeoutMs,90000) : timeoutMs);
+    const timeout = setTimeout(() => controller.abort(), ["student.league.playoffs","student.league.offseason","student.league.boardReport"].includes(request.action) ? Math.max(timeoutMs,90000) : timeoutMs);
     try {
       const response = await fetchFn(endpoint, {
         method: "POST",
@@ -1231,6 +1307,16 @@ export function createSession(api) {
     return { ...record, updatedAt:update.updatedAt, version:update.version, league:{ ...record.league, ...(fixture ? {[key]:{...record.league[key],next:coach}} : {coach}) } };
   }
 
+  function offseasonUpdate(update) {
+    const market=record.league?.offseason;
+    if (pending.action!=="student.league.offseason" || pending.change.step!=="save" || !pending.coachBase ||
+        !market || market.confirmed || update.gameId!==record.gameId || update.version!==record.version+1 ||
+        !Number.isFinite(Date.parse(update.updatedAt)) ||
+        JSON.stringify(update.picks)!==JSON.stringify(pending.change.picks)) projectionError();
+    const offseason=validateOffseason({...market,picks:update.picks},record.league);
+    return {...record,version:update.version,updatedAt:update.updatedAt,league:{...record.league,offseason}};
+  }
+
   function playoffUpdate(update) {
     const old = record.league?.playoffs, change = pending.change;
     if (pending.action!=="student.league.playoffs" || !pending.coachBase || !old?.field ||
@@ -1266,11 +1352,11 @@ export function createSession(api) {
           // With one script lock, synchronized class bursts can outlast two
           // lock waits. Only a definite BUSY permits automatic resubmission.
           const limit = pending.change?.stage === "call" && record.league?.coach?.game?.version === 3 ? 6 : 2;
-          if (!["student.league.coach","student.league.fixture","student.league.practice","student.league.playoffs"].includes(pending.action) || error.code !== "BUSY" || attempt >= limit) throw error;
+          if (!["student.league.coach","student.league.fixture","student.league.practice","student.league.playoffs","student.league.offseason"].includes(pending.action) || error.code !== "BUSY" || attempt >= limit) throw error;
           await new Promise(resolve => setTimeout(resolve, (attempt+1)*400 + Math.random()*500));
         }
       }
-      const confirmed = data.playoffUpdate ? playoffUpdate(data.playoffUpdate) : data.trainingUpdate ? trainingUpdate(data.trainingUpdate) : data.coachUpdate ? appendCoach(data.coachUpdate) : validateRecord(data.record);
+      const confirmed = data.offseasonUpdate ? offseasonUpdate(data.offseasonUpdate) : data.playoffUpdate ? playoffUpdate(data.playoffUpdate) : data.trainingUpdate ? trainingUpdate(data.trainingUpdate) : data.coachUpdate ? appendCoach(data.coachUpdate) : validateRecord(data.record);
       if (confirmed.gameId !== record.gameId) {
         throw new ApiError("TRANSPORT", "The returned record does not match this session.", { uncertain: true });
       }
@@ -1398,11 +1484,11 @@ export function createSession(api) {
       return exclusive(async () => {
         if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
         if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
-        const feature = meeting === "meeting3" ? "boardThird" : meeting === "meeting2" ? "boardFollowUp" :
+        const feature = meeting === "meeting4" ? "boardFinal" : meeting === "meeting3" ? "boardThird" : meeting === "meeting2" ? "boardFollowUp" :
           meeting === meeting1.id ? "boardReports" : null;
         const invalid = () => new ApiError("VALIDATION", "Check your evidence selections before saving the report.");
         if (!feature || meeting !== meeting1.id && edits?.version !== 2 || typeof confirmed !== "boolean" ||
-            meeting === "meeting3" && edits.start !== undefined) throw invalid();
+            ["meeting3","meeting4"].includes(meeting) && edits.start !== undefined) throw invalid();
         const report = record.league?.boardReports?.[meeting];
         if (!record.features[feature] || !report) throw new ApiError("FEATURE_LOCKED", "This activity is currently locked.");
         let selection;
@@ -1441,6 +1527,18 @@ export function createSession(api) {
           throw new ApiError("VALIDATION","Assign exactly 60 minutes in five-minute steps.");
         pending = api.makeRequest("student.league.practice",{accessCode,expectedVersion:record.version,
           change:{type:"plan",minutes:change.minutes.slice()}});
+        return confirmSave();
+      });
+    },
+    saveOffseason(change) {
+      return exclusive(async () => {
+        if (!accessCode || !record) throw new ApiError("AUTH", "Log in first.");
+        if (pending) throw new ApiError("PENDING", "Resolve the pending save first.");
+        if (!record.features.offseason || !record.progression?.availableWeeks.week15 ||
+            record.league?.offseason?.confirmed!==false) throw new ApiError("FEATURE_LOCKED", "Reload your contracts before continuing.");
+        const bits = flags => Object.keys(flags).sort().map(key => +flags[key]).join("");
+        pending = api.makeRequest("student.league.offseason", {accessCode,expectedVersion:record.version,
+          coachBase:bits(record.weeks)+"/"+bits(record.features),change:{step:change.step,picks:change.picks.slice()}});
         return confirmSave();
       });
     },

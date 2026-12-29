@@ -1,4 +1,4 @@
-import { createApi, ApiError, validatePoll, validateGameDay, validateCoach, validatePlayoffs } from "./api.js?v=20261228-playoffs";
+import { createApi, ApiError, validatePoll, validateGameDay, validateCoach, validatePlayoffs, validateOffseason } from "./api.js?v=20261228-offseason";
 
 export const ADMIN_URL = "https://robertvandermolen.github.io/game/admin/";
 export const ADMIN_TIME_ZONE = "America/Indiana/Indianapolis";
@@ -105,6 +105,8 @@ export function createAdminSession(endpoint, { transport = createApi(endpoint), 
           if (progress?.coach) progress.coach = validateCoach(progress.coach, league.sportKey, league.roster);
           if (league?.gameDay) league.gameDay = validateGameDay(league.gameDay, league.poll, league.roster);
           if (progress?.gameDay) progress.gameDay = validateGameDay(progress.gameDay, progress.poll, league.roster);
+          if (league?.offseason) league.offseason = validateOffseason(league.offseason, league);
+          if (progress?.offseason) progress.offseason = validateOffseason(progress.offseason, league);
           if (league?.playoffs) league.playoffs = validatePlayoffs(league.playoffs, league.sportKey);
           if (progress?.playoffs) progress.playoffs = validatePlayoffs(progress.playoffs, league.sportKey);
         }

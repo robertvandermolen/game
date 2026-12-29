@@ -472,7 +472,9 @@ test('weekly controls migrate legacy access, remain independent, and preserve ev
   assert.equal(controls.weeks.week13, false); assert.equal(controls.weekCatalog[13].implemented, true);
   assert.equal(controls.weeks.week14,false);
   assert.equal(controls.features.playoffs,false);
-  assert.ok(controls.weekCatalog.slice(14).every(entry=>!entry.implemented));
+  assert.equal(controls.weeks.week15,false);
+  assert.deepEqual(Array.from(controls.weekCatalog[14].features),['offseason','boardFinal']);
+  assert.ok(controls.weekCatalog.slice(15).every(entry=>!entry.implemented));
   assert.equal(controls.weeks.week5, false); assert.equal(controls.features.coachesPoll, false);
   assert.equal(controls.weeks.week4, false);
   assert.equal(controls.features.boardReports, false);
@@ -483,7 +485,7 @@ test('weekly controls migrate legacy access, remain independent, and preserve ev
   assert.equal(f.send('admin.controls.set', fields, id).replayed, true);
   assert.deepEqual(f.db.rows, before, 'Class locks must never rewrite student leagues');
   rejects('CONFLICT', () => f.send('admin.controls.set', { ...fields, enabled: false }));
-  rejects('VALIDATION', () => f.send('admin.controls.set', { week: 'week15', enabled: true, expectedFeatureVersion: changed.featureVersion }));
+  rejects('VALIDATION', () => f.send('admin.controls.set', { week: 'week16', enabled: true, expectedFeatureVersion: changed.featureVersion }));
   const unlocked = f.send('admin.controls.set', { week: 'week14', enabled: true, expectedFeatureVersion: changed.featureVersion });
   assert.equal(unlocked.weeks.week14,true);
   assert.equal(unlocked.weeks.week13,false);

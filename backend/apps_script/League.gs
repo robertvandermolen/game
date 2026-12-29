@@ -941,6 +941,12 @@ var LeagueCore = (function () {
       if (!completion(state).week13) fail('VALIDATION', 'The bracket requires the completed Training Room.');
       playoffRules().validate(Object.assign({}, world, {team:teamFrom(organization)}), state);
     }
+    if (state.offseason !== undefined) {
+      if (!completion(state).week14) fail('VALIDATION', 'The offseason requires a completed tournament.');
+      offseasonRules().validate(world, state);
+    }
+    if (state.boardReports && state.boardReports.meeting4 && !completion(state).week15)
+      fail('VALIDATION', 'The final board meeting requires a confirmed roster.');
     // Reads (including instructor inspection) only normalize a copy. The next
     // ordinary save persists any filled assignments through the existing journal.
     return copy(Object.assign({}, state, { portraitAssignments: portraits }));
@@ -993,11 +999,14 @@ var LeagueCore = (function () {
   }
   function apply(state, organization, action, reportUsage) {
     state = validate(state, organization);
-    if (object(action) && (['practice','fixture','gamePlan','ticketOffice','trainingRoom','playoffs'].indexOf(action.type) !== -1)) {
+    if (object(action) && (['practice','fixture','gamePlan','ticketOffice','trainingRoom','playoffs','offseason'].indexOf(action.type) !== -1)) {
       var priorWork = completion(state);
       for (var i = 1; i < 9; i++) if (!priorWork['week' + i]) fail('VALIDATION', 'Finish Weeks 1–8 to enter the Practice Facility.');
       var world = Object.assign({}, project(state, organization), {season:state.season});
-      if (action.type === 'playoffs') {
+      if (action.type === 'offseason') {
+        for (var n = 9; n <= 14; n++) if (!priorWork['week'+n]) fail('VALIDATION', 'Finish Weeks 1–14 first.');
+        state = offseasonRules().apply(world, state, action.change);
+      } else if (action.type === 'playoffs') {
         for (var w = 9; w <= 13; w++) if (!priorWork['week'+w]) fail('VALIDATION', 'Finish Weeks 1–13 first.');
         state = playoffRules().apply(world, state, action.change);
       } else if (action.type === 'trainingRoom') {
@@ -1054,6 +1063,10 @@ var LeagueCore = (function () {
       if (Object.keys(action).some(function (key) { return ['type', 'meetingId', 'selection', 'confirm', 'recordedAt'].indexOf(key) === -1; })) fail('VALIDATION', 'Choose a supported report action.');
       if (action.meetingId === 'meeting2' && (!facts.week4 || !facts.week5 || !facts.week6 || !facts.week7))
         fail('VALIDATION', 'Finish the first seven weeks and save your Coaching Review first.');
+      if (action.meetingId === 'meeting4') {
+        for (var k = 4; k <= 15; k++) if (!facts['week'+k])
+          fail('VALIDATION', 'Confirm the offseason roster before preparing the final board report.');
+      }
       if (action.meetingId === 'meeting3') {
         for (var week = 4; week <= 11; week++) if (!facts['week' + week])
           fail('VALIDATION', 'Finish Weeks 1–11 before preparing the third board report.');
@@ -1146,7 +1159,8 @@ var LeagueCore = (function () {
       week11: !!state.fixtures && fixtureRules().complete11(state),
       week12: !!(state.boardReports && state.boardReports.meeting3 && state.boardReports.meeting3.confirmed),
       week13: !!state.fixtures && fixtureRules().complete13(state),
-      week14: !!state.playoffs && playoffRules().complete(state.playoffs) };
+      week14: !!state.playoffs && playoffRules().complete(state.playoffs),
+      week15: !!state.offseason && offseasonRules().complete(state.offseason) };
   }
 
   function practiceRules() { return typeof PracticeCore !== 'undefined' ? PracticeCore : require('./Practice.gs'); }
@@ -1154,6 +1168,15 @@ var LeagueCore = (function () {
   function opponentRosters(seed, sportKey) {
     var spec = {seed:seed, sportKey:sportKey, generatorVersion:4, portraitAssignments:{}};
     return generate(spec, {}).opponents.map(function (t) { return t.roster; });
+  }
+  function portraitPool(sportKey, position) {
+    return PORTRAIT_POOLS[sportKey].filter(function (id) {
+      return sportKey !== 'womens-soccer' || (position === 'GK') === (KEEPER_PORTRAITS.indexOf(id) >= 0);
+    });
+  }
+  function offseasonRules() { return typeof OffseasonCore !== 'undefined' ? OffseasonCore : require('./Offseason.gs'); }
+  function projectOffseason(state, league) {
+    return offseasonRules().project(Object.assign({}, league, {season:state.season}), state);
   }
   function playoffRules() { return typeof PlayoffCore !== 'undefined' ? PlayoffCore : require('./Playoffs.gs'); }
   function projectPlayoffs(state, league) {
@@ -1243,6 +1266,7 @@ var LeagueCore = (function () {
     seasonRules: seasonRules, boardRules: boardRules, pollRules: pollRules, projectPoll: projectPoll, projectGameDay: projectGameDay,
     coachRules: coachRules, projectCoach: projectCoach, fixtureRules: fixtureRules, projectFacility: projectFacility,
     projectGamePlan: projectGamePlan, projectTicketOffice: projectTicketOffice, projectTrainingRoom: projectTrainingRoom,
+    portraitPool: portraitPool, projectOffseason: projectOffseason,
     projectPlayoffs: projectPlayoffs, playoffRules: playoffRules, opponentRosters: opponentRosters, recordingFeature: recordingFeature };
 }());
 if (typeof module !== 'undefined' && module.exports) module.exports = LeagueCore;
