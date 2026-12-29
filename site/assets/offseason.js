@@ -25,8 +25,7 @@ const sample = (p, m) => {
 };
 const delta = diff => diff ? (diff < 0 ? "−" : "+") + money(Math.abs(diff)) : "$0";
 
-// Use a club color directly on the light sheet when it is legible.
-// If both colors are light, CSS shades the primary for text and controls.
+// Match the light Expiring badge. CSS shades the primary if both colors are light.
 export function offseasonInk(team) {
   return [team.primaryColor,team.secondaryColor].find(color => contrastRatio(color,"#eef3f8") >= 5);
 }

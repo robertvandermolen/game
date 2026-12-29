@@ -129,7 +129,7 @@ function sample() {
   return {slots,confirmed:false,budget:360000,underContract:240000,games:6,picks:[null,null,null],roster:[]};
 }
 
-test("Dark, light and mixed club colors retain a legible action color on the pale market background",() => {
+test("Dark, light and mixed club colors retain legible text on the Expiring badge",() => {
   assert.equal(offseasonInk({primaryColor:"#941C25",secondaryColor:"#101420"}),"#941C25");
   assert.equal(offseasonInk({primaryColor:"#FAE263",secondaryColor:"#5C248C"}),"#5C248C");
   assert.equal(offseasonInk({primaryColor:"#FFFFFF",secondaryColor:"#FFDADA"}),undefined);
